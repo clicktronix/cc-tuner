@@ -1,5 +1,5 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
-import { HEAVY_LIST, heavyDenial, heavySteps, runConfig, specOf } from './barriers'
+import { HEAVY_LIST, closeDenial, heavyDenial, heavySteps, runConfig, specOf } from './barriers'
 import { Peers, UNKNOWN, join, world, type Event, type Verdict } from './peers'
 
 // Claude Code stops a session's background tasks when the process exits, but
@@ -602,6 +602,27 @@ async function heavyBarrier($: EngineInterface, parsed: Step[], given: string[])
   return heavyDenial(parsed, texts, target, given, `${root ?? '${CLAUDE_PLUGIN_ROOT}'}/scripts/heavy.sh`)
 }
 
+// While this session runs a plan, a slice task completes only on Evidence from this branch: the decision is barriers.ts's,
+// from the task's subject (TaskGet, or the subject the same call sets), the plan, and the branch's commits. A task that
+// cannot be read lets the call run.
+async function closeBarrier($: EngineInterface, taskId: string, subject: string | undefined): Promise<string | undefined> {
+  const p = peersOf($)
+  const plan = await p.runRecord()
+  if (plan === undefined) return undefined
+  const named = subject ?? await $.tool.call({ tool: 'TaskGet', taskId }).then(r => (r.deny === undefined && r.isError !== true ? r.result.task?.subject : undefined), () => undefined)
+  if (named === undefined) return undefined
+  const text = await $.fs.read(plan).catch(() => undefined)
+  const top = (await p.where(plan.slice(0, plan.lastIndexOf('/')) || '/'))?.[0]
+  if (text === undefined || top === undefined) return undefined
+  const spec = specOf(text)
+  const target = runConfig(text, 'target') ?? (spec === undefined ? undefined : runConfig((await $.fs.read(join(top, spec)).catch(() => '')) ?? '', 'target')) ?? 'HEAD'
+  const git = (...args: string[]) => $.process.run(['git', '-C', top, ...args], { timeoutMs: 5000 })
+  const base = (await git('merge-base', 'HEAD', target)).stdout.trim()
+  const branch = base === '' ? [] : (await git('rev-list', `${base}..HEAD`)).stdout.split('\n').filter(Boolean)
+  const local = (await git('ls-files', '--error-unmatch', plan)).exitCode !== 0
+  return closeDenial(named, text, branch, local)
+}
+
 const TOOLS = [
   { name: 'peers_report', description: 'Lists the live Claude sessions of a repository and its product: branch, claims, edited paths, and merge conflicts with HEAD.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'A directory in the repository; the cwd by default.' } } } },
   { name: 'peers_claim', description: 'Publishes the open Owned paths of a plan as this session\'s claim, then reports peers and their overlap with it.', inputSchema: { type: 'object', properties: { plan: { type: 'string', description: 'The plan file, relative to the cwd.' } }, required: ['plan'] } },
@@ -660,6 +681,12 @@ export const register: Register = on => {
       await withPeers($, async p => p.started(parsed, await $.session.cwd(), await $.session.id(), id))
     }
     return noted(ran, before)
+  })
+
+  on('tool.call', { tool: 'TaskUpdate' }, async ($, e, next) => {
+    if (e.status !== 'completed' || resting()) return next(e)
+    const deny = await closeBarrier($, String(e.taskId), e.subject).catch(async (err: unknown) => { await fault($, err, false); return undefined })
+    return deny === undefined ? next(e) : { deny }
   })
 
   on('tool.call', { tool: ['Edit', 'Write', 'NotebookEdit'] }, async ($, e, next) => {

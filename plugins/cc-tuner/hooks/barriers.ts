@@ -54,3 +54,33 @@ export function heavyDenial(steps: readonly Step[], lists: readonly (string | un
     `once per candidate through the machine's slots. ${focused} When the heavy check is due, run it as ` +
     `\`bash ${heavySh} --weight 1 --label "<repo>: <what>" -- ${command}\`. If it must run as written now, rerun it prefixed CC_TUNER_ACK=${key}.`
 }
+
+// The slice a task stands for: run names each slice task `Slice <n> — <title>`.
+export const sliceOf = (subject: string) => { const n = /^Slice (\d+) — /.exec(subject)?.[1]; return n === undefined ? undefined : Number(n) }
+
+// The `@ <where>` of every Evidence line under slice n, or undefined when the plan has no such slice.
+export function evidenceOf(plan: string, n: number): string[] | undefined {
+  const blocks = plan.split(/\n(?=#{1,2} )/)
+  const block = blocks.find(b => new RegExp(`^## Slice ${n} — `).test(b.replace(/^\n+/, '')))
+  if (block === undefined) return undefined
+  return block.split('\n').flatMap(l => /^Evidence:.*@\s*(\S+)\s*$/.exec(l)?.[1] ?? [])
+}
+
+const SHA = /^[0-9a-f]{7,40}$/
+
+// Why the task may not complete, or undefined. `branch`: the commits of merge-base(HEAD, target)..HEAD in the plan's
+// checkout; `local`: the plan is not tracked (a --local-only run), where Evidence names a worktree. A plan written
+// without any Evidence line comes from an older run and is let through.
+export function closeDenial(subject: string, plan: string, branch: readonly string[], local: boolean): string | undefined {
+  const n = sliceOf(subject)
+  if (n === undefined || !/^Evidence:/m.test(plan)) return undefined
+  const at = evidenceOf(plan, n)
+  if (at === undefined) return undefined
+  if (at.length === 0) {
+    return `cc-tuner: slice ${n} has no Evidence line. Record the deciding check under the slice first: ` +
+      '`Evidence: <command> → <the deciding output line> @ <sha>`, with the SHA of the integrated result.'
+  }
+  if (at.some(w => (SHA.test(w) ? branch.some(c => c.startsWith(w)) : local))) return undefined
+  return `cc-tuner: slice ${n}'s Evidence names ${at.join(', ')}, which is not a commit of this branch (merge-base..HEAD). ` +
+    'Re-run the deciding check on the integrated result and record that SHA.'
+}

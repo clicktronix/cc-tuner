@@ -16,6 +16,9 @@ class Machine {
   procs = new Map<number, { ppid: number; start: string; name: string; args: string }>()
   status = new Map<string, string[]>()
   shas = new Map<string, string>()
+  // What `git rev-list <base>..HEAD` lists in a checkout, and the plans it does not track.
+  branch = new Map<string, string[]>()
+  untracked = new Set<string>()
   merges = new Map<string, string>()
   ports = new Map<number, number>()
   stopped: string[] = []
@@ -187,6 +190,9 @@ class Machine {
     }
     if (cmd === 'git' && a[2] === 'rev-parse' && a.includes('--verify')) return this.refs.has(a[a.length - 1]!) ? { stdout: `${this.revs.get(a[a.length - 1]!) ?? 'sha'}\n` } : { exitCode: 1, stdout: '' }
     if (cmd === 'git' && a[2] === 'rev-parse') return { stdout: `${this.shas.get(a[1]!) ?? ''}\n` }
+    if (cmd === 'git' && a[2] === 'merge-base') return { stdout: 'base\n' }
+    if (cmd === 'git' && a[2] === 'rev-list') return { stdout: (this.branch.get(a[1]!) ?? []).map(s => `${s}\n`).join('') }
+    if (cmd === 'git' && a[2] === 'ls-files' && a.includes('--error-unmatch')) return this.untracked.has(a[a.length - 1]!) ? { exitCode: 1, stdout: '' } : { stdout: `${a[a.length - 1]}\n` }
     if (cmd === 'git' && a[2] === 'symbolic-ref') return this.symbolic.has(a[1]!) ? { stdout: `${this.symbolic.get(a[1]!)}\n` } : { exitCode: 1, stdout: '' }
     // The lease scripts, as the shell runs them: one atomic step each, under the file lock `<lock>.lock`. A lock
     // another caller holds is an entry of `dirs` here: while it is there, every script exits 2.
@@ -632,6 +638,55 @@ test('heavy: a step in another checkout than the plan is denied by its own list,
   expect(deny).toContain('CC_TUNER_ACK=')
   expect(deny).not.toContain('bash tests/focused.sh')
   expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other && make check' })).deny, 'heavy-the-list-is-the-step-checkout-s').toBeUndefined()
+})
+
+// --- the slice-close barrier: a slice task completes on Evidence from this branch ------------------------------
+const EV_PLAN = (evidence: string) => `**Spec:** docs/spec.md\n\n## Slice 1 — A\nOwned paths: lib/\n- [x] a\n${evidence}\n## Slice 2 — B\nOwned paths: src/\n- [x] b\n\nEvidence: t → ok @ abc1234\n`
+const EV_SPEC = '# Spec\n\n## Run config\nbranch: b\ntarget: main\ntarget_test: bash tests/focused.sh\n'
+function closing(on: On, plan: string, subjects: Record<string, string | null>) {
+  const { m } = machine()
+  m.repo('/w/r')
+  m.put('/w/r/plan.md', plan)
+  m.put('/w/r/docs/spec.md', EV_SPEC)
+  m.branch.set('/w/r', ['abc1234aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'fff0000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'])
+  engine(on, m, m.spawn())
+  on('tool.call', { tool: 'TaskGet' }, (_, e) => {
+    const subject = subjects[String(e.taskId)]
+    if (subject === undefined) throw new Error('no such task')
+    return { result: { task: subject === null ? null : { id: String(e.taskId), subject, description: '', status: 'in_progress' as const, blocks: [], blockedBy: [] } } }
+  })
+  on('tool.call', { tool: 'TaskUpdate' }, (_, e) => ({ result: { success: true, taskId: String(e.taskId), updatedFields: ['status'] } }))
+  return m
+}
+const complete = ($: { tool: { call(e: { tool: 'TaskUpdate'; taskId: string; status: 'completed' }): Promise<{ deny?: string }> } }, taskId: string) =>
+  $.tool.call({ tool: 'TaskUpdate', taskId, status: 'completed' })
+
+test('close: a slice task without Evidence, or with a SHA off this branch, does not complete', async ($, on) => {
+  const m = closing(on, EV_PLAN(''), { t1: 'Slice 1 — A' })
+  await claimRun($)
+  expect((await complete($, 't1')).deny, 'close-no-evidence').toContain('Evidence')
+  m.put('/w/r/plan.md', EV_PLAN('\nEvidence: t → ok @ 9999999'))
+  expect((await complete($, 't1')).deny, 'close-sha-off-branch').toContain('merge-base')
+})
+
+test('close: Evidence from this branch, another task, a failed TaskGet and an older plan complete', async ($, on) => {
+  const m = closing(on, EV_PLAN('\nEvidence: t → ok @ fff0000'), { t1: 'Slice 1 — A', t2: 'Verify the feature' })
+  await claimRun($)
+  expect((await complete($, 't1')).deny, 'close-evidence-on-branch').toBeUndefined()
+  expect((await complete($, 't2')).deny, 'close-not-a-slice').toBeUndefined()
+  expect((await complete($, 'gone')).deny, 'close-taskget-fails').toBeUndefined()
+  expect((await $.tool.call({ tool: 'TaskUpdate', taskId: 't1', status: 'in_progress' })).deny, 'close-only-on-completed').toBeUndefined()
+  m.put('/w/r/plan.md', '**Spec:** docs/spec.md\n\n## Slice 1 — A\nOwned paths: lib/\n- [x] a\n')
+  expect((await complete($, 't1')).deny, 'close-older-plan-without-evidence').toBeUndefined()
+})
+
+test('close: a worktree in place of a SHA counts only for an untracked, local-only plan; no run record lets it complete', async ($, on) => {
+  const m = closing(on, EV_PLAN('\nEvidence: t → ok @ /w/wt-1'), { t1: 'Slice 1 — A' })
+  expect((await complete($, 't1')).deny, 'close-no-run-record').toBeUndefined()
+  await claimRun($)
+  expect((await complete($, 't1')).deny, 'close-worktree-in-a-committed-plan').toContain('merge-base')
+  m.untracked.add('/w/r/plan.md')
+  expect((await complete($, 't1')).deny, 'close-worktree-in-a-local-plan').toBeUndefined()
 })
 
 test('heavy: the run record survives the plan\'s last tick and a new module load, and peers_release run and a /clear end it', async ($, on) => {
