@@ -162,20 +162,15 @@ const TEMPLATE = /\.(example|sample|template|dist|schema|md)$/
 // absolute) and the operator that joins it to the command before it (`op`: `&&`, `||`, `;` or `|`,
 // empty for the first), the files its redirections write (`outputs`, read from where the text starts; `writes` when
 // there is one) and whether its standard output goes to a file (`out`, /dev/null included). A `cd` moves the
-// commands after it. Those joined to it by `&&` run only if it succeeded; those joined by `||` only if it failed, so they
-// stay where the shell was (assumed, when that directory itself was); any other (after `;`, a newline, or once the chain
-// ended) is `assumed` to be there: the guard checks that the directory exists. A `cd` whose target
+// commands after it. Those joined to it by `&&` run only if it succeeded; any other (after `;`, a newline, `||`, or
+// once the chain ended) is `assumed` to be there: the guard checks that the directory exists. A `cd` whose target
 // cannot be read (a variable other than HOME and PWD, a substitution, `-`, `~user`) leaves the directory unknown
 // (UNKNOWN). A $( … ), backquote or ( … ) keeps its own `cd` to itself, and so does a pipeline stage. The commands
 // of one $( … ) or backquote share a `scope` of their own: what they do gates nothing outside, since the substitution's
-// failure does not fail the command around it. A command after a `cd` it does not wait on (joined by `;`, after the chain
-// of `&&` that holds it, or once the chain of its `||` ends) may also run where the shell was if that cd failed: `from`
-// keeps those directories.
+// failure does not fail the command around it.
 interface Simple {
   words: string[]; inputs: string[]; dir: string; op: string; writes: boolean; scope: number
   assumed: boolean; out: boolean; outputs: string[]
-  // The other directories the command may run in: a `cd` it does not wait on may have failed, leaving the shell where it was.
-  from?: string[]
   // The indexes of the words a substitution wrote part of.
   dynamic: number[]
 }
@@ -191,8 +186,7 @@ function placed(to: string, home: string): string | undefined {
   return path === undefined || path === '-' || path.startsWith('~') || path.includes('$') ? undefined : path
 }
 
-const uniq = (dirs: readonly string[]) => [...new Set(dirs)]
-function commands(text: string, base = '', first = '', top = 0, home = '', loosely = false, also: readonly string[] = []): Simple[] {
+function commands(text: string, base = '', first = '', top = 0, home = '', loosely = false): Simple[] {
   const found: Simple[] = []
   const heredocs: { end: string; tabs: boolean; quoted: boolean }[] = []
   let i = 0
@@ -206,15 +200,6 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
   let armed = false
   // Whether `dir` holds only if a `cd` the steps do not depend on succeeded.
   let loose = loosely
-  // Where a `cd` joined by `||` moved the shell: its `||` branch runs only if it failed, so in `dir`, and once that chain
-  // ends the commands after it are assumed to be here.
-  let pending: string | undefined
-  // The other directories the shell may be in (`from` of the next command); `waiting`: where it was before the `cd`s of the
-  // chain of `&&` going on, which the commands after that chain may still be in; `pendingFrom`: where it may be once the chain
-  // of a `cd` joined by `||` ends.
-  let alt = [...also]
-  let waiting: string[] | undefined
-  let pendingFrom: string[] = []
   let op = first
   let scope = top
   const fresh = (): Simple => ({ words: [], inputs: [], dir, op, writes: false, scope, assumed: loose, out: false, outputs: [], dynamic: [] })
@@ -222,15 +207,13 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
   // A command list from i; nested, it stops after the `)` that closes its $(.
   function list(nested: boolean) {
     let current = fresh()
-    const parens: [string, boolean, boolean, string | undefined, string[], string[] | undefined, string[]][] = []
+    const parens: [string, boolean, boolean][] = []
     // Ends the command at an operator (`joined` is its text).
     const end = (joined?: string) => {
       let moves = false
       let to: string | undefined
-      const prev = uniq([dir, ...alt])
       if (current.words.length > 0 || current.inputs.length > 0) {
-        const from = alt.filter(d => d !== dir)
-        Object.assign(current, { dir, op, assumed: loose && dir !== UNKNOWN && dir !== '' }, from.length > 0 ? { from: uniq(from) } : {})
+        Object.assign(current, { dir, op, assumed: loose && dir !== UNKNOWN && dir !== '' })
         // A file a redirection writes is named from where the text starts, like `dir`; one nobody can place is left out.
         current.outputs = current.outputs.flatMap(o => { const p = at(dir, o); return p === UNKNOWN ? [] : [p] })
         found.push(current)
@@ -242,30 +225,12 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
       }
       const chained = joined === undefined || joined === '&&'
       const piped = joined === '|' || joined === '|&'
-      const moved = (d: string) => (to === undefined ? UNKNOWN : at(d, to))
       if (moves && !piped && joined !== '&') {
-        pending = undefined
-        if (joined === '||') {
-          ;[pending, loose, armed] = [moved(dir), true, false]
-          pendingFrom = uniq([...alt.map(moved), ...prev])
-        } else {
-          if (to === undefined) [dir, loose, armed] = [UNKNOWN, false, false]
-          else [dir, loose, armed] = [at(dir, to), chained ? loose && !to.startsWith('/') : true, chained]
-          if (chained) waiting = uniq([...waiting ?? [], ...prev])
-          alt = uniq(chained ? alt.map(moved) : [...alt.map(moved), ...prev])
-        }
-      } else if (pending !== undefined && (joined === ';' || joined === '&' || joined === '&&')) {
-        // Once the chain of a `cd` joined by `||` ends, the shell is where the cd went, or where its `||` branch ran.
-        alt = uniq([...pendingFrom, ...alt, dir])
-        ;[dir, loose, armed] = [pending, pending !== UNKNOWN, false]
-        pending = undefined
+        if (to === undefined) [dir, loose, armed] = [UNKNOWN, false, false]
+        else [dir, loose, armed] = [at(dir, to), chained ? loose && !to.startsWith('/') : true, chained]
       } else if (armed && !chained && !piped) {
         loose = true
         armed = false
-      }
-      if (!chained && !piped && waiting !== undefined) {
-        alt = uniq([...alt, ...waiting])
-        waiting = undefined
       }
       current = fresh()
       if (joined !== undefined) op = joined === '&' ? ';' : joined === '|&' ? '|' : joined
@@ -273,11 +238,11 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
     while (i < text.length) {
       const c = text[i]!
       if (c === '\n') { end(';'); i++; bodies() } else if (c === ' ' || c === '\t') i++
-      else if (c === '#') { while (i < text.length && text[i] !== '\n') i++ } else if (c === '(') { end(); parens.push([dir, armed, loose, pending, alt, waiting, pendingFrom]); armed = false; pending = undefined; waiting = undefined; i++ } else if (c === ')') {
+      else if (c === '#') { while (i < text.length && text[i] !== '\n') i++ } else if (c === '(') { end(); parens.push([dir, armed, loose]); armed = false; i++ } else if (c === ')') {
         end()
         i++
         if (parens.length === 0 && nested) return
-        ;[dir, armed, loose, pending, alt, waiting, pendingFrom] = parens.pop() ?? [dir, armed, loose, pending, alt, waiting, pendingFrom]
+        ;[dir, armed, loose] = parens.pop() ?? [dir, armed, loose]
       } else if (c === '&' && text[i + 1] === '>') { i++; redirect(current) } else if (';&|'.includes(c)) {
         const joined = OPERATORS.find(o => text.startsWith(o, i))!
         end(joined)
@@ -343,14 +308,12 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
   function substitution(): boolean {
     const kept = found.length
     if (text.startsWith('$(', i)) {
-      const [outerDir, outerArmed, outerLoose, outerOp, outerScope, outerPending, outerAlt, outerWaiting, outerPendingFrom] = [dir, armed, loose, op, scope, pending, alt, waiting, pendingFrom]
+      const [outerDir, outerArmed, outerLoose, outerOp, outerScope] = [dir, armed, loose, op, scope]
       i += 2
       scope = ++scopes
       armed = false
-      pending = undefined
-      waiting = undefined
       list(true)
-      ;[dir, armed, loose, op, scope, pending, alt, waiting, pendingFrom] = [outerDir, outerArmed, outerLoose, outerOp, outerScope, outerPending, outerAlt, outerWaiting, outerPendingFrom]
+      ;[dir, armed, loose, op, scope] = [outerDir, outerArmed, outerLoose, outerOp, outerScope]
       if (literal) found.length = kept
       substituted++
       return true
@@ -362,7 +325,7 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
       body += text[i]
     }
     i++
-    if (!literal) found.push(...commands(body, dir, op, ++scopes, home, loose, alt.filter(d => d !== dir)))
+    if (!literal) found.push(...commands(body, dir, op, ++scopes, home, loose))
     substituted++
     return true
   }
@@ -524,8 +487,6 @@ function unwrap(simple: Simple, home = ''): Step[] {
   }
   let words = simple.words.slice(peel(simple.words))
   let dir = simple.dir
-  let from = simple.from
-  const into = (to: string) => { dir = at(dir, to); from = from?.map(d => at(d, to)) }
   let heavy = false
   for (;;) {
     const name = base(words[0])
@@ -537,7 +498,7 @@ function unwrap(simple: Simple, home = ''): Step[] {
         if (args[k] === '-S' || args[k]!.startsWith('--split-string')) break
         if (GIT_CONFIG_ENV.test(args[k]!)) config.push(args[k]!)
         if (GIT_PLACE_ENV.test(args[k]!)) place.push(args[k]!)
-        if (args[k] === '-C') into(args[++k] ?? '')
+        if (args[k] === '-C') dir = at(dir, args[++k] ?? '')
         else if (args[k] === '-u' || args[k] === '-P') k++
       }
       if (k < args.length && args[k]!.startsWith('-')) break
@@ -559,18 +520,18 @@ function unwrap(simple: Simple, home = ''): Step[] {
     } else if (SHELLS.has(name)) {
       const text = shellText(name, args)
       if (text === undefined) break
-      const inner = commands(text, dir, simple.op, simple.scope, home, simple.assumed, from ?? []).flatMap(s => unwrap(s, home))
+      const inner = commands(text, dir, simple.op, simple.scope, home, simple.assumed).flatMap(s => unwrap(s, home))
       const outputs = (step: Step) => [...step.outputs ?? [], ...simple.outputs]
       return inner.map(step => ({
         ...step, writes: step.writes || simple.writes, ...(outputs(step).length > 0 ? { outputs: outputs(step) } : {}), ...(heavy ? { heavy } : {}),
         ...(config.length > 0 ? { config: [...config, ...step.config ?? []] } : {}),
-        ...(place.length > 0 ? { place: [...place, ...step.place ?? []], dir: UNKNOWN, from: [] } : {}),
+        ...(place.length > 0 ? { place: [...place, ...step.place ?? []], dir: UNKNOWN } : {}),
       }))
     } else if (name === 'git') {
       const rest: string[] = []
       let k = 0
       for (; k < args.length && args[k]!.startsWith('-'); k++) {
-        if (args[k] === '-C') into(args[++k] ?? '')
+        if (args[k] === '-C') dir = at(dir, args[++k] ?? '')
         else if (args[k] === '-c' || args[k] === '--config-env') config.push(args[++k] ?? '')
         else if (args[k]!.startsWith('--config-env=')) config.push(args[k]!.slice('--config-env='.length))
         else if (GIT_PLACE.has(args[k]!.split('=')[0]!)) place.push(args[k]!.includes('=') ? args[k]! : `${args[k]}=${args[++k] ?? ''}`)
@@ -585,7 +546,7 @@ function unwrap(simple: Simple, home = ''): Step[] {
     words, dir: place.length > 0 ? UNKNOWN : dir, op: simple.op, writes: simple.writes, scope: simple.scope,
     ...(config.length > 0 ? { config } : {}), ...(place.length > 0 ? { place } : {}),
     ...(simple.assumed && place.length === 0 ? { assumed: true } : {}), ...(simple.outputs.length > 0 ? { outputs: simple.outputs } : {}),
-    ...(heavy ? { heavy } : {}), ...(from !== undefined && place.length === 0 ? { from } : {}),
+    ...(heavy ? { heavy } : {}),
   }]
 }
 
@@ -670,31 +631,30 @@ async function planConfig($: EngineInterface, plan: string) {
 }
 
 // While this session runs a plan (its run record), a heavy check that heavy.sh does not start is refused, for the main
-// loop and every subagent alike: the decision is barriers.ts's, from each step's checkout list and the target_test of the
-// run's plan in the heavy steps' checkout. A list or a plan that cannot be read lets the call run; a record that cannot be
-// read is a failure of the guard's.
-async function heavyBarrier($: EngineInterface, parsed: Step[], given: string[]): Promise<string | undefined> {
+// loop and every subagent alike: the decision is barriers.ts's, from the target_test of the run's plan in the heavy steps'
+// checkout and the union of the lists of every checkout the command may touch: the session's, each plan's, and that of
+// every directory a command of it runs in (`dirs`, a `cd` included), so a `cd` that may fail cannot move a step out
+// from under a list. A list or a plan that cannot be read lets the call run; a record that cannot be read is a failure of
+// the guard's.
+async function heavyBarrier($: EngineInterface, parsed: Step[], dirs: string[], given: string[]): Promise<string | undefined> {
   const p = peersOf($)
   const plans = await p.runRecord()
   if (plans.length === 0) return undefined
   const cwd = await $.session.cwd()
-  // A step that may run in more than one directory (`from`) is checked in each of them, against each checkout's list.
-  const placed = parsed.flatMap(s => [s.dir, ...s.from ?? []].map(d => ({ ...s, dir: d === UNKNOWN ? UNKNOWN : join(cwd, d) })))
-  const tops = await Promise.all(placed.map(s => (s.dir === UNKNOWN ? undefined : p.where(s.dir).then(w => w?.[0]))))
-  const read = (path: string) => $.fs.read(path).catch(() => undefined)
-  const lists = new Map<string, Promise<string | undefined>>()
-  const texts = await Promise.all(tops.map(top => {
-    if (top === undefined) return undefined
-    if (!lists.has(top)) lists.set(top, read(`${top}/${HEAVY_LIST}`))
-    return lists.get(top)!
-  }))
-  const found = heavySteps(placed, texts)
+  const placed = parsed.map(s => (s.dir === UNKNOWN ? s : { ...s, dir: join(cwd, s.dir) }))
+  const topOf = (dir: string) => (dir === UNKNOWN ? undefined : p.where(join(cwd, dir)).then(w => w?.[0]))
+  const tops = await Promise.all(placed.map(s => topOf(s.dir)))
+  const others = await Promise.all([cwd, ...plans.map(dirOf), ...dirs].map(topOf))
+  const checkouts = [...new Set([...tops, ...others].filter(t => t !== undefined))].sort()
+  const texts = (await Promise.all(checkouts.map(top => $.fs.read(`${top}/${HEAVY_LIST}`).catch(() => undefined)))).filter(t => t !== undefined)
+  const list = texts.length === 0 ? undefined : texts.join('\n')
+  const found = heavySteps(placed, placed.map(() => list))
   if (found.length === 0) return undefined
   const top = new Set(found.map(s => tops[placed.indexOf(s)]))
   const configs = top.size === 1 ? await Promise.all(plans.map(plan => planConfig($, plan))) : []
   const target = configs.find(c => c !== undefined && top.has(c.top))?.get('target_test')
   const root = (() => { try { return $.plugin.root } catch { return undefined } })()
-  return heavyDenial(placed, texts, tops, target, given, `${root ?? '${CLAUDE_PLUGIN_ROOT}'}/scripts/heavy.sh`)
+  return heavyDenial(placed, placed.map(() => list), placed.map(() => checkouts.join('\n')), target, given, `${root ?? '${CLAUDE_PLUGIN_ROOT}'}/scripts/heavy.sh`)
 }
 
 // While this session runs a plan, a slice task completes only on Evidence from this branch: the decision is barriers.ts's,
@@ -776,10 +736,11 @@ export const register: Register = on => {
     const command = e.command.replace(ACK, '')
     const leak = secretLeak(command)
     if (leak !== undefined) return { deny: leak }
-    const parsed = steps(command, (await $.env.get('HOME').catch(() => undefined)) ?? '')
+    const home = (await $.env.get('HOME').catch(() => undefined)) ?? ''
+    const parsed = steps(command, home)
     // The barrier reads the session's record first, so a failure there is the guard's: said once, then left alone.
     let faulted: Verdict | undefined
-    const heavy = resting() ? undefined : await heavyBarrier($, parsed, acks(e.command)).catch(async (err: unknown) => { faulted = await fault($, err, true); return undefined })
+    const heavy = resting() ? undefined : await heavyBarrier($, parsed, commands(command, '', '', 0, home).map(s => s.dir), acks(e.command)).catch(async (err: unknown) => { faulted = await fault($, err, true); return undefined })
     if (heavy !== undefined) return { deny: heavy }
     const before = faulted ?? await guard($, { phase: 'before', tool: 'Bash', steps: parsed, acks: acks(e.command) })
     if (before?.decision === 'stop') return { deny: before.reason ?? 'cc-tuner: stopped' }

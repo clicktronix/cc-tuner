@@ -505,7 +505,7 @@ test('a cd the guard cannot resolve leaves the later steps in a directory it doe
 
 test('a cd the steps after it do not wait on still moves them: the directory is assumed, for the guard to check that it exists', () => {
   const last = (command: string) => { const s = steps(command).at(-1)!; return [s.dir, s.assumed === true] }
-  for (const [command, dir] of [['cd x; git reset --hard', 'x'], ['cd /nonexistent; git reset --hard', '/nonexistent'], ['cd x || git status; git reset --hard', 'x'],
+  for (const [command, dir] of [['cd x; git reset --hard', 'x'], ['cd /nonexistent; git reset --hard', '/nonexistent'], ['cd x || git reset --hard', 'x'],
     ['cd x\ngit reset --hard', 'x'], ['cd x && git status; git reset --hard', 'x'], ['cd x && git status || git reset --hard', 'x'],
     ['cd x && git status\ngit reset --hard', 'x'], ['cd a && cd b; git reset --hard', 'a/b'], ['cd a; cd /abs; git reset --hard', '/abs'],
     ['cd x; echo ok && git reset --hard', 'x'], ['cd x && git status | cat; git reset --hard', 'x'], ['cd a; cd b && git reset --hard', 'a/b'],
@@ -515,17 +515,6 @@ test('a cd the steps after it do not wait on still moves them: the directory is 
   for (const command of ['cd x && git reset --hard', 'cd a; cd /abs && git reset --hard', 'git reset --hard', 'cd x | git reset --hard']) {
     expect(steps(command).at(-1)!.assumed, `nothing-is-assumed: ${command}`).toBeUndefined()
   }
-})
-
-test('the || branch of a cd runs where the shell was, since it runs only when the cd failed; after the chain the cd is assumed', () => {
-  const placed = (command: string) => steps(command).map(s => [s.dir, s.assumed === true])
-  expect(placed('cd /other/missing || make check'), 'or-branch-original-dir').toEqual([['', false]])
-  expect(placed('cd a; cd x || make check'), 'or-branch-keeps-an-assumed-dir').toEqual([['a', true]])
-  expect(placed('cd x || git status || git log'), 'or-branch-whole-chain').toEqual([['', false], ['', false]])
-  expect(placed('cd x || git status; git log'), 'or-branch-then-the-cd-is-assumed').toEqual([['', false], ['x', true]])
-  expect(placed('cd x || (git status); git log'), 'or-branch-a-group').toEqual([['', false], ['x', true]])
-  expect(placed('cd "$X" || git status; git log'), 'or-branch-of-an-unknown-cd').toEqual([['', false], [UNKNOWN, false]])
-  expect(placed('cd x && cd y || git status'), 'or-branch-of-a-chained-cd').toEqual([['x', true]])
 })
 
 test('a cd to the home directory or under the directory the shell is in is read; any other expansion is not', () => {
@@ -696,17 +685,12 @@ test('close: a location in place of a SHA counts only in an untracked plan, and 
   expect(closeDenial('Slice 1 — A', plan('/w/wt 1'), [], undefined), 'close-a-worktree-in-a-tracked-plan').toContain('merge-base')
 })
 
-test('a cd the later steps do not wait on leaves them in either directory: the step keeps where the shell may be instead', () => {
-  const where = (command: string) => { const s = steps(command, '/home/u').at(-1)!; return [s.dir, [...s.from ?? []].sort()] }
-  for (const [command, dir, from] of [
-    ['cd /other/missing || true; make check', '/other/missing', ['']], ['cd x; make check', 'x', ['']], ['cd x\nmake check', 'x', ['']],
-    ['cd x && git status; make check', 'x', ['']], ['cd x && git status || make check', 'x', ['']], ['cd x || true && make check', 'x', ['']],
-    ['cd a; cd b; make check', 'a/b', ['', 'a', 'b']], ['cd a && cd b; make check', 'a/b', ['', 'a']], ['cd a && cd x || make check', 'a', ['']],
-    ['cd "$X"; make check', UNKNOWN, ['']], ["bash -c 'cd x; make check'", 'x', ['']], ['cd x; git -C y status', 'x/y', ['y']],
-    ['cd x; echo "$(make check)"', 'x', ['']], ['cd x; echo `make check`', 'x', ['']],
-  ] as const) expect(where(command), command).toEqual([dir, [...from]])
-  for (const command of ['make check', 'cd x && make check', 'cd /abs && make check', 'cd a; cd /abs && make check', '(cd x; git status); make check',
-    'cd x | make check', 'cd x || make check', 'cd x && cd y && make check']) {
-    expect(steps(command).at(-1)!.from, `only-one-directory: ${command}`).toBeUndefined()
-  }
+test('a long chain of cds stays cheap to read: every step keeps one directory', () => {
+  const chain = Array.from({ length: 24 }, (_, k) => `cd d${k}`)
+  const t = Date.now()
+  const parsed = steps(`${chain.join('; ')}; make check`)
+  const either = steps(`${chain.join(' || ')}; make check`)
+  expect(Date.now() - t, 'cds-are-linear').toBeLessThan(1000)
+  expect(parsed.at(-1)!.dir).toBe(chain.map(c => c.slice(3)).join('/'))
+  expect(either.map(s => s.words)).toEqual([['make', 'check']])
 })

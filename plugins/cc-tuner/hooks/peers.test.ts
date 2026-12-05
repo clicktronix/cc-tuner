@@ -644,14 +644,25 @@ test('heavy: a step in another checkout than the plan is denied by its own list,
   const { deny } = await $.tool.call({ tool: 'Bash', command: 'cd /w/other && npm test' })
   expect(deny).toContain('CC_TUNER_ACK=')
   expect(deny).not.toContain('bash tests/focused.sh')
-  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other && make check' })).deny, 'heavy-the-list-is-the-step-checkout-s').toBeUndefined()
-  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other || make check' })).deny, 'heavy-the-or-branch-of-a-cd-runs-where-it-started').toContain('bash tests/focused.sh')
-  const either = await $.tool.call({ tool: 'Bash', command: 'cd /w/other || true; make check' })
-  expect(either.deny, 'heavy-after-a-cd-it-does-not-wait-on-the-step-is-checked-in-both-checkouts').toContain('bash tests/focused.sh')
-  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other; make check' })).deny, 'heavy-after-a-cd-joined-by-a-semicolon').toContain('CC_TUNER_ACK=')
-  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other; npm test' })).deny, 'heavy-under-the-other-checkout-s-list').toContain('CC_TUNER_ACK=')
-  const key = /CC_TUNER_ACK=([0-9a-f]{8})/.exec(either.deny ?? '')![1]!
-  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} cd /w/other || true; make check` })).deny, 'heavy-the-key-lets-the-command-through').toBeUndefined()
+  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other && make check' })).deny, 'heavy-the-session-checkout-s-list-counts-too').toContain('CC_TUNER_ACK=')
+  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other && yarn test' })).deny, 'heavy-listed-nowhere-runs').toBeUndefined()
+})
+
+test('heavy: a step is checked against the lists of the session checkout, its own checkout and every plan checkout, so a cd that may fail changes nothing', async ($, on) => {
+  const { m } = running(on)
+  for (const [repo, listed] of [['/w/first', 'npm test'], ['/w/fallback', 'yarn test'], ['/w/away', 'cargo test']] as const) {
+    m.repo(repo)
+    m.put(`${repo}/.claude/cc-tuner/heavy-commands`, `${listed}\n`)
+  }
+  await claimRun($)
+  for (const command of ['cd /w/first || cd /w/fallback; make check', 'cd /w/first || cd /w/fallback; npm test', 'cd /w/fallback || cd /w/first; npm test',
+    'cd /w/first || cd /w/fallback && yarn test', 'cd /other/missing || make check', 'cd /other/missing || true; make check', 'cd /w/away && make check']) {
+    expect((await $.tool.call({ tool: 'Bash', command })).deny, command).toContain('CC_TUNER_ACK=')
+  }
+  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/first || cd /w/fallback; pnpm test' })).deny, 'heavy-listed-nowhere').toBeUndefined()
+  sessionCwd = '/w/away'
+  expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'heavy-the-plan-checkout-s-list-outside-it').toContain('CC_TUNER_ACK=')
+  expect((await $.tool.call({ tool: 'Bash', command: 'cargo test' })).deny, 'heavy-the-session-checkout-s-list').toContain('CC_TUNER_ACK=')
 })
 
 test('heavy: the ACK key names the checkout and the directory the step resolves to, so a key given in one does not let the command through in another', async ($, on) => {
@@ -3114,7 +3125,7 @@ test('a cd to a directory that is not there leaves a destructive step stopped th
   await peer.touch(r)
   m.dirty(r, ' M foreign.txt')
   const ran = engine(on, m, m.spawn())
-  for (const command of ['cd /nonexistent/path; git reset --hard', 'cd /nonexistent/path\ngit reset --hard', 'cd /nonexistent/path && git status; git reset --hard']) {
+  for (const command of ['cd /nonexistent/path; git reset --hard', 'cd /nonexistent/path || git reset --hard', 'cd /nonexistent/path\ngit reset --hard', 'cd /nonexistent/path && git status; git reset --hard']) {
     const { deny } = await $.tool.call({ tool: 'Bash', command })
     expect(deny, command).toContain('cannot tell which checkout')
   }
@@ -3123,7 +3134,6 @@ test('a cd to a directory that is not there leaves a destructive step stopped th
   expect(missing, 'the reason is the real one').toContain('the directory of its `cd` (/nonexistent/path) does not exist')
   expect(missing, 'no cd is said to have failed').not.toContain('may have failed')
   expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/r && git reset --hard' })).deny, 'a cd the reset depends on is read').toContain('foreign.txt')
-  expect((await $.tool.call({ tool: 'Bash', command: 'cd /nonexistent/path || git reset --hard' })).deny, 'the || branch of a cd runs where the shell was').toContain('foreign.txt')
   // A cd to a directory that exists moves the steps after it, whatever joins them: the reset is decided in that checkout.
   for (const command of ['cd /w/r; git reset --hard', 'cd /w/r\ngit reset --hard', 'cd /w/r || exit 1\ngit reset --hard', 'cd "$PWD" && git reset --hard']) {
     expect((await $.tool.call({ tool: 'Bash', command })).deny, command).toContain('foreign.txt')
