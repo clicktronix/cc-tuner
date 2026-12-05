@@ -9,9 +9,11 @@ Owned paths: plugins/cc-tuner/skills/run/SKILL.md, plugins/cc-tuner/skills/run/r
 Deciding check: bash plugins/cc-tuner/tests/contract/test_contract.sh
 Delivers: an orchestrator reading /run runs the full suite once before the first review, fixes small batches itself, briefs slice-unit for larger ones, sweeps a repeated class, checks UI feedback in the browser, names slice tasks "Slice <n> — ", sets and releases the run record
 
-- [ ] Test cadence no longer runs the full suite after each batch of review fixes; ci: none adds one run after APPROVE
-- [ ] The delegation test replaces "prefer delegation"; fix batches have an owner and a Fixes: line with classes
-- [ ] Slice task subjects, peers_release run and the Fixes: line are pinned by the contract test
+- [x] Test cadence no longer runs the full suite after each batch of review fixes; ci: none adds one run after APPROVE
+- [x] The delegation test replaces "prefer delegation"; fix batches have an owner and a Fixes: line with classes
+- [x] Slice task subjects, peers_release run and the Fixes: line are pinned by the contract test
+
+Evidence: bash plugins/cc-tuner/tests/contract/test_contract.sh → rc=0, 294 PASS (4 new pins FAIL before the text change) @ ff6f4dd
 
 ## Slice 2 — A heavy command without heavy.sh is refused during a run
 Blocked by: none
