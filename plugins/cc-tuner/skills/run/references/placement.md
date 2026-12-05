@@ -72,7 +72,7 @@ heavy.sh's own failures exit 64; any other code is the command's.
 
 ## Brief and return
 
-Pass the worktree, starting SHA, spec path, slice text, shared prerequisites, concurrent writers,
+Pass the worktree, starting SHA, spec path, slice text or fix brief, shared prerequisites, concurrent writers,
 any partial result and the resolved `heavy.sh` command. The unit definition owns its checks and
 return format. In local-only mode the orchestrator works directly in the approved checkout.
 

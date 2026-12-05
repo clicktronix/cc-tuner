@@ -11,7 +11,7 @@ the spec path, the worktree, any landed state from an earlier attempt, and eithe
 (title, Owned paths, Deciding check, Delivers, criteria) or the findings with the paths you may change
 (your Owned paths) and their focused check (your deciding check).
 
-Read the spec first, then the slice. Write inside the slice's Owned paths. When the brief says you
+Read the spec first, then the slice or the findings. Write inside your Owned paths. When the brief says you
 work alone, a mechanical consequence outside them — a lockfile, an i18n catalog entry, generated
 types, a re-export — is fine when you list it in your return. When other units run beside you,
 return that change instead of making it: only Owned paths were proven disjoint. Anything else

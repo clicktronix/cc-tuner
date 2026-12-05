@@ -66,6 +66,10 @@ else
 fi
 # The mod's slice-close barrier reads the task subject (hooks/barriers.ts sliceOf).
 need "run-names-slice-tasks"              'Slice <n> — <title>' "$RUN"
+# The mod keeps both barriers on until this call; without the instruction they outlive the run.
+need "run-releases-the-run-record"        '`peers_release` with `run: true`' "$RUN"
+# The repeated-class sweep compares finding classes across rounds through this line.
+need "delivery-records-fix-batches"       'Fixes: round <n> → <commits> — <finding classes>' "$DELIVERY"
 # spec-lint.py reads the visual value; the template is where /spec learns it exists.
 need "spec-template-offers-a-visual"      'Prototype: prototype/<name> | visual: <path>.html | not needed — <reason>' "$SPEC_TEMPLATE"
 # merge.sh reads these tags (tests/flow/test_merge.sh); the producer has to keep writing them, and the

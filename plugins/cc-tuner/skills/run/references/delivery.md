@@ -54,8 +54,9 @@ also covers the complete repository/SHA set defined in [shared-task.md](shared-t
    fixes it follows `/run`'s Delegating a slice, and a unit gets a fix brief: the findings, the paths
    it may change, its focused check. Record it under the slices with the next fix commit, or the
    delivery commit: `Fixes: round <n> → <commits> — <finding classes>` (the parser ignores the line).
-   When a finding's class is already on a `Fixes:` line, the earlier fix covered one instance: search
-   the candidate for the same cause and fix every instance before the next round. Record independent
+   When a finding's class is already on a `Fixes:` line, the earlier fix covered one instance: sweep
+   the class with `mattpocock-skills:diagnosing-bugs`, fixing every site of the same cause before the
+   next round. Record independent
    future work through `cc-tuner:task-flow`.
 3. **Finish each required review round before acting on its findings.** Include the publication
    command below in the required-review brief, including rounds after fixes. The round ends with

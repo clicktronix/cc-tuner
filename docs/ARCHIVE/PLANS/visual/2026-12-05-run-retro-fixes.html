@@ -60,7 +60,7 @@ table{border-collapse:collapse;width:100%;font-size:13.5px}th,td{border:1px soli
 <h2>3. Slice-close barrier (TaskUpdate → completed)</h2>
 <div class="flow">
   <div class="q">Run record held, and <code>TaskGet</code> subject starts with <code>Slice &lt;n&gt; — </code>?</div><div class="noo">no / TaskGet fails → <b>allow</b></div>
-  <div class="q">Was slice n already ticked before this update (resume)?</div><div class="noo">yes → <b>allow</b></div>
+  <div class="q">Does the plan or its spec name a <code>target</code> that resolves?</div><div class="noo">no → <b>allow</b> (fail open)</div>
   <div class="q">Has slice n an <code>Evidence:</code> line whose SHA lies in <code>merge-base(HEAD, target)..HEAD</code>?<br><small><code>@ &lt;worktree&gt;</code> accepted only under <code>--local-only</code></small></div>
   <div class="branch"><div class="box ok"><h3>yes → allow</h3><p>orchestrator wrote it after integrating the slice</p></div><div class="box no"><h3>no → deny</h3><p>"record Evidence on the integrated SHA first"</p></div></div>
 </div>

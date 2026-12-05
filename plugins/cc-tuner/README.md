@@ -185,8 +185,8 @@ slot count, in slots of weight; set it user-wide, since sessions with different 
 capacities. Who runs which check, and with what weight, is in `skills/run/references/placement.md`.
 When the full suite runs is `skills/run/SKILL.md`'s Test cadence.
 
-**The barriers.** `peers_claim` gives the session a run record, kept until `peers_release` with key
-`run` or a `/clear`. While it is held, the mod refuses, for the orchestrator and every subagent:
+**The barriers.** Each `peers_claim` adds its plan to the session's run record, kept until
+`peers_release` with `run: true` or a `/clear`. While it is held, the mod refuses, for the orchestrator and every subagent:
 
 - a heavy command run without `heavy.sh`, as listed in the repository's
   `.claude/cc-tuner/heavy-commands` (format and matching: `skills/setup/SKILL.md`, Heavy commands).

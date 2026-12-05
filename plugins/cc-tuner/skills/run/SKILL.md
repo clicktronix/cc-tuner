@@ -93,8 +93,8 @@ and refresh the task list and peer claims. Ask only when the outcome, acceptance
 owner's work would change.
 
 Peers: if `mcp__cc-tuner__peers_claim` is listed, call it with the plan before the first slice,
-after each tick, before integrating the target and on resume. A claim also sets this session's run
-record, which keeps the mod's barriers on after the last tick, through verification, review and
+after each tick, before integrating the target and on resume. A claim also adds the plan to this session's
+run record, which keeps the mod's barriers on after the last tick, through verification, review and
 delivery; [Ending the run](#ending-the-run) clears it. Before starting a slice whose Owned paths a
 peer's claims, edits or conflicts touch, name the peer and the overlapping path.
 
@@ -161,7 +161,8 @@ return triggers. Read it also before invoking `prototype`, `domain-modeling` or 
   assigns them. The full suite runs at the spec's `full_test_cadence`: `per-candidate` (the default)
   runs it once, on the assembled candidate before the first review round, and CI checks every push
   after that; with `ci: none` it runs once more after the approval. `per-batch` also runs it after
-  each integrated batch of slices. The e2e suite runs in verify-feature.
+  each integrated batch of slices. The e2e suite runs in verify-feature, and again after owner
+  feedback (below).
 - **Reuse.** Reuse a result only when the checked code, dependencies, configuration and environment
   are unchanged, and name the source result. Re-run a focused check when its inputs change or its
   evidence is missing or unreliable. A new commit alone does not need another identical local build;
@@ -212,7 +213,8 @@ waiver. A later change needs fresh evidence when it affects what the record cove
 ## Owner feedback on a candidate
 
 A change the owner asks for on a candidate is a review finding, fixed as a fix batch. For UI, open the
-changed screen through the browser MCP and walk the scenario before answering.
+changed screen through the browser MCP and walk the scenario before answering. Run `verify-feature`
+again before the candidate goes back to review.
 
 ## Delivery
 
@@ -227,7 +229,7 @@ again on resuming delivery. Follow its route through review, verdict, DoD and th
 
 Before every final answer — after the merge, at the handoff before it, or on a block — stop what this
 run started, as [runtime-cleanup.md](references/runtime-cleanup.md) says: TaskStop each background task, close the browser
-pages it opened, remove each container it created, and call `peers_release` with key `run`. What the user asked to keep running stays, and so
+pages it opened, remove each container it created, and call `peers_release` with `run: true`. What the user asked to keep running stays, and so
 does a task the guard refuses to stop. The answer then carries one line:
 
 ```text

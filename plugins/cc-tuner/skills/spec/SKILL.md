@@ -112,7 +112,7 @@ reason, in the spec's design section.
 - A larger feature, or one in the backend, the database or code alone: a **visual spec**, one
   self-contained HTML page at `<spec dir>/visual/<slug>.html`, committed on the task branch, with the
   flow, module boundaries, data model and a request's sequence; written as `Prototype: visual: <path>`.
-  Render it and look at it yourself, then give the owner its path before section 6's approval.
+  Render it and look at it yourself; in section 6's approval round, ask the owner to open it first.
 - A fact that needs the real subsystem built is a spike slice (below): `not needed —` with the slice's
   number. A one-file change: `not needed —` with the reason.
 
