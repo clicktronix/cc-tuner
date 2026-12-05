@@ -13,10 +13,12 @@ export function heavyEntries(text: string): string[][] {
 // A step is heavy when it is an entry of its checkout's list plus only flags (redirects and pipes are not words of a
 // step): a positional argument, a node id or a VAR=value names what to run and makes it focused. A step heavy.sh
 // starts already runs in a slot.
+// A number after a flag is the flag's value (`-n 4`, `--maxfail 1`), not a selection.
+const flagsOnly = (words: readonly string[]) => words.every((w, i) => w.startsWith('-') || (/^\d+$/.test(w) && i > 0 && words[i - 1]!.startsWith('-')))
 function heavy(step: Step, list: string | undefined): boolean {
   if (list === undefined || step.heavy === true) return false
   return heavyEntries(list).some(entry => entry.length <= step.words.length && entry.every((w, i) => step.words[i] === w)
-    && step.words.slice(entry.length).every(w => w.startsWith('-')))
+    && flagsOnly(step.words.slice(entry.length)))
 }
 
 // A value of a spec's Run config, or undefined.
@@ -59,9 +61,11 @@ export function heavyDenial(steps: readonly Step[], lists: readonly (string | un
 export const sliceOf = (subject: string) => { const n = /^Slice (\d+) — /.exec(subject)?.[1]; return n === undefined ? undefined : Number(n) }
 
 // The `@ <where>` of every Evidence line under slice n, or undefined when the plan has no such slice.
+// The plan's slice sections, each from its heading to the next heading.
+const slicesOf = (plan: string) => plan.split(/\n(?=#{1,2} )/).map(b => b.replace(/^\n+/, '')).filter(b => /^## Slice \d+ — /.test(b))
+
 export function evidenceOf(plan: string, n: number): string[] | undefined {
-  const blocks = plan.split(/\n(?=#{1,2} )/)
-  const block = blocks.find(b => new RegExp(`^## Slice ${n} — `).test(b.replace(/^\n+/, '')))
+  const block = slicesOf(plan).find(b => b.startsWith(`## Slice ${n} — `))
   if (block === undefined) return undefined
   return block.split('\n').flatMap(l => /^Evidence:.*@\s*(\S+)\s*$/.exec(l)?.[1] ?? [])
 }
@@ -87,7 +91,7 @@ export function closeDenial(subject: string, plan: string, branch: readonly stri
 // What the status line says of the plan a run works: the slices whose criteria are all ticked over all slices, and the
 // slice tasks in progress when the task list could be read; empty for a plan without slices.
 export function progressOf(plan: string, tasks: readonly { subject: string; status: string }[] | undefined): string {
-  const slices = plan.split(/\n(?=#{1,2} )/).map(b => b.replace(/^\n+/, '')).filter(b => /^## Slice \d+ — /.test(b))
+  const slices = slicesOf(plan)
   if (slices.length === 0) return ''
   const ticked = slices.filter(b => /^- \[x\]/im.test(b) && !/^- \[ \]/m.test(b)).length
   const running = tasks?.filter(t => t.status === 'in_progress' && sliceOf(t.subject) !== undefined).length ?? 0

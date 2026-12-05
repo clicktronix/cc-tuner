@@ -594,7 +594,7 @@ test('heavy: during a run a heavy check without heavy.sh is denied for a subagen
   const { ran } = running(on)
   await claimRun($)
   for (const agentId of ['a1', undefined]) {
-    for (const command of ['cd x && make check 2>&1 | tail', 'uv run pytest -q', 'FOO=1 make check -j4 > out.log', "bash -c 'make test --keep-going'"]) {
+    for (const command of ['cd x && make check 2>&1 | tail', 'uv run pytest -q', 'uv run pytest -n 4 --maxfail 1', 'FOO=1 make check -j4 > out.log', "bash -c 'make test --keep-going'"]) {
       const { deny } = await $.tool.call({ tool: 'Bash', command, ...(agentId === undefined ? {} : { agentId }) })
       expect(deny, `${agentId ?? 'main'}: ${command}`).toContain('bash tests/focused.sh')
       expect(deny, command).toMatch(/heavy\.sh --weight 1 --label .* -- /)
@@ -675,6 +675,10 @@ test('close: Evidence from this branch, another task and a failed TaskGet comple
   expect((await complete($, 't1')).deny, 'close-evidence-on-branch').toBeUndefined()
   expect((await complete($, 't2')).deny, 'close-not-a-slice').toBeUndefined()
   expect((await complete($, 'gone')).deny, 'close-taskget-fails').toBeUndefined()
+  m.put('/w/r/docs/spec.md', '# Spec\n\n## Run config\nbranch: b\n')
+  m.put('/w/r/plan.md', EV_PLAN(''))
+  expect((await complete($, 't1')).deny, 'close-without-a-target-lets-it-complete').toBeUndefined()
+  m.put('/w/r/docs/spec.md', EV_SPEC)
   expect((await $.tool.call({ tool: 'TaskUpdate', taskId: 't1', status: 'in_progress' })).deny, 'close-only-on-completed').toBeUndefined()
   m.put('/w/r/plan.md', '**Spec:** docs/spec.md\n\n## Slice 1 — A\nOwned paths: lib/\n- [x] a\n')
   expect((await complete($, 't1')).deny, 'close-first-slice-of-a-plan-without-evidence').toContain('no Evidence line')

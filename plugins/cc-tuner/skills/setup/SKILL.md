@@ -101,24 +101,22 @@ In `check` mode report **found: <files>** or **none found**, plus the gaps. In `
 the missing commands, service requirements and environment limits to an existing runbook, as a diff.
 When no runbook exists, report the gaps and go on: this node never creates a testing document.
 
-**Heavy commands.** While a run is active, `/cc-tuner:run` denies a command that starts a heavy check
-and tells the caller to run it once through `heavy.sh`; the commands it denies are listed in
-`.claude/cc-tuner/heavy-commands` of the repository, committed, one command per line, `#` comments.
-An entry is the command as typed without its arguments: `make check`, `uv run pytest`,
-`bash tests/run.sh`. A step equal to an entry plus only flags, redirects and pipes is heavy; a step
-with a path, a test id or `VAR=value` is a focused check and runs. `spec-lint.py design` reads the same
-file and refuses a spec whose `full_test` is not on it or whose `target_test` is.
+**Heavy commands.** During a run the mod refuses a heavy check started without `heavy.sh`. The
+repository lists those commands in `.claude/cc-tuner/heavy-commands`, committed: one command per line,
+as typed without arguments (`make check`, `uv run pytest`, `bash tests/run.sh`), `#` comments. A step
+that is an entry plus only flags, numeric flag values, redirects and pipes is heavy; a path, a test id
+or `VAR=value` makes it focused. `spec-lint.py design` reads the same file: `full_test` must be on it,
+`target_test` must not.
 
-In `check` mode report **list present (N entries)** or **list missing**, and name the entries the
-runners above suggest that it lacks. In `install` mode, when the file is absent or lacks a suggested
-entry, build the proposal from what node 0b found: the full build, the whole test suite, the e2e suite
-and every command that starts containers (`docker compose up`, `make up`), taken from the targets of
-`Makefile` and `justfile`, the scripts of `package.json` and the runners of `pyproject.toml`.
-Leave out a lint and a single-file check; keep a target that runs a whole suite, whatever its name. Show the file as a diff and put it
-through `AskUserQuestion` with the options write it as shown, write it after the owner's edits, and
-do not write it; write only after the first two. Without an answer write nothing: the list is a
-standing decision of the repository, never a guess. Never remove an existing entry. Verify by re-running
-`doctor.sh` and reading its `heavy-command list` line.
+In `check` mode report **list present (N entries)** or **list missing**, and name suggested entries it
+lacks.
+
+In `install` mode propose the commands that run a whole suite or build, the e2e suite, and every
+container start (`docker compose up`, `make up`), from the targets of `Makefile` and `justfile`, the
+scripts of `package.json` and the runners of `pyproject.toml`, whatever a target is called. Lints and
+single-file checks stay off it. Keep every existing entry. Show the file as a diff and ask with
+`AskUserQuestion`: write as shown, write after the owner's edits, or leave it unwritten; write only on
+one of the first two. Verify with `doctor.sh`'s `heavy-command list` line.
 
 ### 0c. Companions
 

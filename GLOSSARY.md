@@ -6,13 +6,13 @@ and review to delivery.
 ## Roles
 
 **Orchestrator**:
-The session that owns the plan, the executors, the environment they work in and every decision
-from slice completion to delivery; it does small work itself.
+The session that owns the plan, the units, their environment and every decision from slice
+completion to delivery.
 _Avoid_: lead, main agent, coordinator
 
-**Executor**:
+**Unit**:
 A subagent that implements one bounded job (a slice or a fix batch) and returns evidence.
-_Avoid_: worker, implementer, unit (outside the agent name `slice-unit`)
+_Avoid_: worker, executor, implementer
 
 ## Work
 
@@ -22,14 +22,13 @@ its owned paths and deciding check.
 _Avoid_: task, step, chunk
 
 **Fix batch**:
-The findings of one review round grouped by cause and fixed together; it is recorded against the
-round, not as a slice.
+The findings of one review round that share a cause, fixed together.
 _Avoid_: fix slice, review slice
 
 ## Checks
 
 **Focused check**:
-A check that finishes in seconds and covers what one slice or fix batch touched.
+A check that covers only what one slice or fix batch touched.
 _Avoid_: quick test, targeted test
 
 **Heavy check**:
@@ -41,13 +40,16 @@ The repository's own, owner-approved list of commands that start a heavy check.
 _Avoid_: gate list, blocked commands
 
 **Claim**:
-A session's published hold on the open owned paths of one plan; a session holding a claim is
-running that plan.
-_Avoid_: run marker, lock
+A session's published hold on the open owned paths of one plan.
+_Avoid_: lock
+
+**Run record**:
+The plan a session is running, kept from its first claim until the run ends.
+_Avoid_: run marker, run flag
 
 ## Design records
 
 **Visual spec**:
-A single HTML page beside a spec that shows a feature's flow, boundaries and data for the owner to
-open before approval.
+A single HTML page in the spec's directory that shows a feature's flow, boundaries and data for the
+owner to open before approval.
 _Avoid_: mockup (for a UI sketch), diagram doc

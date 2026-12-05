@@ -171,9 +171,14 @@ def is_heavy(part, entries):
     words = command_words(part)
     if not words:
         return False
-    return any(
-        words[:len(entry)] == entry and all(word.startswith("-") for word in words[len(entry):])
-        for entry in entries
+    return any(words[:len(entry)] == entry and flags_only(words[len(entry):]) for entry in entries)
+
+
+def flags_only(words):
+    """Flags only; a number after a flag is the flag's value (-n 4), not a selection."""
+    return all(
+        word.startswith("-") or (word.isdigit() and at > 0 and words[at - 1].startswith("-"))
+        for at, word in enumerate(words)
     )
 
 

@@ -17,8 +17,8 @@ the model as an error, the effect of exit 2 (research notes). Pure decisions go 
   survives a module reload and a resume, so verify, review rounds, fix batches and chat fixes stay
   covered.
 - *Heavy-command barrier.* While this session holds a run record, a Bash step (`steps()`) that
-  equals an entry of the heavy-command list of the step's git toplevel plus only flags, redirects
-  and pipes is denied, for the orchestrator and every executor. A positional argument, node id or
+  equals an entry of the heavy-command list of the step's git toplevel plus only flags (a number
+  after a flag counts as its value), redirects and pipes is denied, for the orchestrator and every executor. A positional argument, node id or
   `VAR=value` makes the step focused and lets it run. A step that is a `heavy.sh … --` call runs:
   `unwrap` marks such steps on `Step` instead of erasing the wrapper. The deny names the plan's
   `target_test` (from the plan of the same checkout; otherwise none), the `heavy.sh` form and a
@@ -29,14 +29,14 @@ the model as an error, the effect of exit 2 (research notes). Pure decisions go 
   command prefix per line, `#` comments. `/cc-tuner:setup` (node 0b) proposes the heavy entry points
   it finds in Makefile, package.json, justfile and pyproject, and writes the file after the owner
   approves it through `AskUserQuestion`. `doctor.sh` prints `WARN` when the file is absent.
-  When the list exists, `spec-lint.py design` refuses a spec whose `full_test` is not covered by it,
-  or whose `target_test` is.
+  When the list exists, `spec-lint.py design` refuses a spec whose `full_test` is not covered by it
+  (a `cd` part skipped), or whose `target_test` is.
 - *Slice-close barrier.* While a run record is held, a `TaskUpdate` to `completed` is checked:
   the subject comes from the call or `TaskGet` (`$.tool.call`); a subject starting `Slice <n> — `
   needs an `Evidence:` line under slice `<n>` whose `@ <sha>` lies in `merge-base(HEAD, target)..HEAD`
   of the plan's checkout; `@ <worktree>` passes only for an untracked plan (`--local-only`). A plan
   of an older run without Evidence lines gets them recorded on resume, as the deny says. The orchestrator writes Evidence on the integrated SHA after cherry-picking a
-  slice. A failed `TaskGet`, a non-slice subject or no run record → allowed. It runs no command from
+  slice. A failed `TaskGet`, a non-slice subject, no run record, or no resolvable `target` → allowed. It runs no command from
   the plan.
 - *Cadence (`run/SKILL.md` Test cadence).* `per-candidate`: the full suite runs once on the
   assembled candidate before the first review round; review-fix rounds run the focused checks of
@@ -61,10 +61,11 @@ the model as an error, the effect of exit 2 (research notes). Pure decisions go 
   prototype skill), `visual: <path>.html` (large, backend, database or code-only feature: one page
   with flow, module boundaries, data model and sequence, committed beside the spec and opened by the
   owner before approval; spec-lint requires it in the branch's changed set), or `not needed — <reason>`.
-  When a visual is due stays judgement in `spec/SKILL.md`; the blind-spots pass asks when code across
-  three or more modules has none.
+  When a visual is due stays judgement in `spec/SKILL.md`; the blind-spots pass asks when a larger,
+  backend, database or code-only feature says `not needed`.
 - *Progress.* The usage statusline shows `plan <ticked>/<total> · <k> in progress` for the run
-  record's plan, written by the module next to the subagent models and removed with the run record;
+  record's plan, written by the module next to the subagent models and emptied with the run record
+  (the statusline sweeps files a day old);
   without the cc-tuner statusline it joins the same status entry as `subagents:`.
 
 Rejected: command hooks with exit 2 in `hooks.json` (a second mechanism beside the module, separate

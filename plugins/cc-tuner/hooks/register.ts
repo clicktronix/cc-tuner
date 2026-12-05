@@ -594,6 +594,17 @@ async function withPeers<T>($: EngineInterface, f: (p: Peers) => Promise<T>): Pr
   }
 }
 
+// The plan's text, its checkout and a Run config value read from the plan or the spec it names; undefined when the plan
+// cannot be read.
+async function planConfig($: EngineInterface, plan: string) {
+  const text = await $.fs.read(plan).catch(() => undefined)
+  const top = (await peersOf($).where(plan.slice(0, plan.lastIndexOf('/')) || '/'))?.[0]
+  if (text === undefined || top === undefined) return undefined
+  const spec = specOf(text)
+  const specText = spec === undefined ? '' : (await $.fs.read(join(top, spec)).catch(() => '')) ?? ''
+  return { text, top, get: (key: string) => runConfig(text, key) ?? runConfig(specText, key) }
+}
+
 // While this session runs a plan (its run record), a heavy check that heavy.sh does not start is refused, for the main
 // loop and every subagent alike: the decision is barriers.ts's, from each step's checkout list and the plan's target_test
 // when the step is in the plan's checkout. A list or a plan that cannot be read lets the call run; a record that cannot be
@@ -613,13 +624,8 @@ async function heavyBarrier($: EngineInterface, parsed: Step[], given: string[])
   }))
   const found = heavySteps(parsed, texts)
   if (found.length === 0) return undefined
-  const planTop = (await p.where(plan.slice(0, plan.lastIndexOf('/')) || '/'))?.[0]
-  let target: string | undefined
-  if (planTop !== undefined && found.every(s => tops[parsed.indexOf(s)] === planTop)) {
-    const text = (await read(plan)) ?? ''
-    const spec = specOf(text)
-    target = runConfig(text, 'target_test') ?? (spec === undefined ? undefined : runConfig((await read(join(planTop, spec))) ?? '', 'target_test'))
-  }
+  const config = await planConfig($, plan)
+  const target = config !== undefined && found.every(s => tops[parsed.indexOf(s)] === config.top) ? config.get('target_test') : undefined
   const root = (() => { try { return $.plugin.root } catch { return undefined } })()
   return heavyDenial(parsed, texts, target, given, `${root ?? '${CLAUDE_PLUGIN_ROOT}'}/scripts/heavy.sh`)
 }
@@ -633,16 +639,15 @@ async function closeBarrier($: EngineInterface, taskId: string, subject: string 
   if (plan === undefined) return undefined
   const named = subject ?? await $.tool.call({ tool: 'TaskGet', taskId }).then(r => (r.deny === undefined && r.isError !== true ? r.result.task?.subject : undefined), () => undefined)
   if (named === undefined) return undefined
-  const text = await $.fs.read(plan).catch(() => undefined)
-  const top = (await p.where(plan.slice(0, plan.lastIndexOf('/')) || '/'))?.[0]
-  if (text === undefined || top === undefined) return undefined
-  const spec = specOf(text)
-  const target = runConfig(text, 'target') ?? (spec === undefined ? undefined : runConfig((await $.fs.read(join(top, spec)).catch(() => '')) ?? '', 'target')) ?? 'HEAD'
-  const git = (...args: string[]) => $.process.run(['git', '-C', top, ...args], { timeoutMs: 5000 })
+  const config = await planConfig($, plan)
+  const target = config?.get('target')
+  if (config === undefined || target === undefined) return undefined
+  const git = (...args: string[]) => $.process.run(['git', '-C', config.top, ...args], { timeoutMs: 5000 })
   const base = (await git('merge-base', 'HEAD', target)).stdout.trim()
-  const branch = base === '' ? [] : (await git('rev-list', `${base}..HEAD`)).stdout.split('\n').filter(Boolean)
+  if (base === '') return undefined
+  const branch = (await git('rev-list', `${base}..HEAD`)).stdout.split('\n').filter(Boolean)
   const local = (await git('ls-files', '--error-unmatch', plan)).exitCode !== 0
-  return closeDenial(named, text, branch, local)
+  return closeDenial(named, config.text, branch, local)
 }
 
 const TOOLS = [
@@ -769,7 +774,10 @@ export const register: Register = on => {
 
   on('session.end', async ($, e, next) => {
     // A new conversation in this process, or a sign-out, ends the run; an exit leaves it in the record for a resume to adopt.
-    if (e.reason === 'clear' || e.reason === 'resume' || e.reason === 'logout') await peersOf($).endRun().catch(() => undefined)
+    if (e.reason === 'clear' || e.reason === 'resume' || e.reason === 'logout') {
+      await peersOf($).endRun().catch(() => undefined)
+      await showProgress($)
+    }
     if (e.reason === 'clear') {
       const kept = await withPeers($, p => p.kept())
       const ids = [...started].filter(id => !kept?.includes(id))

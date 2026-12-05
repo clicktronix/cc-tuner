@@ -143,9 +143,7 @@ files in the task checkout and hands over the diff and evidence. When publicatio
 it can hand over a verified commit. Merge requires explicit authorization or requested `--auto`
 within the repository's permissions. GitHub merges go through `scripts/merge.sh`.
 
-The orchestrator does small work itself (a slice or fix batch on the critical path with nothing to run
-beside it) and gives units the work that can run in parallel. Implementation units have a 300-turn cap
-and return unfinished work to the orchestrator. Deep-review
+Implementation units have a 300-turn cap and return unfinished work to the orchestrator. Deep-review
 lenses have read-only tools and a lens limit. The orchestrator may split and reassign
 slices while preserving scope and acceptance. See `skills/run/references/placement.md`.
 Unattended execution continues only while
@@ -185,25 +183,18 @@ next 600 s checks skip that wait. A check waits for a slot at most `CC_TUNER_HEA
 (default 1800), then starts without one, also with a warning. `CC_TUNER_HEAVY_SLOTS` overrides the
 slot count, in slots of weight; set it user-wide, since sessions with different values see different
 capacities. Who runs which check, and with what weight, is in `skills/run/references/placement.md`.
-With the default `full_test_cadence: per-candidate` the full suite runs once, before the first review
-round; review fixes run focused checks and CI checks every push.
+When the full suite runs is `skills/run/SKILL.md`'s Test cadence.
 
 **The barriers.** `peers_claim` gives the session a run record, kept until `peers_release` with key
-`run` (Ending the run) or a `/clear`. While it is held, the mod refuses two things, for the
-orchestrator and every subagent:
+`run` or a `/clear`. While it is held, the mod refuses, for the orchestrator and every subagent:
 
-- a Bash step that is a heavy command of the step's repository run without `heavy.sh`. The commands are
-  listed in `.claude/cc-tuner/heavy-commands`, committed, one per line, `#` comments, proposed by
-  `/cc-tuner:setup install heavy-commands` and approved by the owner. A step equal to an entry plus
-  only flags, redirects and pipes is heavy; a path, test id or `VAR=value` makes it focused. The
-  refusal names the plan's `target_test`, the `heavy.sh` form and a `CC_TUNER_ACK=<key>` prefix that
-  lets that command through. `spec-lint.py design` refuses a spec whose `full_test` is not on the list
-  or whose `target_test` is.
-- completing a `Slice <n> — ` task whose slice has no `Evidence:` line with a commit of
-  `merge-base(HEAD, target)..HEAD`; an untracked (local-only) plan may name a worktree instead.
+- a heavy command run without `heavy.sh`, as listed in the repository's
+  `.claude/cc-tuner/heavy-commands` (format and matching: `skills/setup/SKILL.md`, Heavy commands).
+  The refusal names the plan's `target_test` and a `CC_TUNER_ACK=<key>` prefix that lets the command
+  through;
+- completing a `Slice <n> — ` task whose slice has no `Evidence:` line naming a commit of the branch.
 
-Both let the call run when nothing can be read: no record, no list, no task. Without the list
-`doctor.sh` warns, and the heavy-command barrier has nothing to refuse.
+Either lets the call run when it cannot read what it needs.
 
 ### Delivery routes and the tracker
 

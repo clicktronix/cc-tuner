@@ -53,11 +53,12 @@ When native task tools exist, reconcile the list against the plan even if the li
 `SessionStart` restores slices and lists open checkboxes outside them, nothing more. Create missing
 tasks with `TaskCreate`, then set edges with `TaskUpdate addBlockedBy`:
 
-- one task per slice, its subject `Slice <n> — <title>` as the plan heads it (the module's slice-close
-  barrier reads it), with the plan's dependencies;
+- one task per slice, subject `Slice <n> — <title>` as the plan heads it (the mod reads it), with the
+  plan's dependencies;
 - **verify the feature**, blocked by every slice → **review the candidate** → **deliver**.
 
-Mark tasks completed for every ticked slice before starting. Update statuses as stages execute. If
+Mark tasks completed for every ticked slice before starting; record a missing `Evidence:` line first,
+since the mod refuses to complete a slice task without one. Update statuses as stages execute. If
 native tools are absent, say so once and continue with the plan file as durable state.
 
 **The board.** For an authorized board, follow [board.md](../task-flow/references/board.md). Add the
@@ -92,9 +93,9 @@ and refresh the task list and peer claims. Ask only when the outcome, acceptance
 owner's work would change.
 
 Peers: if `mcp__cc-tuner__peers_claim` is listed, call it with the plan before the first slice,
-after each tick and before integrating the target. The first claim also sets this session's run
-record, which keeps the module's barriers on through verification, review and delivery after the
-last tick; [Ending the run](#ending-the-run) clears it. Before starting a slice whose Owned paths a
+after each tick, before integrating the target and on resume. A claim also sets this session's run
+record, which keeps the mod's barriers on after the last tick, through verification, review and
+delivery; [Ending the run](#ending-the-run) clears it. Before starting a slice whose Owned paths a
 peer's claims, edits or conflicts touch, name the peer and the overlapping path.
 
 Tick the slice and proved spec criteria together. For a
@@ -128,12 +129,11 @@ While units, CI or review are running, do available work or wait for completion 
 
 ## Delegating a slice
 
-The orchestrator supervises the executors and the task's progress, keeps the environment they work in
-running (worktrees, services, slots, resources), and does small work itself. Do a slice or a fix
-batch yourself when it sits on the critical path with nothing independent to run beside it: a fresh
-executor first gathers the context you hold and returns later than you would finish. Delegate when
-two or more independent slices can proceed at once, or when debugging output would flood your
-context. Dispatch an implementation unit as `cc-tuner:slice-unit`, whose turn cap makes
+You supervise the units and the task's progress, keep their environment working (worktrees, services,
+slots), and do small work yourself. Do a slice or a fix batch yourself when nothing independent can run
+beside it: a fresh unit first gathers the context you already hold. Delegate when two or more
+independent slices can run at once, or when debugging output would flood your context. Dispatch an
+implementation unit as `cc-tuner:slice-unit`, whose turn cap makes
 a slice that does not fit come back marked partial instead of running on. If the host does not list
 that type, do the slice yourself and say so. The orchestrator retains the task list, slice
 completion, mutation interpretation, full regression, runtime acceptance, review verdict, DoD and
@@ -153,20 +153,19 @@ return triggers. Read it also before invoking `prototype`, `domain-modeling` or 
   [mutation-proof.md](references/mutation-proof.md) before running `mutate.sh`; inspect its failure
   evidence, not just the verdict.
 - **Record the deciding check's evidence in the plan**, under the slice, as one line the next reader
-  can re-run: `Evidence: <command> → <the deciding output line> @ <sha or worktree>`. The parser
-  ignores the line. For a delegated slice, write it after integrating, with the integrated SHA: the
-  module refuses to complete a slice task without Evidence from this branch. It names the code the
-  result was taken from; it does not replace reading the diff.
-- **Test cadence.** Slices run the spec's targeted checks, as placement's Heavy checks assigns them.
-  The full regression suite runs at the spec's `full_test_cadence`: `per-candidate` (the default,
-  also when the field is absent) runs it once, on the assembled candidate before the first review
-  round; fix batches then run the focused checks of what they touched and CI checks every push. With
-  `ci: none` it runs once more after the approval, before merge. `per-batch` also runs it after each
-  integrated batch of slices. The full e2e suite runs in verify-feature. Reuse a result only when the checked code, dependencies, configuration and
-  environment are unchanged, and name the source result. Re-run affected checks when those inputs
-  change or the evidence is missing or unreliable, and whenever a fresh run is explicitly required.
-  A new commit alone does not require another identical local build; review and CI still bind the
-  final SHA.
+  can re-run: `Evidence: <command> → <the deciding output line> @ <sha>`, the SHA a commit of this
+  branch (a worktree path only in a local-only run). For a delegated slice, write it after integrating.
+  The parser ignores the line; the mod refuses to complete the slice task without it. It names the
+  code the result was taken from; it does not replace reading the diff.
+- **Test cadence.** Slices and fix batches run their focused checks, as placement's Heavy checks
+  assigns them. The full suite runs at the spec's `full_test_cadence`: `per-candidate` (the default)
+  runs it once, on the assembled candidate before the first review round, and CI checks every push
+  after that; with `ci: none` it runs once more after the approval. `per-batch` also runs it after
+  each integrated batch of slices. The e2e suite runs in verify-feature.
+- **Reuse.** Reuse a result only when the checked code, dependencies, configuration and environment
+  are unchanged, and name the source result. Re-run a focused check when its inputs change or its
+  evidence is missing or unreliable. A new commit alone does not need another identical local build;
+  review and CI bind the final SHA.
 - **Heavy checks go through the machine's slots,** as [placement.md](references/placement.md#heavy-checks)
   defines, including the command you put in every unit's brief.
 - Re-check unresolved `[eyes]` criteria even if a stale plan reached `--auto`: stop for the required
@@ -212,9 +211,8 @@ waiver. A later change needs fresh evidence when it affects what the record cove
 
 ## Owner feedback on a candidate
 
-A change the owner asks for on a candidate is a review finding: fix it, run its focused check, and
-for UI open the changed screen through the browser MCP and walk the scenario before answering. The
-full `verify-feature` runs again before the next review handoff.
+A change the owner asks for on a candidate is a review finding, fixed as a fix batch. For UI, open the
+changed screen through the browser MCP and walk the scenario before answering.
 
 ## Delivery
 
@@ -229,8 +227,7 @@ again on resuming delivery. Follow its route through review, verdict, DoD and th
 
 Before every final answer — after the merge, at the handoff before it, or on a block — stop what this
 run started, as [runtime-cleanup.md](references/runtime-cleanup.md) says: TaskStop each background task, close the browser
-pages it opened, remove each container it created. Call `peers_release` with key `run` once the run is
-merged, handed over or blocked, so the barriers stop. What the user asked to keep running stays, and so
+pages it opened, remove each container it created, and call `peers_release` with key `run`. What the user asked to keep running stays, and so
 does a task the guard refuses to stop. The answer then carries one line:
 
 ```text

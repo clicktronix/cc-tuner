@@ -64,13 +64,10 @@ if grep -qF 'once after each batch of' "$RUN"; then
 else
   echo "PASS run-full-suite-after-every-review-batch"
 fi
-# The module's slice-close barrier reads the task subject and the run record that run sets and releases.
+# The mod's slice-close barrier reads the task subject (hooks/barriers.ts sliceOf).
 need "run-names-slice-tasks"              'Slice <n> — <title>' "$RUN"
-need "run-releases-the-run-record"        '`peers_release` with key `run`' "$RUN"
-# Fix batches have no slice; their line keeps the finding classes the converging-review rule compares.
 # spec-lint.py reads the visual value; the template is where /spec learns it exists.
 need "spec-template-offers-a-visual"      'Prototype: prototype/<name> | visual: <path>.html | not needed — <reason>' "$SPEC_TEMPLATE"
-need "delivery-records-fix-batches"       'Fixes: round <n> → <commits> — <finding classes>' "$DELIVERY"
 # merge.sh reads these tags (tests/flow/test_merge.sh); the producer has to keep writing them, and the
 # publisher has to post what the producer wrote rather than a record of its own.
 need "verify-record-tags-the-instrument"  '[browser|api|test|cli] <what was run>' "$VERIFY"

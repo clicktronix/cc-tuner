@@ -105,16 +105,16 @@ consequence; a question with no discrete options stays text. Ask dependent quest
 prerequisites are answered. Record the glossary and ADR paths, or `unchanged —` / `none —` with the
 reason, in the spec's design section.
 
-**Prototype.** Show the owner the feature before they approve it. A small feature with a UI gets a
-sketch of the interface: `mattpocock-skills:prototype` on a `prototype/<name>` branch, named in
-`Prototype:`; the same goes for a design question only running code can settle, such as whether a
-state model holds. A larger feature, or one in the backend, the database or code alone, gets a
-**visual spec**: one self-contained HTML page beside the spec (`<spec dir>/visual/<slug>.html`,
-committed on the task branch) with the feature's flow, module boundaries, data model and the
-sequence of a request, and `Prototype: visual: <path>.html`. Open it for the owner and render it
-yourself before the approval in section 6. Let either answer feed the seams. A fact that needs the
-real subsystem built is a spike slice instead (below), and `Prototype:` says `not needed —` with
-that slice's number; a one-file change says `not needed —` with its reason.
+**Prototype.** Show the owner the feature before they approve it, and let what it shows feed the seams.
+
+- A small feature with a UI, or a question only running code settles (does a state model hold):
+  `mattpocock-skills:prototype` on a `prototype/<name>` branch, written as `Prototype: prototype/<name>`.
+- A larger feature, or one in the backend, the database or code alone: a **visual spec**, one
+  self-contained HTML page at `<spec dir>/visual/<slug>.html`, committed on the task branch, with the
+  flow, module boundaries, data model and a request's sequence; written as `Prototype: visual: <path>`.
+  Render it and look at it yourself, then give the owner its path before section 6's approval.
+- A fact that needs the real subsystem built is a spike slice (below): `not needed —` with the slice's
+  number. A one-file change: `not needed —` with the reason.
 
 **Design.** Invoke `mattpocock-skills:codebase-design` and state, in its vocabulary, the seams the
 acceptance tests drive (the highest existing seam first, as few as possible) and the modules added

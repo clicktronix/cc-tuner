@@ -19,8 +19,8 @@ Read the draft, then the code, tests and consumers it touches, through Read, Gre
 - business-logic holes: states the rules do not cover, orders of events they assume, numbers at
   their bounds, what happens to existing data and in-flight work when the change lands;
 - capabilities the outcome implies but the scope leaves out, and the consumers it will surprise;
-- a draft whose code spans three or more modules or a database change with `Prototype: not needed`:
-  ask whether the owner wants a visual spec of it before approving;
+- a larger, backend, database or code-only feature whose `Prototype:` says `not needed`: ask whether
+  it needs the visual spec `/spec` describes;
 - non-standard alternatives that would reach the goal more simply or more robustly, including doing
   less. Use WebSearch or WebFetch only for how others solved the same problem, and cite what you use.
 
