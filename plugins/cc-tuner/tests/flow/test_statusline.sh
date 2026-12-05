@@ -177,6 +177,19 @@ run_statusline "$E6" "$PAYLOAD6"; OUT8="$STATUSLINE_OUT"
 absent "empty-subagents-hidden" "subagents:" "$OUT8"
 equals "render-keeps-the-file" "yes" "$([ -e "$AGENTS6/s1" ] && echo yes || echo no)"
 
+# --- case 8b: the plan's progress, from the mod's progress file, sits before the subagents; an empty
+# file (no run) shows nothing ---
+PROGRESS6="$E6/home/.claude/cc-tuner/progress"
+mkdir -p "$PROGRESS6"
+printf '2 sonnet' > "$AGENTS6/s1"
+printf 'plan 3/7 \302\267 2 in progress' > "$PROGRESS6/s1"
+run_statusline "$E6" "$PAYLOAD6"; OUT8B="$STATUSLINE_OUT"
+equals "progress-renders-before-subagents" "plan 3/7 · 2 in progress | subagents: 2 sonnet" \
+  "$(printf '%s' "$OUT8B" | tail -n 1 | sed 's/.*ctx[^|]*| //')"
+: > "$PROGRESS6/s1"
+run_statusline "$E6" "$PAYLOAD6"; OUT8C="$STATUSLINE_OUT"
+absent "empty-progress-hidden" "plan " "$OUT8C"
+
 # --- case 9: the file of a session that ended without a render is swept, a live one stays ---
 touch -t 200001010000 "$AGENTS6/ended"
 run_statusline "$E6" "$PAYLOAD6"

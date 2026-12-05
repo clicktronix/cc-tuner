@@ -689,6 +689,21 @@ test('close: a worktree in place of a SHA counts only for an untracked, local-on
   expect((await complete($, 't1')).deny, 'close-worktree-in-a-local-plan').toBeUndefined()
 })
 
+test('progress: a claim and a task update put the plan\'s progress in the status entry, and the release clears it', async ($, on) => {
+  const m = closing(on, EV_PLAN('\nEvidence: t → ok @ fff0000'), { t1: 'Slice 1 — A' })
+  const lines: (string | undefined)[] = []
+  on('ui.status', (_, e) => { lines.push(e.text); return { value: undefined } })
+  on('settings.read', () => ({ value: {} }))
+  on('tool.call', { tool: 'TaskList' }, () => ({ result: { tasks: [{ id: 't1', subject: 'Slice 1 — A', status: 'in_progress' as const, blockedBy: [] }] } }))
+  await claimRun($)
+  expect(lines.at(-1), 'progress-after-claim').toBe('plan 2/2 · 1 in progress')
+  m.put('/w/r/plan.md', EV_PLAN('').replace('- [x] a', '- [ ] a'))
+  await $.tool.call({ tool: 'TaskUpdate', taskId: 't1', status: 'in_progress' })
+  expect(lines.at(-1), 'progress-after-a-task-update').toBe('plan 1/2 · 1 in progress')
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', key: 'run' })
+  expect(lines.at(-1), 'progress-cleared-by-release').toBeUndefined()
+})
+
 test('heavy: the run record survives the plan\'s last tick and a new module load, and peers_release run and a /clear end it', async ($, on) => {
   const { m, ran } = running(on)
   await claimRun($)

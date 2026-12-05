@@ -1,5 +1,5 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
-import { HEAVY_LIST, closeDenial, heavyDenial, heavySteps, runConfig, specOf } from './barriers'
+import { HEAVY_LIST, closeDenial, heavyDenial, heavySteps, progressOf, runConfig, specOf } from './barriers'
 import { Peers, UNKNOWN, join, world, type Event, type Verdict } from './peers'
 
 // Claude Code stops a session's background tasks when the process exits, but
@@ -50,10 +50,32 @@ async function subagentsDir($: EngineInterface) {
   return reads ? `${config}/cc-tuner/subagents` : undefined
 }
 
+// The plan's progress shares the status line with the models: a file beside theirs for the cc-tuner line, one status
+// entry with them otherwise.
+let agentsText = ''
+let progressText = ''
+const entry = () => [progressText, agentsText === '' ? '' : `subagents: ${agentsText}`].filter(Boolean).join(' | ') || undefined
+
 async function publish($: EngineInterface, text: string) {
+  agentsText = text
   const dir = await subagentsDir($)
-  if (dir === undefined) $.ui.status(text === '' ? undefined : `subagents: ${text}`)
+  if (dir === undefined) $.ui.status(entry())
   else await $.fs.write(`${dir}/${await $.session.id()}`, text)
+}
+
+// Rewritten when the progress can change: a claim after a tick, a task update, the run's release.
+async function showProgress($: EngineInterface) {
+  try {
+    const plan = await peersOf($).runRecord()
+    const tasks = plan === undefined ? undefined : await $.tool.call({ tool: 'TaskList' })
+      .then(r => (r.deny === undefined && r.isError !== true ? r.result.tasks : undefined), () => undefined)
+    progressText = plan === undefined ? '' : progressOf((await $.fs.read(plan).catch(() => undefined)) ?? '', tasks)
+    const dir = await subagentsDir($)
+    if (dir === undefined) $.ui.status(entry())
+    else await $.fs.write(`${dir.replace(/subagents$/, 'progress')}/${await $.session.id()}`, progressText)
+  } catch (error) {
+    $.ui.log(`cc-tuner: could not publish the plan's progress: ${String(error)}`, { to: 'debug' })
+  }
 }
 
 async function update($: EngineInterface) {
@@ -650,8 +672,16 @@ export const register: Register = on => {
 
   on('tool.call', { tool: ['mcp__cc-tuner__peers_report', 'mcp__cc-tuner__peers_claim', 'mcp__cc-tuner__peers_release'] }, async ($, e) => {
     const [p, cwd] = [peersOf($), await $.session.cwd()]
-    if (e.tool === 'mcp__cc-tuner__peers_release') return { result: await p.release(String(e.key ?? '')) }
-    if (e.tool === 'mcp__cc-tuner__peers_claim') return { result: await p.claim(cwd, await $.session.id(), String(e.plan ?? '')) }
+    if (e.tool === 'mcp__cc-tuner__peers_release') {
+      const result = await p.release(String(e.key ?? ''))
+      if (e.key === 'run') await showProgress($)
+      return { result }
+    }
+    if (e.tool === 'mcp__cc-tuner__peers_claim') {
+      const result = await p.claim(cwd, await $.session.id(), String(e.plan ?? ''))
+      await showProgress($)
+      return { result }
+    }
     return { result: await p.report(typeof e.path === 'string' && e.path !== '' ? join(cwd, e.path) : cwd) }
   })
 
@@ -684,9 +714,16 @@ export const register: Register = on => {
   })
 
   on('tool.call', { tool: 'TaskUpdate' }, async ($, e, next) => {
-    if (e.status !== 'completed' || resting()) return next(e)
+    if (e.status !== 'completed' || resting()) {
+      const ran = await next(e)
+      await showProgress($)
+      return ran
+    }
     const deny = await closeBarrier($, String(e.taskId), e.subject).catch(async (err: unknown) => { await fault($, err, false); return undefined })
-    return deny === undefined ? next(e) : { deny }
+    if (deny !== undefined) return { deny }
+    const ran = await next(e)
+    await showProgress($)
+    return ran
   })
 
   on('tool.call', { tool: ['Edit', 'Write', 'NotebookEdit'] }, async ($, e, next) => {

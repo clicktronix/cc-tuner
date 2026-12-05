@@ -84,3 +84,13 @@ export function closeDenial(subject: string, plan: string, branch: readonly stri
   return `cc-tuner: slice ${n}'s Evidence names ${at.join(', ')}, which is not a commit of this branch (merge-base..HEAD). ` +
     'Re-run the deciding check on the integrated result and record that SHA.'
 }
+
+// What the status line says of the plan a run works: the slices whose criteria are all ticked over all slices, and the
+// slice tasks in progress when the task list could be read; empty for a plan without slices.
+export function progressOf(plan: string, tasks: readonly { subject: string; status: string }[] | undefined): string {
+  const slices = plan.split(/\n(?=#{1,2} )/).map(b => b.replace(/^\n+/, '')).filter(b => /^## Slice \d+ — /.test(b))
+  if (slices.length === 0) return ''
+  const ticked = slices.filter(b => /^- \[x\]/im.test(b) && !/^- \[ \]/m.test(b)).length
+  const running = tasks?.filter(t => t.status === 'in_progress' && sliceOf(t.subject) !== undefined).length ?? 0
+  return `plan ${ticked}/${slices.length}${running > 0 ? ` · ${running} in progress` : ''}`
+}

@@ -375,8 +375,17 @@ if [ -n "$session_id" ] && [ -f "$agents_file" ]; then
   fi
 fi
 
+# --- The plan a run works, from the file the mod rewrites on each claim and task update ---
+progress_info=""
+progress_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/cc-tuner/progress"
+[ -d "$progress_dir" ] && find "$progress_dir" -type f -mmin +1440 -delete 2>/dev/null
+if [ -n "$session_id" ] && [ -f "$progress_dir/$session_id" ]; then
+  progress_text=$(cat "$progress_dir/$session_id" 2>/dev/null)
+  [ -n "$progress_text" ] && progress_info=" ${DIM}|${RESET} ${CYAN}${progress_text}${RESET}"
+fi
+
 # --- Second line: the bars ---
-bars_line="${usage_info}${context_info}${agents_info}"
+bars_line="${usage_info}${context_info}${progress_info}${agents_info}"
 
 # Output: line 1 = dir/git/model/duration, line 2 = bars
 printf "%s  %s%s%s%s\n%s" \

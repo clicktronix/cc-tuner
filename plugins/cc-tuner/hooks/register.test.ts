@@ -1,6 +1,6 @@
 import type { AgentSpawnInput, AgentStatus, On, Settings } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
-import { heavyDenial, heavyEntries, runConfig, specOf } from './barriers'
+import { heavyDenial, heavyEntries, progressOf, runConfig, specOf } from './barriers'
 import { UNKNOWN } from './peers'
 import { steps } from './register'
 
@@ -580,4 +580,12 @@ test('heavy: target_test is read from the Run config section only, and the plan 
   expect(runConfig('target_test: x\n', 'target_test')).toBeUndefined()
   expect(specOf('# Plan\n**Spec:** docs/s.md\n')).toBe('docs/s.md')
   expect(specOf('# Plan\n')).toBeUndefined()
+})
+
+test('progress: ticked over total slices, and the slice tasks in progress', () => {
+  const plan = '**Spec:** s\n\n## Slice 1 — A\n- [x] a\n- [x] b\n\n## Slice 2 — B\n- [x] c\n- [ ] d\n\n## Slice 3 — C\n- [ ] e\n\n## Verify\n- [ ] v\n'
+  const tasks = [{ subject: 'Slice 2 — B', status: 'in_progress' }, { subject: 'Slice 3 — C', status: 'in_progress' }, { subject: 'Verify the feature', status: 'in_progress' }]
+  expect(progressOf(plan, tasks)).toBe('plan 1/3 · 2 in progress')
+  expect(progressOf(plan, undefined), 'progress-without-a-task-list').toBe('plan 1/3')
+  expect(progressOf('# no slices\n', []), 'progress-of-a-plan-without-slices').toBe('')
 })
