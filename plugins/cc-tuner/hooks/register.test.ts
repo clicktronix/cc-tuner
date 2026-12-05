@@ -550,7 +550,7 @@ const step = (command: string, dir = '') => ({ ...steps(command)[0]!, dir })
 
 test('heavy: an entry of the list plus only flags is heavy; a positional argument, a node id or VAR=value makes the step focused', () => {
   expect(heavyEntries(LIST)).toEqual([['make', 'check'], ['uv', 'run', 'pytest']])
-  const denied = (command: string, list?: string) => heavyDenial(steps(command), steps(command).map(() => list), 'bash t.sh', [], '/cc/scripts/heavy.sh')
+  const denied = (command: string, list?: string) => heavyDenial(steps(command), steps(command).map(() => list), steps(command).map(() => '/w/r'), 'bash t.sh', [], '/cc/scripts/heavy.sh')
   for (const command of ['make check', 'make check -j4 --keep-going', 'uv run pytest -q', 'FOO=1 uv run pytest -q 2>&1', 'echo x | make check', 'timeout 60 make check']) {
     expect(denied(command, LIST), command).toContain('CC_TUNER_ACK=')
   }
@@ -563,13 +563,13 @@ test('heavy: an entry of the list plus only flags is heavy; a positional argumen
 })
 
 test('heavy: the denial names target_test, the heavy.sh form and the key of exactly this command, which lets it through', () => {
-  const deny = heavyDenial([step('make check -j4')], [LIST], 'bash t.sh', [], '/cc/scripts/heavy.sh')!
+  const deny = heavyDenial([step('make check -j4')], [LIST], ['/w/r'], 'bash t.sh', [], '/cc/scripts/heavy.sh')!
   expect(deny).toContain('`bash t.sh`')
   expect(deny).toContain('`bash /cc/scripts/heavy.sh --weight 1 --label "<repo>: <what>" -- make check -j4`')
   const key = /CC_TUNER_ACK=([0-9a-f]{8})\.$/.exec(deny)![1]!
-  expect(heavyDenial([step('make check -j4')], [LIST], 'bash t.sh', [key], '/cc/scripts/heavy.sh'), 'heavy-the-key-passes').toBeUndefined()
-  expect(heavyDenial([step('make check -j4', 'x')], [LIST], 'bash t.sh', [key], '/cc/scripts/heavy.sh'), 'heavy-the-key-is-the-directory-s').toContain('CC_TUNER_ACK=')
-  expect(heavyDenial([step('make check')], [LIST], undefined, [], '/h.sh'), 'heavy-without-target-test').toContain('name the test file, node id or VAR=value')
+  expect(heavyDenial([step('make check -j4', 'x')], [LIST], ['/w/r'], 'bash t.sh', [key], '/cc/scripts/heavy.sh'), 'heavy-the-key-passes-in-its-checkout').toBeUndefined()
+  expect(heavyDenial([step('make check -j4')], [LIST], ['/w/other'], 'bash t.sh', [key], '/cc/scripts/heavy.sh'), 'heavy-the-key-is-the-checkout-s').toContain('CC_TUNER_ACK=')
+  expect(heavyDenial([step('make check')], [LIST], ['/w/r'], undefined, [], '/h.sh'), 'heavy-without-target-test').toContain('name the test file, node id or VAR=value')
 })
 
 test('heavy: target_test is read from the Run config section only, and the plan names its spec', () => {

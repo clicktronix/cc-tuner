@@ -294,17 +294,19 @@ const writes = (text: string): Partial<Step> => ({ ...step(text), writes: true }
 // The module reads and writes records with $.fs and runs `ps` and git with $.process.run; the test's hooks
 // stand for those, backed by the machine.
 let sessionId = 'e1'
+let sessionCwd = '/w/r'
 let peersDir: string | undefined = DIR
 const logged: string[] = []
 function engine(on: On, m: Machine, pid: number, effect: (command: string) => void = () => {}, broken = () => false,
   task: (command: string) => string | undefined = () => undefined) {
   const w = m.world(pid)
   sessionId = 'e1'
+  sessionCwd = '/w/r'
   peersDir = DIR
   logged.length = 0
   on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
   on('session.id', () => ({ value: sessionId }))
-  on('session.cwd', () => ({ value: '/w/r' }))
+  on('session.cwd', () => ({ value: sessionCwd }))
   on('ui.log', (_, e) => { logged.push(e.text); return { value: undefined } })
   on('env.get', (_, e) => ({ value: e.name === 'CC_TUNER_PEERS_DIR' ? peersDir : e.name === 'CC_TUNER_PEERS_CONFIG' ? USER : undefined }))
   on('fs.read', async (_, e) => ({ value: await w.read(e.path) }))
@@ -638,6 +640,17 @@ test('heavy: a step in another checkout than the plan is denied by its own list,
   expect(deny).toContain('CC_TUNER_ACK=')
   expect(deny).not.toContain('bash tests/focused.sh')
   expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other && make check' })).deny, 'heavy-the-list-is-the-step-checkout-s').toBeUndefined()
+})
+
+test('heavy: the ACK key names the checkout the step resolves to, so one checkout\'s key does not let another\'s command through', async ($, on) => {
+  const { m } = running(on)
+  m.repo('/w/other')
+  m.put('/w/other/.claude/cc-tuner/heavy-commands', HEAVY)
+  await claimRun($)
+  const key = /CC_TUNER_ACK=([0-9a-f]{8})/.exec((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny ?? '')![1]!
+  expect((await $.tool.call({ tool: 'Bash', command: `cd . && CC_TUNER_ACK=${key} make check` })).deny, 'heavy-key-same-checkout-another-spelling').toBeUndefined()
+  sessionCwd = '/w/other'
+  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} make check` })).deny, 'heavy-key-of-another-checkout').toContain('CC_TUNER_ACK=')
 })
 
 // --- the slice-close barrier: a slice task completes on Evidence from this branch ------------------------------

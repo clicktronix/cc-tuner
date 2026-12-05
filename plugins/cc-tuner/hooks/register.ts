@@ -627,7 +627,7 @@ async function heavyBarrier($: EngineInterface, parsed: Step[], given: string[])
   const config = await planConfig($, plan)
   const target = config !== undefined && found.every(s => tops[parsed.indexOf(s)] === config.top) ? config.get('target_test') : undefined
   const root = (() => { try { return $.plugin.root } catch { return undefined } })()
-  return heavyDenial(parsed, texts, target, given, `${root ?? '${CLAUDE_PLUGIN_ROOT}'}/scripts/heavy.sh`)
+  return heavyDenial(parsed, texts, tops, target, given, `${root ?? '${CLAUDE_PLUGIN_ROOT}'}/scripts/heavy.sh`)
 }
 
 // While this session runs a plan, a slice task completes only on Evidence from this branch: the decision is barriers.ts's,
