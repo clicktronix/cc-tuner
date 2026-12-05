@@ -17,14 +17,13 @@ the model as an error, the effect of exit 2 (research notes). Pure decisions go 
   survives a module reload and a resume, so verify, review rounds, fix batches and chat fixes stay
   covered.
 - *Heavy-command barrier.* While this session holds a run record, a Bash step (`steps()`) that
-  equals an entry of the heavy-command list of the step's git toplevel plus only flags (a number
-  after a flag counts as its value), redirects and pipes is denied, for the orchestrator and every executor. A positional argument, node id or
-  `VAR=value` makes the step focused and lets it run. A step that is a `heavy.sh … --` call runs:
-  `unwrap` marks such steps on `Step` instead of erasing the wrapper. The deny names the plan's
-  `target_test` (from the plan of the same checkout; otherwise none), the `heavy.sh` form and a
-  `CC_TUNER_ACK=<key>` prefix that lets that exact command (its heavy steps and their checkouts)
-  through, as the peers guard's keys do. No run record, no list, or an unreadable list → the call runs (fail
-  open, as the peers guard fails).
+  equals an entry of a heavy-command list plus only flags (a number after a flag counts as its
+  value), redirects and pipes is denied, for the orchestrator and every unit. The lists consulted are
+  those of the session's checkout, the step's checkout and every run plan's checkout, so where a
+  `cd` chain leaves the shell does not matter. A trailing `VAR=value`, path or node id makes the step
+  focused. A `heavy.sh … --` call runs. The deny names the plan's `target_test` (when one plan's
+  checkout holds the step; otherwise none), the `heavy.sh` form and a `CC_TUNER_ACK=<key>` prefix that
+  lets that exact command through. No run record or no readable list → the call runs (fail open).
 - *Heavy-command list.* `.claude/cc-tuner/heavy-commands` in the target repository, committed, one
   command prefix per line, `#` comments. `/cc-tuner:setup` (node 0b) proposes the heavy entry points
   it finds in Makefile, package.json, justfile and pyproject, and writes the file after the owner
