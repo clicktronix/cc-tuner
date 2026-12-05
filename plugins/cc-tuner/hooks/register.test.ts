@@ -731,3 +731,7 @@ test('a long chain of cds stays cheap to read: every step keeps one directory', 
   expect(parsed.at(-1)!.dir).toBe(chain.map(c => c.slice(3)).join('/'))
   expect(either.map(s => s.words)).toEqual([['make', 'check']])
 })
+
+test('unacked: an ACK-looking text inside another word stays; the real assignment goes', () => {
+  expect(unacked('TRACE=CC_TUNER_ACK=deadbeef CC_TUNER_ACK=0123abcd make check')).toBe('TRACE=CC_TUNER_ACK=deadbeef make check')
+})

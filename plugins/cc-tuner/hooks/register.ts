@@ -84,16 +84,22 @@ function showProgress($: EngineInterface) {
   return progressing
 }
 
+// Every plan of the run record as completion and progress both read it: a plan whose text or checkout cannot be read
+// has no text, so neither consumer can match a task to it.
+async function runPlans($: EngineInterface) {
+  const plans = await peersOf($).runRecord()
+  return Promise.all(plans.map(async plan => {
+    const config = await planConfig($, plan)
+    return { plan, config, text: config?.text, name: config === undefined ? await nameOf($, plan) : base(config.top) }
+  }))
+}
+
 async function writeProgress($: EngineInterface) {
   try {
-    const plans = await peersOf($).runRecord()
-    const tasks = plans.length === 0 ? undefined : await $.tool.call({ tool: 'TaskList' })
+    const entries = await runPlans($)
+    const tasks = entries.length === 0 ? undefined : await $.tool.call({ tool: 'TaskList' })
       .then(r => (r.deny === undefined && r.isError !== true ? r.result.tasks : undefined), () => undefined)
-    const texts = await Promise.all(plans.map(async plan => ({
-      name: await nameOf($, plan),
-      text: await $.fs.read(plan).catch(() => undefined),
-    })))
-    progressText = progressOf(texts, tasks)
+    progressText = progressOf(entries, tasks)
     const files = await statusFiles($)
     showEntry($, files, 'progress')
     if (files.progress !== undefined) await $.fs.write(`${files.progress}/${await $.session.id()}`, progressText)
@@ -570,7 +576,8 @@ const acks = (command: string) => commands(command).flatMap(s => s.words.slice(0
 // The command text an ACK key covers: the text as written, less each CC_TUNER_ACK=<key> assignment acks() reads and the
 // one space after it. An occurrence is removed only when acks() then reads one key fewer, so quoted text and arguments stay.
 export function unacked(command: string): string {
-  const token = /CC_TUNER_ACK=[0-9a-f]{8} ?/g
+  // Only a whole word: an ACK-looking text inside another word or value (TRACE=CC_TUNER_ACK=…) is the command's own.
+  const token = /(?<=^|[\s;&|(])CC_TUNER_ACK=[0-9a-f]{8}(?: |$)/g
   let text = command
   for (let hit = token.exec(text); hit !== null; hit = token.exec(text)) {
     const without = text.slice(0, hit.index) + text.slice(hit.index + hit[0].length)
@@ -672,15 +679,10 @@ async function heavyBarrier($: EngineInterface, command: string, parsed: Step[],
 // record still counts toward several plans and is never matched. A task that cannot be read, or one named after no single
 // plan's slice heading, lets the call run.
 async function closeBarrier($: EngineInterface, taskId: string, subject: string | undefined): Promise<string | undefined> {
-  const p = peersOf($)
-  const plans = await p.runRecord()
-  if (plans.length === 0) return undefined
+  const entries = await runPlans($)
+  if (entries.length === 0) return undefined
   const named = subject ?? await $.tool.call({ tool: 'TaskGet', taskId }).then(r => (r.deny === undefined && r.isError !== true ? r.result.task?.subject : undefined), () => undefined)
   if (named === undefined || sliceOf(named) === undefined) return undefined
-  const entries = await Promise.all(plans.map(async plan => {
-    const config = await planConfig($, plan)
-    return { plan, config, text: config?.text, name: config === undefined ? await nameOf($, plan) : base(config.top) }
-  }))
   const chosen = planOf(named, entries)
   const config = chosen?.config
   if (chosen === undefined || config === undefined) return undefined

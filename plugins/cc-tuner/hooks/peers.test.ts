@@ -903,6 +903,32 @@ test('progress: a status line script that reads the subagents file but not progr
   expect(lines.at(-1), 'progress-release-leaves-no-stale-entry').toBeUndefined()
 })
 
+test('run plans: a recorded plan whose checkout cannot be resolved is unreadable to progress and completion alike', async ($, on) => {
+  const { m } = machine()
+  m.repo('/w/api')
+  m.put('/w/api/plan.md', '**Spec:** docs/spec.md\n\n## Slice 1 — A\nOwned paths: a\n- [ ] a\n\nEvidence: t → ok @ abc1234\n')
+  m.put('/w/api/docs/spec.md', EV_SPEC)
+  m.put('/x/web/plan.md', '**Spec:** docs/spec.md\n\n## Slice 1 — W\nOwned paths: w\n- [ ] w\n')
+  m.branch.set('/w/api', ['abc1234aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'])
+  engine(on, m, m.spawn())
+  const lines: (string | undefined)[] = []
+  on('ui.status', (_, e) => { lines.push(e.text); return { value: undefined } })
+  on('settings.read', () => ({ value: {} }))
+  on('tool.call', { tool: 'TaskList' }, () => ({ result: { tasks: [{ id: 't1', subject: 'Slice 1 — [web] W', status: 'in_progress' as const, blockedBy: [] }] } }))
+  on('tool.call', { tool: 'TaskGet' }, () => ({ result: { task: { id: 't1', subject: 'Slice 1 — [web] W', description: '', status: 'in_progress' as const, blocks: [], blockedBy: [] } } }))
+  on('tool.call', { tool: 'TaskUpdate' }, (_, e) => ({ result: { success: true, taskId: String(e.taskId), updatedFields: ['status'] } }))
+  m.repo('/x/web')
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: '/w/api/plan.md' })
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: '/x/web/plan.md' })
+  // The checkout goes away after the claim; the plan file stays readable.
+  m.files.delete('/x/web/.git/HEAD')
+  m.dirs.delete('/x/web/.git')
+  await $.tool.call({ tool: 'TaskUpdate', taskId: 't1', status: 'in_progress' })
+  expect(m.rec('e1').runs ?? [], 'both-plans-recorded').toEqual(['/w/api/plan.md', '/x/web/plan.md'])
+  expect(lines.at(-1) ?? '', 'progress-ignores-a-plan-without-a-checkout').not.toContain('in progress')
+  expect((await $.tool.call({ tool: 'TaskUpdate', taskId: 't1', status: 'completed' })).deny, 'completion-borrows-nothing').toBeUndefined()
+})
+
 test('heavy: the run record survives the plan\'s last tick and a new module load, and peers_release {run: true} and a /clear end it', async ($, on) => {
   const { m, ran } = running(on)
   await claimRun($)
