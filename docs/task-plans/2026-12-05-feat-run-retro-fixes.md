@@ -52,8 +52,10 @@ Owned paths: plugins/cc-tuner/skills/spec/SKILL.md, plugins/cc-tuner/skills/spec
 Deciding check: bash plugins/cc-tuner/tests/flow/test_spec_lint.sh && bash plugins/cc-tuner/tests/contract/test_contract.sh
 Delivers: Prototype: takes prototype/<branch> for a UI sketch, visual: <path>.html for a page the owner opens, or not needed; the blind-spots pass asks for a missing visual on code across three or more modules
 
-- [ ] spec-lint accepts visual: with an HTML file changed by the branch and refuses a missing or unchanged one
-- [ ] spec/SKILL.md and the template describe when each value applies; the contract test pins visual:
+- [x] spec-lint accepts visual: with an HTML file changed by the branch and refuses a missing or unchanged one
+- [x] spec/SKILL.md and the template describe when each value applies; the contract test pins visual:
+
+Evidence: bash plugins/cc-tuner/tests/flow/test_spec_lint.sh && bash plugins/cc-tuner/tests/contract/test_contract.sh → spec-lint rc=0 124 PASS (4 visual cases FAIL before), contract rc=0 295 PASS @ 7e5a5be
 
 ## Slice 6 — The statusline answers "what is the run doing"
 Blocked by: 4
