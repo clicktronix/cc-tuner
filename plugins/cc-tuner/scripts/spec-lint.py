@@ -250,8 +250,9 @@ def tokens(text):
 
 def command_parts(text):
     """The parts of the shell text joined by &&, || and ; (a pipeline is one part), each as its text and its pipeline
-    stages, a stage being its words without redirections and their targets. The stages of every $( ) and backquote the
-    part runs are stages of the part too: the shell runs them before the command around them."""
+    stages, a stage being its words without redirections and their targets. Every $( ) and backquote the part runs is a
+    stage of the part too, kept whole as ("substitution", its text): the shell runs it before the command around it, and
+    its text is read by its own parts, as a bash -c text is."""
     parts, stages, inner, start, end, target = [], [[]], [], None, None, False
     for kind, value, at, stop, runs in tokens(text or ""):
         if kind == "op" and value in ("|", "|&"):
@@ -264,7 +265,7 @@ def command_parts(text):
             continue
         start = at if start is None else start
         end = stop
-        inner += [stage for body in runs for _, body_stages in command_parts(body) for stage in body_stages]
+        inner += [("substitution", body) for body in runs]
         if kind == "redirect":
             target = True
         elif target:
@@ -341,9 +342,10 @@ def unwrap(words):
 def is_heavy(stages, entries, whole=False):
     """Whether a stage of the part runs a heavy command: an entry plus only flags. heavy.sh starting it changes when it
     runs, not what it covers, so a step in a slot counts too; whether the barrier lets it run is the barrier's question.
-    With whole (full_test's question), a shell wrapper counts only when its text covers by the top level's rule."""
+    With whole (full_test's question), a shell wrapper or a substitution counts only when its text covers by the top
+    level's rule."""
     for stage in stages:
-        found = unwrap(stage)
+        found = ("shell", substituted(stage)) if substituted(stage) is not None else unwrap(stage)
         if found is None:
             continue
         kind, value = found
@@ -380,9 +382,18 @@ def run_config_value(lines, key):
     return None
 
 
+def substituted(stage):
+    """The text of a $( ) or backquote kept as a stage, or None for a stage of words."""
+    return stage[1] if isinstance(stage, tuple) else None
+
+
 def runs_something(stages):
     """Whether the part runs a command: a part that only changes directory picks it for the next one."""
-    return any(unwrap(stage) is not None for stage in stages)
+    return any(
+        any(runs_something(inner) for _, inner in command_parts(substituted(stage)))
+        if substituted(stage) is not None else unwrap(stage) is not None
+        for stage in stages
+    )
 
 
 def check_run_config(text):

@@ -233,6 +233,13 @@ refused "a-heavy-command-after-or-covers-nothing" "full_test is not covered by .
 refused "a-wrapper-heavy-command-after-or-covers-nothing" "full_test is not covered by .claude/cc-tuner/heavy-commands: bash -c 'true || make check'" \
   "$(lint "$(cfg bad15 "bash -c 'true || make check'" 'bash tests/flow/test_x.sh')")"
 check "a-wrapper-cd-part-is-skipped" "rc=0" "$(lint "$(cfg ok10 "bash -c 'cd /other/missing || make check'" 'bash tests/flow/test_x.sh')")"
+refused "a-substitution-heavy-command-after-or-covers-nothing" 'full_test is not covered by .claude/cc-tuner/heavy-commands: echo "$(true || make check)"' \
+  "$(lint "$(cfg bad17 'echo "$(true || make check)"' 'bash tests/flow/test_x.sh')")"
+refused "a-backquote-heavy-command-after-or-covers-nothing" 'full_test is not covered by .claude/cc-tuner/heavy-commands: echo `true || make check`' \
+  "$(lint "$(cfg bad18 'echo `true || make check`' 'bash tests/flow/test_x.sh')")"
+check "a-substitution-cd-part-is-skipped" "rc=0" "$(lint "$(cfg ok11 'echo "$(cd /other/missing || make check)"' 'bash tests/flow/test_x.sh')")"
+refused "a-substitution-heavy-after-or-is-still-heavy-as-target" 'target_test runs a heavy command of .claude/cc-tuner/heavy-commands: echo "$(true || make check)"' \
+  "$(lint "$(cfg bad19 'make check' 'echo "$(true || make check)"')")"
 refused "a-wrapper-heavy-after-or-is-still-heavy-as-target" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: bash -c 'true || make check'" \
   "$(lint "$(cfg bad16 'make check' "bash -c 'true || make check'")")"
 
