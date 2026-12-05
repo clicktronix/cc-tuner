@@ -18,12 +18,12 @@ the model as an error, the effect of exit 2 (research notes). Pure decisions go 
   covered.
 - *Heavy-command barrier.* While this session holds a run record, a Bash step (`steps()`) that
   equals an entry of a heavy-command list plus only flags (a number after a flag counts as its
-  value), redirects and pipes is denied, for the orchestrator and every unit. The lists consulted are
-  those of the session's checkout, the step's checkout and every run plan's checkout, so where a
-  `cd` chain leaves the shell does not matter. A trailing `VAR=value`, path or node id makes the step
+  value), redirects and pipes is denied, for the orchestrator and every unit. The barrier guards this
+  run's checks: the lists consulted are those of the session's checkout and every run plan's checkout,
+  so where a `cd` chain leaves the shell does not matter. A trailing `VAR=value`, path or node id makes the step
   focused. A `heavy.sh … --` call runs. The deny names the plan's `target_test` (when one plan's
-  checkout holds the step; otherwise none), the `heavy.sh` form and a `CC_TUNER_ACK=<key>` prefix that
-  lets that exact command through. No run record or no readable list → the call runs (fail open).
+  checkout holds the step; otherwise none), the `heavy.sh` form and a `CC_TUNER_ACK=<key>` prefix bound
+  to the exact command text that lets it through. No run record or no readable list → the call runs (fail open).
 - *Heavy-command list.* `.claude/cc-tuner/heavy-commands` in the target repository, committed, one
   command prefix per line, `#` comments. `/cc-tuner:setup` (node 0b) proposes the heavy entry points
   it finds in Makefile, package.json, justfile and pyproject, and writes the file after the owner
