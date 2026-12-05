@@ -41,12 +41,14 @@ Evidence: bash plugins/cc-tuner/tests/setup/test_doctor.sh && bash plugins/cc-tu
 
 ## Slice 4 — A slice task cannot close without Evidence from this branch
 Blocked by: 1, 2
-Owned paths: plugins/cc-tuner/hooks/register.ts, plugins/cc-tuner/hooks/barriers.ts, plugins/cc-tuner/hooks/register.test.ts
+Owned paths: plugins/cc-tuner/hooks/register.ts, plugins/cc-tuner/hooks/barriers.ts, plugins/cc-tuner/hooks/register.test.ts, plugins/cc-tuner/hooks/peers.test.ts, plugins/cc-tuner/tests/flow/test_mod.sh
 Deciding check: bash plugins/cc-tuner/tests/flow/test_mod.sh
-Delivers: TaskUpdate completed on "Slice <n> — " is denied until slice n has Evidence with a SHA in merge-base..HEAD; ticked slices, other tasks and a failed TaskGet pass
+Delivers: TaskUpdate completed on "Slice <n> — " is denied until slice n has Evidence with a SHA in merge-base..HEAD; older plans without Evidence, other tasks and a failed TaskGet pass
 
-- [ ] Missing Evidence and a SHA outside merge-base..HEAD are denied; a SHA inside passes
-- [ ] An already ticked slice, a non-slice task and a failed TaskGet pass; @ worktree passes only under --local-only
+- [x] Missing Evidence and a SHA outside merge-base..HEAD are denied; a SHA inside passes
+- [x] A plan without Evidence lines, a non-slice task and a failed TaskGet pass; @ worktree passes only for an untracked (--local-only) plan
+
+Evidence: bash plugins/cc-tuner/tests/flow/test_mod.sh → mod=0, 211 module tests pass (2 close-denial tests FAIL before) @ 44a104c
 
 ## Slice 5 — The spec shows the feature before approval
 Blocked by: 1, 3

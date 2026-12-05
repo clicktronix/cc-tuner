@@ -32,10 +32,10 @@ the model as an error, the effect of exit 2 (research notes). Pure decisions go 
   When the list exists, `spec-lint.py design` refuses a spec whose `full_test` is not covered by it,
   or whose `target_test` is.
 - *Slice-close barrier.* While a run record is held, a `TaskUpdate` to `completed` is checked:
-  the subject comes from `TaskGet` (`$.tool.call`); a subject starting `Slice <n> — ` whose slice is
-  not already ticked needs an `Evidence:` line under slice `<n>` whose `@ <sha>` lies in
-  `merge-base(HEAD, target)..HEAD` of the plan's checkout; `@ <worktree>` passes only under
-  `--local-only`. The orchestrator writes Evidence on the integrated SHA after cherry-picking a
+  the subject comes from the call or `TaskGet` (`$.tool.call`); a subject starting `Slice <n> — `
+  needs an `Evidence:` line under slice `<n>` whose `@ <sha>` lies in `merge-base(HEAD, target)..HEAD`
+  of the plan's checkout; `@ <worktree>` passes only for an untracked plan (`--local-only`). A plan
+  with no Evidence line at all comes from an older run and passes. The orchestrator writes Evidence on the integrated SHA after cherry-picking a
   slice. A failed `TaskGet`, a non-slice subject or no run record → allowed. It runs no command from
   the plan.
 - *Cadence (`run/SKILL.md` Test cadence).* `per-candidate`: the full suite runs once on the
@@ -96,7 +96,7 @@ Modules: hooks/barriers.ts added behind register.ts (heavyDenial(steps, list, ta
 - [ ] [machine] With a run record and a list naming `make check` and `uv run pytest`, a subagent `cd x && make check 2>&1 | tail` and `uv run pytest -q` are denied with the target_test and an ACK key in the reason; `uv run pytest tests/x.py` and `make test TEST_PATH=y` run — checked by: bash plugins/cc-tuner/tests/flow/test_mod.sh
 - [ ] [machine] The same commands from the main loop behave the same; `bash …/heavy.sh --weight 1 --label l -- make check` and the ACK-prefixed command run; no run record or no list → runs — checked by: bash plugins/cc-tuner/tests/flow/test_mod.sh
 - [ ] [machine] The run record is set by peers_claim, survives the plan's last tick and a new Peers instance, and is cleared by peers_release run and session end — checked by: bash plugins/cc-tuner/tests/flow/test_mod.sh
-- [ ] [machine] TaskUpdate completed on `Slice 2 — x` is denied without Evidence and with a SHA outside merge-base..HEAD, allowed with one inside it, for an already ticked slice, a non-slice task and a failed TaskGet — checked by: bash plugins/cc-tuner/tests/flow/test_mod.sh
+- [ ] [machine] TaskUpdate completed on `Slice 2 — x` is denied without Evidence and with a SHA outside merge-base..HEAD, allowed with one inside it, for a plan without Evidence lines, a non-slice task and a failed TaskGet — checked by: bash plugins/cc-tuner/tests/flow/test_mod.sh
 - [ ] [machine] doctor.sh prints WARN for a repository without .claude/cc-tuner/heavy-commands and ok with it — checked by: bash plugins/cc-tuner/tests/setup/test_doctor.sh
 - [ ] [machine] spec-lint.py design refuses full_test not covered and target_test covered by an existing list, accepts `visual: <changed html>`, refuses an unchanged or missing one — checked by: bash plugins/cc-tuner/tests/flow/test_spec_lint.sh
 - [ ] [machine] The statusline renders `plan 3/7 · 2 in progress` from the module's progress file and drops it when the run record is cleared — checked by: bash plugins/cc-tuner/tests/flow/test_statusline.sh
