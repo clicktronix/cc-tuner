@@ -296,6 +296,7 @@ const writes = (text: string): Partial<Step> => ({ ...step(text), writes: true }
 let sessionId = 'e1'
 let sessionCwd = '/w/r'
 let peersDir: string | undefined = DIR
+let envMore: Record<string, string> = {}
 const logged: string[] = []
 function engine(on: On, m: Machine, pid: number, effect: (command: string) => void = () => {}, broken = () => false,
   task: (command: string) => string | undefined = () => undefined) {
@@ -303,12 +304,13 @@ function engine(on: On, m: Machine, pid: number, effect: (command: string) => vo
   sessionId = 'e1'
   sessionCwd = '/w/r'
   peersDir = DIR
+  envMore = {}
   logged.length = 0
   on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
   on('session.id', () => ({ value: sessionId }))
   on('session.cwd', () => ({ value: sessionCwd }))
   on('ui.log', (_, e) => { logged.push(e.text); return { value: undefined } })
-  on('env.get', (_, e) => ({ value: e.name === 'CC_TUNER_PEERS_DIR' ? peersDir : e.name === 'CC_TUNER_PEERS_CONFIG' ? USER : undefined }))
+  on('env.get', (_, e) => ({ value: e.name === 'CC_TUNER_PEERS_DIR' ? peersDir : e.name === 'CC_TUNER_PEERS_CONFIG' ? USER : envMore[e.name] }))
   on('fs.read', async (_, e) => ({ value: await w.read(e.path) }))
   on('fs.write', async (_, e) => { await w.write(e.path, e.text); return { value: undefined } })
   on('fs.list', async (_, e) => ({ value: (await w.list(e.path ?? '.')).map(x => ({ ...x, kind: x.kind as 'file' | 'dir', isLink: false })) }))
@@ -770,6 +772,49 @@ test('run record: a record from before the list keeps its single run field, read
   expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'old-run-field-gates').toContain('bash tests/api.sh')
   await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })
   expect(m.rec('e1').run, 'old-run-field-released').toBeUndefined()
+})
+
+test('progress: a release publishes after a snapshot already in flight, so the line ends empty', async ($, on) => {
+  closing(on, EV_PLAN('\nEvidence: t → ok @ fff0000'), { t1: 'Slice 1 — A' })
+  const lines: (string | undefined)[] = []
+  on('ui.status', (_, e) => { lines.push(e.text); return { value: undefined } })
+  on('settings.read', () => ({ value: {} }))
+  let gate: Promise<void> | undefined
+  let open = () => {}
+  let entered = () => {}
+  const reached = new Promise<void>(resolve => { entered = resolve })
+  on('tool.call', { tool: 'TaskList' }, async () => {
+    if (gate !== undefined) { entered(); await gate }
+    return { result: { tasks: [] } }
+  })
+  await claimRun($)
+  gate = new Promise(resolve => { open = resolve })
+  const update = $.tool.call({ tool: 'TaskUpdate', taskId: 't1', status: 'in_progress' })
+  await reached
+  gate = undefined
+  const release = $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  open()
+  await Promise.all([update, release])
+  expect(lines.at(-1), 'progress-release-is-last').toBeUndefined()
+})
+
+test('progress: a status line script that reads the subagents file but not progress gets the progress in the status entry', async ($, on) => {
+  const m = closing(on, EV_PLAN('\nEvidence: t → ok @ fff0000'), { t1: 'Slice 1 — A' })
+  envMore = { CLAUDE_CONFIG_DIR: '/cfg', HOME: '/home' }
+  const lines: (string | undefined)[] = []
+  on('ui.status', (_, e) => { lines.push(e.text); return { value: undefined } })
+  on('settings.read', () => ({ value: { statusLine: { type: 'command' as const, command: "bash '/cfg/cc-tuner-statusline.sh'" } } }))
+  on('tool.call', { tool: 'TaskList' }, () => ({ result: { tasks: [] } }))
+  m.put('/cfg/cc-tuner-statusline.sh', 'agents_dir=".../cc-tuner/subagents"\n')
+  await claimRun($)
+  expect(lines.at(-1), 'progress-old-script-status-entry').toBe('plan 2/2')
+  expect(m.files.has('/cfg/cc-tuner/progress/e1'), 'progress-old-script-no-file').toBe(false)
+  m.put('/cfg/cc-tuner-statusline.sh', 'agents_dir=".../cc-tuner/subagents"\nprogress_dir=".../cc-tuner/progress"\n')
+  const before = lines.length
+  await claimRun($)
+  expect(m.files.get('/cfg/cc-tuner/progress/e1')?.text, 'progress-new-script-file').toBe('plan 2/2')
+  expect(lines.length, 'progress-new-script-no-status-entry').toBe(before)
 })
 
 test('heavy: the run record survives the plan\'s last tick and a new module load, and peers_release {run: true} and a /clear end it', async ($, on) => {

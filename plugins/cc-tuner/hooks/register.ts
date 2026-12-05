@@ -31,13 +31,14 @@ let updating: Promise<void> = Promise.resolve()
 // A path as setup quotes it for the shell that runs statusLine.command (jq's @sh).
 const shellQuoted = (path: string) => `'${path.replace(/'/g, `'\\''`)}'`
 
-// Where the installed cc-tuner status line reads the models from, or nothing when the line in use is
-// not one setup installed. Only such a copy can be inspected: an older one cannot read the file, and
-// setup is what refreshes it. Setup writes the script under the active config dir; before that it
-// wrote the home-relative spelling. A fork elsewhere keeps the status entry.
-async function subagentsDir($: EngineInterface) {
+// Where the installed cc-tuner status line reads the models and the plan's progress from, each undefined when the line in
+// use is not one setup installed or its copy does not read that file. Only such a copy can be inspected: an older one
+// cannot read the file (a copy from the release before progress reads the models but not the progress), and setup is what
+// refreshes it. Setup writes the script under the active config dir; before that it wrote the home-relative spelling. A
+// fork elsewhere keeps the status entry.
+async function statusFiles($: EngineInterface): Promise<{ agents?: string; progress?: string }> {
   const line = await $.settings.read({ key: 'statusLine' }) as { command?: string } | undefined
-  if (line?.command === undefined) return undefined
+  if (line?.command === undefined) return {}
   const home = await $.env.get('HOME')
   const config = await $.env.get('CLAUDE_CONFIG_DIR') ?? `${home}/.claude`
   const scripts = new Map([
@@ -45,35 +46,44 @@ async function subagentsDir($: EngineInterface) {
     ['bash ~/.claude/cc-tuner-statusline.sh', `${home}/.claude/cc-tuner-statusline.sh`],
   ])
   const script = scripts.get(line.command)
-  if (script === undefined) return undefined
-  const reads = (await $.fs.read(script).catch(() => '')).includes('cc-tuner/subagents')
-  return reads ? `${config}/cc-tuner/subagents` : undefined
+  if (script === undefined) return {}
+  const text = (await $.fs.read(script).catch(() => '')) ?? ''
+  const file = (name: string) => (text.includes(`cc-tuner/${name}`) ? `${config}/cc-tuner/${name}` : undefined)
+  return { agents: file('subagents'), progress: file('progress') }
 }
 
-// The plan's progress shares the status line with the models: a file beside theirs for the cc-tuner line, one status
-// entry with them otherwise.
+// The plan's progress shares the status line with the models: each goes to its file when the cc-tuner line reads it, and
+// what has no file goes to one status entry.
 let agentsText = ''
 let progressText = ''
-const entry = () => [progressText, agentsText === '' ? '' : `subagents: ${agentsText}`].filter(Boolean).join(' | ') || undefined
+const entry = (files: { agents?: string; progress?: string }) => [files.progress === undefined ? progressText : '',
+  files.agents === undefined && agentsText !== '' ? `subagents: ${agentsText}` : ''].filter(Boolean).join(' | ') || undefined
 
 async function publish($: EngineInterface, text: string) {
   agentsText = text
-  const dir = await subagentsDir($)
-  if (dir === undefined) $.ui.status(entry())
-  else await $.fs.write(`${dir}/${await $.session.id()}`, text)
+  const files = await statusFiles($)
+  if (files.agents === undefined) $.ui.status(entry(files))
+  else await $.fs.write(`${files.agents}/${await $.session.id()}`, text)
 }
 
-// Rewritten when the progress can change: a claim after a tick, a task update, the run's release.
-async function showProgress($: EngineInterface) {
+// Rewritten when the progress can change: a claim after a tick, a task update, the run's release. One at a time, as the
+// models are: a snapshot still being read must not publish over the release's empty one.
+let progressing: Promise<void> = Promise.resolve()
+function showProgress($: EngineInterface) {
+  progressing = progressing.then(() => writeProgress($))
+  return progressing
+}
+
+async function writeProgress($: EngineInterface) {
   try {
     const plans = await peersOf($).runRecord()
     const tasks = plans.length === 0 ? undefined : await $.tool.call({ tool: 'TaskList' })
       .then(r => (r.deny === undefined && r.isError !== true ? r.result.tasks : undefined), () => undefined)
     const texts = await Promise.all(plans.map(async plan => (await $.fs.read(plan).catch(() => undefined)) ?? ''))
     progressText = progressOf(texts, tasks)
-    const dir = await subagentsDir($)
-    if (dir === undefined) $.ui.status(entry())
-    else await $.fs.write(`${dir.replace(/subagents$/, 'progress')}/${await $.session.id()}`, progressText)
+    const files = await statusFiles($)
+    if (files.progress === undefined) $.ui.status(entry(files))
+    else await $.fs.write(`${files.progress}/${await $.session.id()}`, progressText)
   } catch (error) {
     $.ui.log(`cc-tuner: could not publish the plan's progress: ${String(error)}`, { to: 'debug' })
   }
