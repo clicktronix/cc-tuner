@@ -256,7 +256,9 @@ while IFS="$(printf '\t')" read -r command class denied; do
   rows=$((rows + 1))
   as_target="$(lint "$(cfg "case$rows-t" 'make check' "$command")")"
   as_full="$(lint "$(cfg "case$rows-f" "$command" 'bash tests/flow/test_x.sh')")"
-  check "case-has-three-columns: $command" "yes" "$(case "$class/$denied" in heavy/yes|heavy/no|focused/no) echo yes ;; *) echo "no: $class/$denied" ;; esac)"
+  # Outside $( ): bash 3.2 misreads the ) of a case pattern inside a command substitution.
+  case "$class/$denied" in heavy/yes|heavy/no|focused/no) shape=yes ;; *) shape="no: $class/$denied" ;; esac
+  check "case-has-three-columns: $command" "yes" "$shape"
   if [ "$class" = heavy ]; then
     check "case-heavy-refused-as-target: $command" "rc=1" "$as_target"
     check "case-heavy-covers-full: $command" "rc=0" "$as_full"
