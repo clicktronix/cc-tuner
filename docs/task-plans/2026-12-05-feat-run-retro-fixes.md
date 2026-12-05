@@ -92,6 +92,8 @@ Fixes: round 4 (Codex required round 3, REQUEST_CHANGES on 368e6ea) → 5ba9916,
 
 Fixes: round 5 (Codex required round 4, REQUEST_CHANGES on c42cc61) → b5b70ce, b79777e, 102a605..bde3beb — directory tracking after cd chains replaced by the union of the run's lists (register.ts −39 lines), qualifier read only in multi-plan runs, progress by exact slice heading, SHA-256 Evidence, a backquote of the command kept, a full_test with no heavy command refused
 
+Fixes: round 6 (Codex required round 5, REQUEST_CHANGES on 19c1f29) → 421f0bf, 82f269c, and the two cherry-picked fix commits — the barrier's scope narrowed to the run's checkouts (directory lists dropped), the ACK bound to the command text, one heading matcher for completion and progress, per-part coverage inside shell wrappers
+
 ## Verify
 - [ ] verify-feature record for the candidate
 
