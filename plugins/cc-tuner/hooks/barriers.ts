@@ -1,4 +1,4 @@
-import { crc32, type Step } from './peers'
+import { crc32, planSlices, unfenced, type Step } from './peers'
 
 // Decisions of the run's barriers, apart from the engine: register.ts reads the files and the session's run record
 // and hands them here.
@@ -33,8 +33,12 @@ export function runConfig(text: string, key: string): string | undefined {
   return undefined
 }
 
-// The spec a plan names in its `**Spec:**` header, as written (relative to the checkout).
-export const specOf = (plan: string) => /^\*\*Spec:\*\*\s*(\S+)/m.exec(plan)?.[1]
+// The spec a plan names in its `**Spec:**` header, relative to the checkout: the whole trimmed value, a leading `./` dropped,
+// as plan-lint reads it.
+export function specOf(plan: string): string | undefined {
+  const line = unfenced(plan).find(l => l.startsWith('**Spec:**'))
+  return line?.slice('**Spec:**'.length).trim().replace(/^(\.\/)+/, '') || undefined
+}
 
 export const heavySteps = (steps: readonly Step[], lists: readonly (string | undefined)[]) => steps.filter((s, i) => heavy(s, lists[i]))
 
@@ -57,17 +61,15 @@ export function heavyDenial(steps: readonly Step[], lists: readonly (string | un
     `\`bash ${heavySh} --weight 1 --label "<repo>: <what>" -- ${command}\`. If it must run as written now, rerun it prefixed CC_TUNER_ACK=${key}.`
 }
 
-// The slice a task stands for: run names each slice task `Slice <n> — <title>`.
-export const sliceOf = (subject: string) => { const n = /^Slice (\d+) — /.exec(subject)?.[1]; return n === undefined ? undefined : Number(n) }
+// The slice a task stands for: run names each slice task `Slice <n> — <title>`, with any separator plan-lint accepts in a
+// slice heading.
+export const sliceOf = (subject: string) => { const n = /^Slice[ \t]+(\d+)[ \t]+(?:-|—|–|:)[ \t]*\S/.exec(subject)?.[1]; return n === undefined ? undefined : Number(n) }
 
 // The `@ <where>` of every Evidence line under slice n, or undefined when the plan has no such slice.
-// The plan's slice sections, each from its heading to the next heading.
-const slicesOf = (plan: string) => plan.split(/\n(?=#{1,2} )/).map(b => b.replace(/^\n+/, '')).filter(b => /^## Slice \d+ — /.test(b))
-
 export function evidenceOf(plan: string, n: number): string[] | undefined {
-  const block = slicesOf(plan).find(b => b.startsWith(`## Slice ${n} — `))
-  if (block === undefined) return undefined
-  return block.split('\n').flatMap(l => /^Evidence:.*@\s*(\S+)\s*$/.exec(l)?.[1] ?? [])
+  const slice = planSlices(plan).find(s => s.n === n)
+  if (slice === undefined) return undefined
+  return slice.lines.flatMap(l => /^[ \t]*Evidence:.*@\s*(\S+)\s*$/.exec(l)?.[1] ?? [])
 }
 
 const SHA = /^[0-9a-f]{7,40}$/
@@ -91,9 +93,9 @@ export function closeDenial(subject: string, plan: string, branch: readonly stri
 // What the status line says of the plan a run works: the slices whose criteria are all ticked over all slices, and the
 // slice tasks in progress when the task list could be read; empty for a plan without slices.
 export function progressOf(plan: string, tasks: readonly { subject: string; status: string }[] | undefined): string {
-  const slices = slicesOf(plan)
+  const slices = planSlices(plan)
   if (slices.length === 0) return ''
-  const ticked = slices.filter(b => /^- \[x\]/im.test(b) && !/^- \[ \]/m.test(b)).length
+  const ticked = slices.filter(s => s.total > 0 && s.done === s.total).length
   const running = tasks?.filter(t => t.status === 'in_progress' && sliceOf(t.subject) !== undefined).length ?? 0
   return `plan ${ticked}/${slices.length}${running > 0 ? ` · ${running} in progress` : ''}`
 }

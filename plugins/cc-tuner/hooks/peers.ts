@@ -1431,12 +1431,9 @@ export class Peers {
   isDir = async (p: string) => (await this.w.stat(p))?.kind === 'dir'
 }
 
-// The open slices' Owned paths of a plan, in plan order: a slice is open while one of its criteria is not
-// ticked, or it has none.
-export function ownedOpen(text: string): string[] {
-  type Slice = { owned: string[]; total: number; done: number }
-  const slices: Slice[] = []
-  let cur: Slice | undefined
+// The lines of a plan outside its fenced code blocks: a fence is an example, as plan-lint reads it.
+export function unfenced(text: string): string[] {
+  const lines: string[] = []
   let fence: string | undefined
   for (const line of text.split(/\r?\n/)) {
     const delimiter = /^[ \t]*(`{3,}|~{3,})(.*)$/.exec(line)
@@ -1448,19 +1445,46 @@ export function ownedOpen(text: string): string[] {
       fence = delimiter[1]
       continue
     }
-    if (/^##[ \t]+Slice[ \t]+\d+/.test(line)) {
-      cur = { owned: [], total: 0, done: 0 }
+    lines.push(line)
+  }
+  return lines
+}
+
+// The slices of a plan by plan-lint's rules: each from its `## Slice <n>` heading to the next `#` or `##` heading (or a
+// misspelled slice heading), with its lines and its checkboxes (criteria), indented ones included.
+export interface PlanSlice { n: number; lines: string[]; total: number; done: number }
+export function planSlices(text: string): PlanSlice[] {
+  const slices: PlanSlice[] = []
+  let cur: PlanSlice | undefined
+  for (const line of unfenced(text)) {
+    const heading = /^##[ \t]+Slice[ \t]+(\d+)/.exec(line)
+    if (heading !== null) {
+      cur = { n: Number(heading[1]), lines: [], total: 0, done: 0 }
       slices.push(cur)
-    } else if (/^##?(?:[ \t]|$)|^#+[ \t]*slice[ \t]*#?\d/i.test(line)) cur = undefined
+      continue
+    }
+    if (/^##?(?:[ \t]|$)|^#+[ \t]*slice[ \t]*#?\d/i.test(line)) cur = undefined
     if (cur === undefined) continue
-    const owned = /^[ \t]*Owned paths[ \t]*:(.*)$/.exec(line)
-    // Invalid plans are rejected by plan-lint. Keep every claim while the author fixes them.
-    if (owned !== null) cur.owned.push(...owned[1]!.split(',').map(p => p.replace(/^[ \t]+|[ \t]+$/g, '')).filter(Boolean))
+    cur.lines.push(line)
     const box = /^[ \t]*-[ \t]*\[([ xX])\]/.exec(line)
     if (box !== null) { cur.total++; if (box[1] !== ' ') cur.done++ }
   }
+  return slices
+}
+
+// The open slices' Owned paths of a plan, in plan order: a slice is open while one of its criteria is not
+// ticked, or it has none.
+export function ownedOpen(text: string): string[] {
   const paths: string[] = []
-  for (const s of slices) if (s.total === 0 || s.done < s.total) for (const p of s.owned) if (!paths.includes(p)) paths.push(p)
+  for (const s of planSlices(text)) {
+    if (s.total > 0 && s.done === s.total) continue
+    for (const line of s.lines) {
+      const owned = /^[ \t]*Owned paths[ \t]*:(.*)$/.exec(line)
+      // Invalid plans are rejected by plan-lint. Keep every claim while the author fixes them.
+      if (owned === null) continue
+      for (const p of owned[1]!.split(',').map(p => p.replace(/^[ \t]+|[ \t]+$/g, '')).filter(Boolean)) if (!paths.includes(p)) paths.push(p)
+    }
+  }
   return paths.includes('.') ? ['.'] : paths
 }
 

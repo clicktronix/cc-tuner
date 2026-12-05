@@ -1,6 +1,6 @@
 import type { AgentSpawnInput, AgentStatus, On, Settings } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
-import { heavyDenial, heavyEntries, progressOf, runConfig, specOf } from './barriers'
+import { evidenceOf, heavyDenial, heavyEntries, progressOf, runConfig, sliceOf, specOf } from './barriers'
 import { UNKNOWN } from './peers'
 import { steps } from './register'
 
@@ -588,4 +588,23 @@ test('progress: ticked over total slices, and the slice tasks in progress', () =
   expect(progressOf(plan, tasks)).toBe('plan 1/3 · 2 in progress')
   expect(progressOf(plan, undefined), 'progress-without-a-task-list').toBe('plan 1/3')
   expect(progressOf('# no slices\n', []), 'progress-of-a-plan-without-slices').toBe('')
+})
+
+test('slices are read by plan-lint\'s rules: any separator it accepts, fenced blocks skipped, indented checkboxes counted', () => {
+  const fence = '```md\n## Slice 9 — Example\n- [ ] example\nEvidence: t → ok @ eee0000\n## Verify\n```\n'
+  const plan = `**Spec:** s\n\n## Slice 1 - A\n  - [x] a\n${fence}Evidence: t → ok @ abc1234\n\n## Slice 2 – B\n- [x] b\n  - [ ] c\n\n## Slice 3 : C\n * nothing\n- [X] d\n`
+  expect(progressOf(plan, []), 'slices-progress').toBe('plan 2/3')
+  expect(evidenceOf(plan, 1), 'slices-evidence-past-a-fence').toEqual(['abc1234'])
+  expect(evidenceOf(plan, 9), 'slices-fenced-slice-is-no-slice').toBeUndefined()
+  expect(evidenceOf(plan, 3), 'slices-colon-separator').toEqual([])
+  for (const [subject, n] of [['Slice 2 - B', 2], ['Slice 2 — B', 2], ['Slice 12 : x', 12], ['Slice 12: x', undefined], ['Slice 3 – y', 3], ['Slicer 1 — x', undefined], ['Slice 1', undefined], ['Verify', undefined]] as const) {
+    expect(sliceOf(subject), subject).toBe(n)
+  }
+})
+
+test('the spec header is read whole, as plan-lint reads it, and not from a fenced block', () => {
+  expect(specOf('# Plan\n**Spec:** docs/PLANS/Refund rules.md  \n')).toBe('docs/PLANS/Refund rules.md')
+  expect(specOf('**Spec:** ./docs/s.md\n')).toBe('docs/s.md')
+  expect(specOf('```\n**Spec:** docs/fenced.md\n```\n**Spec:** docs/real.md\n')).toBe('docs/real.md')
+  expect(specOf('**Spec:**   \n')).toBeUndefined()
 })
