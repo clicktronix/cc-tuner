@@ -96,6 +96,8 @@ Fixes: round 6 (Codex required round 5, REQUEST_CHANGES on 19c1f29) → 421f0bf,
 
 Fixes: round 7 (Codex required round 6, REQUEST_CHANGES on 6f0ed72) → da449a6, de36cf6, b114c99 and the test fix after them — ACK key on the exact command text, plan count from the run record with one unique-match rule, substitution bodies read by the per-part rule; a bash 3.2 case pattern inside $( ) had silently skipped the case table's shape check
 
+Fixes: round 8 (Codex required round 7, REQUEST_CHANGES on b4c9763; review cap reached, no further round without the owner) → d503ccd — an ACK-looking text inside another word was stripped (RED proved), completion and progress read plans through two loaders (now one; the vanished-checkout case was not reproduced red, the shared loader removes the divergence by construction)
+
 ## Verify
 - [ ] verify-feature record for the candidate
 
