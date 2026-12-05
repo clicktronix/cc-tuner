@@ -22,9 +22,11 @@ Deciding check: bash plugins/cc-tuner/tests/flow/test_mod.sh
 Delivers: in a session holding a run record, make check or bare uv run pytest -q is denied for orchestrator and executors with target_test and an ACK key; heavy.sh calls, ACK retries and focused commands run
 Model: opus — an invariant spanning peers.ts and register.ts (the run record that gates the barrier) with fail-open semantics
 
-- [ ] Heavy step plus only flags is denied; positional args, node ids and VAR=value pass
-- [ ] heavy.sh and ACK-prefixed steps pass; no run record, no list or an unreadable list passes
-- [ ] The run record survives the last tick and a new Peers instance; peers_release run and session end clear it
+- [x] Heavy step plus only flags is denied; positional args, node ids and VAR=value pass
+- [x] heavy.sh and ACK-prefixed steps pass; no run record, no list or an unreadable list passes
+- [x] The run record survives the last tick and a new Peers instance; peers_release run and session end clear it
+
+Evidence: bash plugins/cc-tuner/tests/flow/test_mod.sh → mod=0, module tests pass (208; 5 barrier tests FAIL before) @ cd7d3f9
 
 ## Slice 3 — The repository declares its heavy commands and specs agree with it
 Blocked by: none

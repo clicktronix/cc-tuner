@@ -11,8 +11,9 @@ the model as an error, the effect of exit 2 (research notes). Pure decisions go 
 `hooks/barriers.ts`; `register.ts` only adapts engine events to it, as it does for `peers.ts`.
 
 - *Run record.* `peers.ts` keeps `run: <absolute plan path>` in this session's record on disk: set
-  by the first `peers_claim` of a plan and kept when the plan has no open Owned paths left (the claim
-  itself still goes), cleared by `peers_release run` at Ending the run and by session end. It
+  by `peers_claim` of a plan and kept when the plan has no open Owned paths left (the claim itself
+  still goes), cleared by `peers_release run` at Ending the run and by a session end that starts a new
+  conversation (`/clear`, `/resume`, logout); an exit leaves it for the resume to adopt. It
   survives a module reload and a resume, so verify, review rounds, fix batches and chat fixes stay
   covered.
 - *Heavy-command barrier.* While this session holds a run record, a Bash step (`steps()`) that
@@ -21,8 +22,8 @@ the model as an error, the effect of exit 2 (research notes). Pure decisions go 
   `VAR=value` makes the step focused and lets it run. A step that is a `heavy.sh … --` call runs:
   `unwrap` marks such steps on `Step` instead of erasing the wrapper. The deny names the plan's
   `target_test` (from the plan of the same checkout; otherwise none), the `heavy.sh` form and a
-  `CC_TUNER_ACK=<key>` prefix that lets the same command through once, recorded in the run's report
-  like the peers guard's keys. No run record, no list, or an unreadable list → the call runs (fail
+  `CC_TUNER_ACK=<key>` prefix that lets that exact command (its heavy steps and their directories)
+  through, as the peers guard's keys do. No run record, no list, or an unreadable list → the call runs (fail
   open, as the peers guard fails).
 - *Heavy-command list.* `.claude/cc-tuner/heavy-commands` in the target repository, committed, one
   command prefix per line, `#` comments. `/cc-tuner:setup` (node 0b) proposes the heavy entry points
