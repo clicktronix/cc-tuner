@@ -93,7 +93,8 @@ export function evidenceOf(plan: string, n: number): string[] | undefined {
   return slice.lines.flatMap(l => /^[ \t]*Evidence:.*[ \t]@[ \t]+(\S(?:.*\S)?)[ \t]*$/.exec(l)?.[1] ?? [])
 }
 
-const SHA = /^[0-9a-f]{7,40}$/
+// A SHA-1 or SHA-256 object name, whole or abbreviated, matched as a prefix of a listed commit.
+const SHA = /^[0-9a-f]{7,64}$/
 
 // Why the task may not complete, or undefined. `branch`: the commits of merge-base(HEAD, target)..HEAD in the plan's
 // checkout; `worktrees`: when the plan is not tracked (a --local-only run), the plan's checkout and its git worktrees, one of

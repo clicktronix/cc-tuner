@@ -691,6 +691,10 @@ test('close: a location in place of a SHA counts only in an untracked plan, and 
     expect(closeDenial('Slice 1 — A', plan(at), [], trees), `close-not-a-worktree: ${at}`).toContain('one of its worktrees')
   }
   expect(closeDenial('Slice 1 — A', plan('/w/wt 1'), [], undefined), 'close-a-worktree-in-a-tracked-plan').toContain('merge-base')
+  const sha256 = 'ab'.repeat(32)
+  for (const at of [sha256, sha256.slice(0, 50), 'abababa']) expect(closeDenial('Slice 1 — A', plan(at), [sha256], undefined), `close-a-sha-256-prefix: ${at.length}`).toBeUndefined()
+  expect(closeDenial('Slice 1 — A', plan(`${sha256}a`), [sha256], undefined), 'close-longer-than-a-sha-256').toContain('merge-base')
+  expect(closeDenial('Slice 1 — A', plan('ababab'), [sha256], undefined), 'close-shorter-than-seven').toContain('merge-base')
 })
 
 test('a long chain of cds stays cheap to read: every step keeps one directory', () => {
