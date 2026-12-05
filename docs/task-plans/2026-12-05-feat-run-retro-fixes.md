@@ -90,6 +90,8 @@ Fixes: round 3 (Codex required round 2, REQUEST_CHANGES on 24cd929) → 161d2bc,
 
 Fixes: round 4 (Codex required round 3, REQUEST_CHANGES on 368e6ea) → 5ba9916, 8993be8..c16e251 — substitutions unseen by spec-lint, coverage mixed with the runtime decision (two-column case table), an ambiguous shared-task qualifier (now bracketed), a step after an unwaited cd checked in one directory, any text accepted as a local worktree; __pycache__ ignored after a stray bytecode commit
 
+Fixes: round 5 (Codex required round 4, REQUEST_CHANGES on c42cc61) → b5b70ce, b79777e, 102a605..bde3beb — directory tracking after cd chains replaced by the union of the run's lists (register.ts −39 lines), qualifier read only in multi-plan runs, progress by exact slice heading, SHA-256 Evidence, a backquote of the command kept, a full_test with no heavy command refused
+
 ## Verify
 - [ ] verify-feature record for the candidate
 

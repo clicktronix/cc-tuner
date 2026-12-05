@@ -35,8 +35,9 @@ the model as an error, the effect of exit 2 (research notes). Pure decisions go 
   needs an `Evidence:` line under slice `<n>` whose `@ <sha>` lies in `merge-base(HEAD, target)..HEAD`
   of the plan's checkout; `@ <worktree>` passes only for an untracked plan (`--local-only`). A plan
   of an older run without Evidence lines gets them recorded on resume, as the deny says. The orchestrator writes Evidence on the integrated SHA after cherry-picking a
-  slice. In a shared task the subject reads `Slice <n> — [<repo>] <title>` and `<repo>` (the checkout's
-directory name) picks the plan; a bracketed name no run plan has picks none. A failed
+  slice. In a run of several plans the subject reads `Slice <n> — [<repo>] <title>` and `<repo>` (the
+checkout's directory name) picks the plan, a name no run plan has picks none; in a run of one plan
+the whole text after the separator is the title. A failed
 `TaskGet`, a non-slice subject, no run record, no resolvable `target` or a task no plan can be
 attributed to → allowed. It runs no command from
   the plan.
