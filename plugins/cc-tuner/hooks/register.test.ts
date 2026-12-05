@@ -2,7 +2,7 @@ import type { AgentSpawnInput, AgentStatus, On, Settings } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import { closeDenial, evidenceOf, heavyDenial, heavyEntries, heavySteps, planOf, progressOf, runConfig, sliceOf, specOf } from './barriers'
 import { UNKNOWN } from './peers'
-import { steps } from './register'
+import { steps, unacked } from './register'
 import { HEAVY_CASES } from '../tests/fixtures/heavy-cases'
 
 const END = { sessionId: 's1', resume: { id: 's1' } }
@@ -602,7 +602,8 @@ test('heavy: the denial names target_test, the heavy.sh form and the key of exac
   expect(deny).toContain('`bash /cc/scripts/heavy.sh --weight 1 --label "<repo>: <what>" -- make check -j4`')
   const key = /CC_TUNER_ACK=([0-9a-f]{8})\.$/.exec(deny)![1]!
   expect(denial('make check -j4', ['/w/r'], [key]), 'heavy-the-key-passes-where-it-was-given').toBeUndefined()
-  expect(denial(`CC_TUNER_ACK=${key}   make  check -j4 `, ['/w/r'], [key]), 'heavy-the-key-ignores-ack-prefixes-and-whitespace').toBeUndefined()
+  expect(denial(unacked(`CC_TUNER_ACK=${key} make check -j4`), ['/w/r'], [key]), 'heavy-the-key-drops-an-ack-prefix-and-its-space').toBeUndefined()
+  expect(denial(unacked(`CC_TUNER_ACK=${key}   make  check -j4 `), ['/w/r'], [key]), 'heavy-the-key-keeps-every-other-character').toContain('CC_TUNER_ACK=')
   expect(denial('true; make check -j4', ['/w/r'], [key]), 'heavy-the-key-is-the-command-text-s').toContain('CC_TUNER_ACK=')
   expect(denial('make check -j4', ['/w/other'], [key]), 'heavy-the-key-is-the-checkouts-s').toContain('CC_TUNER_ACK=')
   const flow = (command: string) => /CC_TUNER_ACK=([0-9a-f]{8})\.$/.exec(denial(command, ['/w/r'])!)![1]
@@ -611,6 +612,16 @@ test('heavy: the denial names target_test, the heavy.sh form and the key of exac
   for (const command of ["bash -c 'cd /first || cd /fallback; make check'", 'cd /first || cd /fallback; make check']) {
     expect(denial(command, ['/w/r']), `heavy-a-cd-inside-or-outside-bash-c-decides-alike: ${command}`).toContain('CC_TUNER_ACK=')
   }
+})
+
+test('heavy: unacked removes only the CC_TUNER_ACK assignments a step leads with, each with the one space after it', () => {
+  expect(unacked('CC_TUNER_ACK=0123abcd make check')).toBe('make check')
+  expect(unacked('CC_TUNER_ACK=0123abcd CC_TUNER_ACK=89abcdef  make check')).toBe(' make check')
+  expect(unacked('false; CC_TUNER_ACK=0123abcd make check')).toBe('false; make check')
+  expect(unacked('make check # then\nCC_TUNER_ACK=0123abcd make check')).toBe('make check # then\nmake check')
+  expect(unacked('echo "a CC_TUNER_ACK=0123abcd x"; make check'), 'unacked-quoted-text-is-kept').toBe('echo "a CC_TUNER_ACK=0123abcd x"; make check')
+  expect(unacked('echo CC_TUNER_ACK=0123abcd; make check'), 'unacked-an-argument-is-kept').toBe('echo CC_TUNER_ACK=0123abcd; make check')
+  expect(unacked('CC_TUNER_ACK=0123abcdef make check'), 'unacked-not-eight-hex-is-kept').toBe('CC_TUNER_ACK=0123abcdef make check')
 })
 
 test('heavy: target_test is read from the Run config section only, and the plan names its spec', () => {
@@ -658,6 +669,14 @@ test('a slice task names its plan by a slice heading, number and title, with [<r
   expect(planOf('Verify the feature', plans), 'plan-no-slice-task').toBeUndefined()
   expect(planOf('Slice 1 — [web] W', [web, { name: 'web', text: web.text }]), 'plan-a-heading-of-two-checkouts').toBeUndefined()
   expect(planOf('Slice 1 — web: W', plans), 'plan-a-colon-names-no-plan').toBeUndefined()
+  const gone = { name: 'web', text: undefined }
+  expect(planOf('Slice 2 — [api] B', [api, gone]), 'plan-an-unreadable-companion-keeps-the-run-several').toBe(api)
+  expect(planOf('Slice 2 — B', [api, gone]), 'plan-an-unreadable-companion-still-needs-the-repo').toBeUndefined()
+  expect(planOf('Slice 1 — [web] W', [api, gone]), 'plan-a-task-of-an-unreadable-plan-fails-open').toBeUndefined()
+  expect(planOf('Slice 1 — [web] W', [web, api, gone]), 'plan-an-unreadable-plan-of-the-same-name-is-never-borrowed-from').toBeUndefined()
+  expect(planOf('Slice 1 — [web] W', [web, api, { name: undefined, text: undefined }]), 'plan-an-unreadable-plan-of-no-name-may-be-any').toBeUndefined()
+  expect(progressOf([web, { name: 'web', text: web.text }], [{ subject: 'Slice 1 — [web] W', status: 'in_progress' }]), 'progress-two-plans-of-one-name-resolve-none').toBe('plan 0/2')
+  expect(progressOf([api, gone], [{ subject: 'Slice 2 — B', status: 'in_progress' }]), 'progress-an-unreadable-companion-keeps-the-run-several').toBe('plan 0/2')
 })
 
 test('slices are read by plan-lint\'s rules: any separator it accepts, fenced blocks skipped, indented checkboxes counted', () => {

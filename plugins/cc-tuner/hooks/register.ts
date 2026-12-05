@@ -90,8 +90,8 @@ async function writeProgress($: EngineInterface) {
     const tasks = plans.length === 0 ? undefined : await $.tool.call({ tool: 'TaskList' })
       .then(r => (r.deny === undefined && r.isError !== true ? r.result.tasks : undefined), () => undefined)
     const texts = await Promise.all(plans.map(async plan => ({
-      name: base((await peersOf($).where(dirOf(plan)))?.[0]),
-      text: (await $.fs.read(plan).catch(() => undefined)) ?? '',
+      name: await nameOf($, plan),
+      text: await $.fs.read(plan).catch(() => undefined),
     })))
     progressText = progressOf(texts, tasks)
     const files = await statusFiles($)
@@ -567,6 +567,18 @@ const ACK = /^(?:CC_TUNER_ACK=[0-9a-f]{8} )+/
 const ACK_WORD = /^CC_TUNER_ACK=([0-9a-f]{8})$/
 const acks = (command: string) => commands(command).flatMap(s => s.words.slice(0, lead(s.words)).flatMap(w => ACK_WORD.exec(w)?.[1] ?? []))
 
+// The command text an ACK key covers: the text as written, less each CC_TUNER_ACK=<key> assignment acks() reads and the
+// one space after it. An occurrence is removed only when acks() then reads one key fewer, so quoted text and arguments stay.
+export function unacked(command: string): string {
+  const token = /CC_TUNER_ACK=[0-9a-f]{8} ?/g
+  let text = command
+  for (let hit = token.exec(text); hit !== null; hit = token.exec(text)) {
+    const without = text.slice(0, hit.index) + text.slice(hit.index + hit[0].length)
+    if (acks(without).length === acks(text).length - 1) [text, token.lastIndex] = [without, hit.index]
+  }
+  return text
+}
+
 const noted = <T extends { deny?: string; context?: readonly string[] }>(ran: T, verdict?: Verdict): T =>
   verdict?.decision === 'note' && ran.deny === undefined ? { ...ran, context: [...(ran.context ?? []), verdict.reason ?? ''] } : ran
 
@@ -619,8 +631,9 @@ async function withPeers<T>($: EngineInterface, f: (p: Peers) => Promise<T>): Pr
 }
 
 // The plan's text, its checkout and a Run config value read from the plan or the spec it names; undefined when the plan
-// cannot be read.
+// cannot be read. nameOf: the directory name of the plan's checkout, undefined when it cannot be read.
 const dirOf = (path: string) => path.slice(0, path.lastIndexOf('/')) || '/'
+const nameOf = async ($: EngineInterface, plan: string) => { const top = (await peersOf($).where(dirOf(plan)))?.[0]; return top === undefined ? undefined : base(top) }
 async function planConfig($: EngineInterface, plan: string) {
   const text = await $.fs.read(plan).catch(() => undefined)
   const top = (await peersOf($).where(dirOf(plan)))?.[0]
@@ -655,18 +668,23 @@ async function heavyBarrier($: EngineInterface, command: string, parsed: Step[],
 
 // While this session runs a plan, a slice task completes only on Evidence from this branch: the decision is barriers.ts's,
 // from the task's subject (TaskGet, or the subject the same call sets), the plan, and the branch's commits. Of a shared
-// task's plans the one planOf picks, by the slice heading the task is named after, is checked. A task that cannot be read,
-// or one named after no single plan's slice heading, lets the call run.
+// task's plans the one planOf picks, by the slice heading the task is named after, is checked; an unreadable plan of the
+// record still counts toward several plans and is never matched. A task that cannot be read, or one named after no single
+// plan's slice heading, lets the call run.
 async function closeBarrier($: EngineInterface, taskId: string, subject: string | undefined): Promise<string | undefined> {
   const p = peersOf($)
   const plans = await p.runRecord()
   if (plans.length === 0) return undefined
   const named = subject ?? await $.tool.call({ tool: 'TaskGet', taskId }).then(r => (r.deny === undefined && r.isError !== true ? r.result.task?.subject : undefined), () => undefined)
   if (named === undefined || sliceOf(named) === undefined) return undefined
-  const configs = await Promise.all(plans.map(plan => planConfig($, plan).then(c => (c === undefined ? undefined : { ...c, plan, name: base(c.top) }))))
-  const chosen = planOf(named, configs.filter(c => c !== undefined))
-  if (chosen === undefined) return undefined
-  const { plan, ...config } = chosen
+  const entries = await Promise.all(plans.map(async plan => {
+    const config = await planConfig($, plan)
+    return { plan, config, text: config?.text, name: config === undefined ? await nameOf($, plan) : base(config.top) }
+  }))
+  const chosen = planOf(named, entries)
+  const config = chosen?.config
+  if (chosen === undefined || config === undefined) return undefined
+  const { plan } = chosen
   const target = config.get('target')
   if (target === undefined) return undefined
   const git = (...args: string[]) => $.process.run(['git', '-C', config.top, ...args], { timeoutMs: 5000 })
@@ -736,7 +754,7 @@ export const register: Register = on => {
     const parsed = steps(command, home)
     // The barrier reads the session's record first, so a failure there is the guard's: said once, then left alone.
     let faulted: Verdict | undefined
-    const heavy = resting() ? undefined : await heavyBarrier($, e.command, parsed, acks(e.command)).catch(async (err: unknown) => { faulted = await fault($, err, true); return undefined })
+    const heavy = resting() ? undefined : await heavyBarrier($, unacked(e.command), parsed, acks(e.command)).catch(async (err: unknown) => { faulted = await fault($, err, true); return undefined })
     if (heavy !== undefined) return { deny: heavy }
     const before = faulted ?? await guard($, { phase: 'before', tool: 'Bash', steps: parsed, acks: acks(e.command) })
     if (before?.decision === 'stop') return { deny: before.reason ?? 'cc-tuner: stopped' }

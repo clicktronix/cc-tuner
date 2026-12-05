@@ -42,10 +42,8 @@ export function specOf(plan: string): string | undefined {
 
 export const heavySteps = (steps: readonly Step[], list: string | undefined) => steps.filter(s => heavy(s, list))
 
-// The command text an ACK key covers: its CC_TUNER_ACK prefixes stripped, its whitespace normalized.
-const acked = (command: string) => command.replace(/(^|\s)CC_TUNER_ACK=[0-9a-f]{8}(?=\s|$)/g, ' ').trim().split(/\s+/).join(' ')
-
-// Why the command may not run while this session holds a run record, or undefined. `list` holds the lists of the checkouts
+// Why the command may not run while this session holds a run record, or undefined. `command` is the command text less its
+// CC_TUNER_ACK assignments (register.ts unacked), every other character kept. `list` holds the lists of the checkouts
 // the run consults (`checkouts`), joined, or undefined when none could be read; `targetTest` the focused check of the plan in
 // the heavy steps' checkout; `acks` the keys the command was prefixed with. The key covers the command text and the
 // consulted checkouts, so it lets exactly this command through in this run and nowhere else.
@@ -53,7 +51,7 @@ export function heavyDenial(command: string, steps: readonly Step[], list: strin
   targetTest: string | undefined, acks: readonly string[], heavySh: string): string | undefined {
   const found = heavySteps(steps, list)
   if (found.length === 0) return undefined
-  const key = crc32(['heavy', acked(command), ...checkouts].join('\n'))
+  const key = crc32(['heavy', command, ...checkouts].join('\n'))
   if (acks.includes(key)) return undefined
   const heavyCommand = found[0]!.words.join(' ')
   const focused = targetTest === undefined
@@ -69,18 +67,28 @@ export function heavyDenial(command: string, steps: readonly Step[], list: strin
 const SLICE_TASK = /^Slice[ \t]+(\d+)[ \t]+(?:-|—|–|:)[ \t]*(\S.*)$/
 export const sliceOf = (subject: string) => { const n = SLICE_TASK.exec(subject)?.[1]; return n === undefined ? undefined : Number(n) }
 
-// Whether a slice task is named after a slice heading of the plan, number and title; in a run of several plans the title
-// leads with `[<repo>]`, the plan's checkout directory name.
-const named = (subject: string, plan: { name: string; text: string }, several: boolean) => {
+// A plan of the run: its checkout's directory name and its text, each undefined when it could not be read.
+export interface RunPlan { name: string | undefined; text: string | undefined }
+
+// Whether a slice task may be named after a slice heading of the plan, number and title; in a run of several plans the
+// title leads with `[<repo>]`, the plan's checkout directory name. An unreadable plan may be the one of every task its name
+// does not rule out.
+const named = (subject: string, plan: RunPlan, several: boolean) => {
   const m = SLICE_TASK.exec(subject)
-  return m !== null && planSlices(plan.text).some(s => `${s.n}` === m[1] && `${several ? `[${plan.name}] ` : ''}${s.title}` === m[2]!.trim())
+  if (m === null) return false
+  const title = m[2]!.trim()
+  if (several && plan.name === undefined) return plan.text === undefined
+  const repo = several ? `[${plan.name}] ` : ''
+  if (plan.text === undefined) return title.startsWith(repo)
+  return planSlices(plan.text).some(s => `${s.n}` === m[1] && `${repo}${s.title}` === title)
 }
 
-// Of the plans a run works, each with its checkout's directory name, the one a slice task answers to: the only plan with a
-// slice heading the task is named after. None or several pick none: another plan's evidence never decides.
-export function planOf<T extends { name: string; text: string }>(subject: string, plans: readonly T[]): T | undefined {
+// Of the plans the run record holds, the one a slice task answers to: the only plan with a slice heading the task is named
+// after. Whether the run has several plans is the record's count, readable or not. None, several, or one beside an
+// unreadable plan that may be the task's own pick none: another plan's evidence never decides.
+export function planOf<T extends RunPlan>(subject: string, plans: readonly T[]): T | undefined {
   const found = plans.filter(p => named(subject, p, plans.length > 1))
-  return found.length === 1 ? found[0] : undefined
+  return found.length === 1 && found[0]!.text !== undefined ? found[0] : undefined
 }
 
 // The `@ <where>` of every Evidence line under slice n, or undefined when the plan has no such slice: everything after the
@@ -115,14 +123,13 @@ export function closeDenial(subject: string, plan: string, branch: readonly stri
     'Re-run the deciding check on the integrated result and record that SHA.'
 }
 
-// What the status line says of the plans a run works (one per checkout of a shared task, each with its checkout's directory
-// name): the slices whose criteria are all ticked over all slices, and the tasks in progress whose subject is the task name
-// of one of those slices, number and title (and `[<repo>]` in a run of several plans), when the task list could be read;
+// What the status line says of the plans a run works (one per checkout of a shared task): the slices whose criteria are all
+// ticked over all slices of the readable plans, and the tasks in progress planOf resolves, when the task list could be read;
 // empty without slices. A task left over from an older plan with the same number does not count.
-export function progressOf(plans: readonly { name: string; text: string }[], tasks: readonly { subject: string; status: string }[] | undefined): string {
-  const slices = plans.flatMap(p => planSlices(p.text))
+export function progressOf(plans: readonly RunPlan[], tasks: readonly { subject: string; status: string }[] | undefined): string {
+  const slices = plans.flatMap(p => (p.text === undefined ? [] : planSlices(p.text)))
   if (slices.length === 0) return ''
   const ticked = slices.filter(s => s.total > 0 && s.done === s.total).length
-  const running = tasks?.filter(t => t.status === 'in_progress' && plans.some(p => named(t.subject, p, plans.length > 1))).length ?? 0
+  const running = tasks?.filter(t => t.status === 'in_progress' && planOf(t.subject, plans) !== undefined).length ?? 0
   return `plan ${ticked}/${slices.length}${running > 0 ? ` · ${running} in progress` : ''}`
 }

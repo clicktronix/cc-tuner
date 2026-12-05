@@ -671,13 +671,17 @@ test('heavy: the lists consulted are the session checkout\'s and every plan chec
   expect((await $.tool.call({ tool: 'Bash', command: 'cargo test' })).deny, 'heavy-the-session-checkout-s-list').toContain('CC_TUNER_ACK=')
 })
 
-test('heavy: the ACK key is the command text, its ACK prefixes stripped and whitespace normalized, with the consulted checkouts', async ($, on) => {
+test('heavy: the ACK key is the exact command text less its ACK assignments, with the consulted checkouts', async ($, on) => {
   const { m } = running(on)
   m.repo('/w/other')
   m.put('/w/other/.claude/cc-tuner/heavy-commands', HEAVY)
   await claimRun($)
-  const key = /CC_TUNER_ACK=([0-9a-f]{8})/.exec((await $.tool.call({ tool: 'Bash', command: 'false; make check' })).deny ?? '')![1]!
-  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key}  false;   make check` })).deny, 'heavy-key-whitespace-normalized').toBeUndefined()
+  const keyOf = async (command: string) => /CC_TUNER_ACK=([0-9a-f]{8})/.exec((await $.tool.call({ tool: 'Bash', command })).deny ?? '')![1]!
+  const key = await keyOf('false; make check')
+  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} false; make check` })).deny, 'heavy-key-the-prefix-and-its-space-removed').toBeUndefined()
+  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key}  false;   make check` })).deny, 'heavy-key-whitespace-is-text').toContain('CC_TUNER_ACK=')
+  const once = await keyOf('make check # then make check')
+  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${once} make check # then\nmake check` })).deny, 'heavy-key-a-newline-runs-another-command').toContain('CC_TUNER_ACK=')
   expect((await $.tool.call({ tool: 'Bash', command: `false; CC_TUNER_ACK=${key} make check` })).deny, 'heavy-key-a-prefix-on-a-later-step').toBeUndefined()
   expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} false || make check` })).deny, 'heavy-key-another-control-flow').toContain('CC_TUNER_ACK=')
   expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} make check` })).deny, 'heavy-key-another-command').toContain('CC_TUNER_ACK=')
@@ -814,6 +818,32 @@ test('run record: a shared task keeps every plan it claimed; each barrier reads 
   expect((await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })).result, 'shared-release-names-every-plan').toContain('/w/web/plan.md')
   expect(m.rec('e1').runs, 'shared-release-clears-all').toBeUndefined()
   expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'shared-released-lets-it-run').toBeUndefined()
+})
+
+test('run record: an unreadable recorded plan keeps the run several plans, matches no task, and two plans of one name resolve none', async ($, on) => {
+  const { m } = sharedRun(on)
+  const subjects: Record<string, string> = { t1: 'Slice 2 — [api] B', t2: 'Slice 2 — B', t3: 'Slice 1 — [web] W' }
+  on('tool.call', { tool: 'TaskGet' }, (_, e) => ({ result: { task: { id: String(e.taskId), subject: subjects[String(e.taskId)]!, description: '', status: 'in_progress' as const, blocks: [], blockedBy: [] } } }))
+  on('tool.call', { tool: 'TaskUpdate' }, (_, e) => ({ result: { success: true, taskId: String(e.taskId), updatedFields: ['status'] } }))
+  const lines: (string | undefined)[] = []
+  on('ui.status', (_, e) => { lines.push(e.text); return { value: undefined } })
+  on('settings.read', () => ({ value: {} }))
+  on('tool.call', { tool: 'TaskList' }, () => ({ result: { tasks: [{ id: 'p1', subject: 'Slice 1 — [web] W', status: 'in_progress' as const, blockedBy: [] }] } }))
+  m.repo('/x/web')
+  m.put('/x/web/docs/spec.md', '# Spec\n\n## Run config\nbranch: b\ntarget: main\n')
+  m.put('/x/web/plan.md', SHARED_PLAN('## Slice 1 — W\nOwned paths: app/\n- [ ] w\n'))
+  m.branch.set('/x/web', ['ddd0000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'])
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: 'plan.md' })
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: '/w/web/plan.md' })
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: '/x/web/plan.md' })
+  expect(lines.at(-1), 'shared-progress-two-plans-of-one-name-resolve-none').toBe('plan 1/4')
+  expect((await complete($, 't3')).deny, 'shared-close-two-plans-of-one-name-resolve-none').toBeUndefined()
+  m.files.delete('/x/web/plan.md')
+  expect((await complete($, 't3')).deny, 'shared-close-an-unreadable-plan-of-the-same-name-is-never-borrowed-from').toBeUndefined()
+  m.files.delete('/w/web/plan.md')
+  expect((await complete($, 't1')).deny, 'shared-close-an-unreadable-companion-keeps-the-run-several').toContain('no Evidence line')
+  expect((await complete($, 't2')).deny, 'shared-close-without-the-repo-still-names-no-plan').toBeUndefined()
+  expect((await complete($, 't3')).deny, 'shared-close-a-task-of-an-unreadable-plan-fails-open').toBeUndefined()
 })
 
 test('run record: a record from before the list keeps its single run field, read as one plan', async ($, on) => {
