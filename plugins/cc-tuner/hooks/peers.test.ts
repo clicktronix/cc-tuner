@@ -567,6 +567,107 @@ test('peers_report, peers_claim and peers_release are tools the module answers',
   expect((await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', key: 'chrome' })).result).toBe('cc-tuner: chrome is not leased to this session.')
 })
 
+// --- the heavy-command barrier: a run spends heavy checks through heavy.sh ------------------------------------
+const HEAVY = '# heavy entry points\nmake check\nmake test\n\nuv run pytest  # the whole suite\n'
+const RUN_PLAN = '**Spec:** docs/spec.md\n\n## Slice 1 — A\nOwned paths: lib/\n- [ ] a\n'
+const RUN_SPEC = '# Spec\n\n## Run config\nbranch: b\ntarget_test: bash tests/focused.sh\nfull_test: make check\n'
+// A checkout with the heavy-command list, a plan whose spec names target_test, and a module over it.
+function running(on: On) {
+  const { m, session } = machine()
+  m.repo('/w/r')
+  m.put('/w/r/.claude/cc-tuner/heavy-commands', HEAVY)
+  m.put('/w/r/plan.md', RUN_PLAN)
+  m.put('/w/r/docs/spec.md', RUN_SPEC)
+  const pid = m.spawn()
+  return { m, session, pid, ran: engine(on, m, pid) }
+}
+const claimRun = ($: { tool: { call(e: { tool: 'mcp__cc-tuner__peers_claim'; plan: string }): Promise<unknown> } }) =>
+  $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: 'plan.md' })
+
+test('heavy: during a run a heavy check without heavy.sh is denied for a subagent and the main loop, naming target_test, heavy.sh and an ACK key', async ($, on) => {
+  const { ran } = running(on)
+  await claimRun($)
+  for (const agentId of ['a1', undefined]) {
+    for (const command of ['cd x && make check 2>&1 | tail', 'uv run pytest -q', 'FOO=1 make check -j4 > out.log', "bash -c 'make test --keep-going'"]) {
+      const { deny } = await $.tool.call({ tool: 'Bash', command, ...(agentId === undefined ? {} : { agentId }) })
+      expect(deny, `${agentId ?? 'main'}: ${command}`).toContain('bash tests/focused.sh')
+      expect(deny, command).toMatch(/heavy\.sh --weight 1 --label .* -- /)
+      expect(deny, command).toMatch(/CC_TUNER_ACK=[0-9a-f]{8}/)
+    }
+  }
+  expect(ran).toEqual([])
+})
+
+test('heavy: a focused step, a heavy.sh call and the acked command run, and the ack is recorded', async ($, on) => {
+  const { m, ran } = running(on)
+  await claimRun($)
+  const focused = ['uv run pytest tests/x.py', 'uv run pytest tests/x.py::test_a -q', 'make test TEST_PATH=y', 'make check-docs', 'make',
+    'bash /p/scripts/heavy.sh --weight 1 --label l -- make check', 'heavy.sh -- uv run pytest -q', 'echo make check', 'git status']
+  for (const command of focused) expect((await $.tool.call({ tool: 'Bash', command, agentId: 'a1' })).deny, command).toBeUndefined()
+  const { deny } = await $.tool.call({ tool: 'Bash', command: 'make check' })
+  const key = /CC_TUNER_ACK=([0-9a-f]{8})/.exec(deny ?? '')![1]!
+  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} make check` })).deny).toBeUndefined()
+  expect(typeof m.rec('e1').acks[key], 'heavy-ack-is-recorded').toBe('number')
+  expect((await $.tool.call({ tool: 'Bash', command: 'CC_TUNER_ACK=00000000 make check' })).deny, 'heavy-a-wrong-key-is-no-ack').toContain('CC_TUNER_ACK=')
+  expect(ran).toEqual([...focused, 'make check'])
+})
+
+test('heavy: no run record, no list or an unreadable list lets the command run', async ($, on) => {
+  const { m, ran } = running(on)
+  expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'heavy-no-run-record').toBeUndefined()
+  await claimRun($)
+  m.files.delete('/w/r/.claude/cc-tuner/heavy-commands')
+  expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'heavy-no-list').toBeUndefined()
+  m.mkdir('/w/r/.claude/cc-tuner/heavy-commands')
+  expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'heavy-unreadable-list').toBeUndefined()
+  expect(ran).toEqual(['make check', 'make check', 'make check'])
+})
+
+test('heavy: a step in another checkout than the plan is denied by its own list, without the plan\'s target_test', async ($, on) => {
+  const { m } = running(on)
+  m.repo('/w/other')
+  m.put('/w/other/.claude/cc-tuner/heavy-commands', 'npm test\n')
+  await claimRun($)
+  const { deny } = await $.tool.call({ tool: 'Bash', command: 'cd /w/other && npm test' })
+  expect(deny).toContain('CC_TUNER_ACK=')
+  expect(deny).not.toContain('bash tests/focused.sh')
+  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other && make check' })).deny, 'heavy-the-list-is-the-step-checkout-s').toBeUndefined()
+})
+
+test('heavy: the run record survives the plan\'s last tick and a new module load, and peers_release run and a /clear end it', async ($, on) => {
+  const { m, ran } = running(on)
+  await claimRun($)
+  expect(m.rec('e1').run, 'run-set-by-claim').toBe('/w/r/plan.md')
+  m.put('/w/r/plan.md', RUN_PLAN.replace('- [ ]', '- [x]'))
+  await claimRun($)
+  expect(m.rec('e1').claims, 'run-the-claim-goes').toEqual({})
+  expect(m.rec('e1').run, 'run-kept-after-the-last-tick').toBe('/w/r/plan.md')
+  expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'run-still-gates').toContain('CC_TUNER_ACK=')
+  expect((await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', key: 'run' })).result).toContain('released')
+  expect(m.rec('e1').run, 'run-released').toBeUndefined()
+  expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'run-released-lets-it-run').toBeUndefined()
+  await claimRun($)
+  await $.session.end({ sessionId: 'e1', resume: { id: 'e1' }, reason: 'prompt_input_exit' })
+  expect(m.rec('e1').run, 'run-kept-on-exit-for-a-resume').toBe('/w/r/plan.md')
+  await $.session.end({ sessionId: 'e1', resume: { id: 'e1' }, reason: 'clear' })
+  expect(m.rec('e1').run, 'run-cleared-by-a-clear').toBeUndefined()
+  expect(ran).toEqual(['make check'])
+})
+
+test('run record: kept in the session record, read by a new Peers of the same process, cleared by release', async () => {
+  const { m, session } = machine()
+  m.repo('/w/r')
+  m.put('/w/r/plan.md', RUN_PLAN.replace('- [ ]', '- [x]'))
+  const s = session('s1')
+  await s.peers.claim('/w/r', 's1', 'plan.md')
+  expect(m.rec('s1').claims).toEqual({})
+  expect(await new Peers(m.world(s.pid)).runRecord(), 'run-read-by-a-new-load').toBe('/w/r/plan.md')
+  expect(await session('s2').peers.runRecord(), 'run-is-this-session-s-only').toBeUndefined()
+  expect(await s.peers.release('run')).toBe('cc-tuner: released the run record of /w/r/plan.md.')
+  expect(await new Peers(m.world(s.pid)).runRecord()).toBeUndefined()
+  expect(await s.peers.release('run')).toBe('cc-tuner: this session holds no run record.')
+})
+
 // --- records ---------------------------------------------------------------------------------------------
 test('record: written on first touch with the pid, start time, session and first branch', async () => {
   const { m, session } = machine()

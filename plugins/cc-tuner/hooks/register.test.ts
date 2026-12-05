@@ -1,5 +1,6 @@
 import type { AgentSpawnInput, AgentStatus, On, Settings } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
+import { heavyDenial, heavyEntries, runConfig, specOf } from './barriers'
 import { UNKNOWN } from './peers'
 import { steps } from './register'
 
@@ -533,4 +534,50 @@ test('a cd whose steps are joined to it with && keeps its directory, and one in 
   expect(dirs('cd x | git reset --hard'), 'a pipeline stage moves nothing').toEqual([''])
   expect(dirs('cd x & git reset --hard')).toEqual([''])
   expect(dirs('git switch y && git reset --hard'), 'no cd, no change').toEqual(['', ''])
+})
+
+test('a step heavy.sh starts is marked heavy, through a shell and a wrapper too; any other step is not', () => {
+  const heavy = (command: string) => steps(command).map(s => s.heavy === true)
+  expect(heavy('bash "/p/scripts/heavy.sh" --weight 1 --label l -- make check')).toEqual([true])
+  expect(heavy("heavy.sh -- bash -c 'make check | tail'")).toEqual([true, true])
+  expect(heavy('CC_TUNER_ACK=ab12cd34 heavy.sh --label x -- env FOO=1 uv run pytest -q')).toEqual([true])
+  expect(heavy('make check; heavy.sh -- make check')).toEqual([false, true])
+  expect(heavy('heavy.sh status')).toEqual([false])
+})
+
+const LIST = '# entry points\nmake check\nuv run pytest  # the suite\n\n'
+const step = (command: string, dir = '') => ({ ...steps(command)[0]!, dir })
+
+test('heavy: an entry of the list plus only flags is heavy; a positional argument, a node id or VAR=value makes the step focused', () => {
+  expect(heavyEntries(LIST)).toEqual([['make', 'check'], ['uv', 'run', 'pytest']])
+  const denied = (command: string, list?: string) => heavyDenial(steps(command), steps(command).map(() => list), 'bash t.sh', [], '/cc/scripts/heavy.sh')
+  for (const command of ['make check', 'make check -j4 --keep-going', 'uv run pytest -q', 'FOO=1 uv run pytest -q 2>&1', 'echo x | make check', 'timeout 60 make check']) {
+    expect(denied(command, LIST), command).toContain('CC_TUNER_ACK=')
+  }
+  for (const command of ['uv run pytest tests/x.py', 'uv run pytest tests/x.py::test_a -q', 'make check TEST_PATH=y', 'make check-docs', 'make',
+    'uv run', 'heavy.sh -- make check', 'echo make check']) {
+    expect(denied(command, LIST), command).toBeUndefined()
+  }
+  expect(denied('make check'), 'heavy-no-list-runs').toBeUndefined()
+  expect(denied('make check', '# nothing listed\n'), 'heavy-empty-list-runs').toBeUndefined()
+})
+
+test('heavy: the denial names target_test, the heavy.sh form and the key of exactly this command, which lets it through', () => {
+  const deny = heavyDenial([step('make check -j4')], [LIST], 'bash t.sh', [], '/cc/scripts/heavy.sh')!
+  expect(deny).toContain('`bash t.sh`')
+  expect(deny).toContain('`bash /cc/scripts/heavy.sh --weight 1 --label "<repo>: <what>" -- make check -j4`')
+  const key = /CC_TUNER_ACK=([0-9a-f]{8})\.$/.exec(deny)![1]!
+  expect(heavyDenial([step('make check -j4')], [LIST], 'bash t.sh', [key], '/cc/scripts/heavy.sh'), 'heavy-the-key-passes').toBeUndefined()
+  expect(heavyDenial([step('make check -j4', 'x')], [LIST], 'bash t.sh', [key], '/cc/scripts/heavy.sh'), 'heavy-the-key-is-the-directory-s').toContain('CC_TUNER_ACK=')
+  expect(heavyDenial([step('make check')], [LIST], undefined, [], '/h.sh'), 'heavy-without-target-test').toContain('name the test file, node id or VAR=value')
+})
+
+test('heavy: target_test is read from the Run config section only, and the plan names its spec', () => {
+  const spec = '# S\n\ntarget_test: not this\n\n## Run config\nbranch: b\ntarget_test:  bash t.sh \nfull_test: make check\n\n## Later\ntarget_test: nor this\n'
+  expect(runConfig(spec, 'target_test')).toBe('bash t.sh')
+  expect(runConfig(spec, 'full_test')).toBe('make check')
+  expect(runConfig('## Run config\n\n## Next\ntarget_test: x\n', 'target_test')).toBeUndefined()
+  expect(runConfig('target_test: x\n', 'target_test')).toBeUndefined()
+  expect(specOf('# Plan\n**Spec:** docs/s.md\n')).toBe('docs/s.md')
+  expect(specOf('# Plan\n')).toBeUndefined()
 })

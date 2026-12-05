@@ -10,10 +10,10 @@ import type { EngineInterface } from 'claude-code'
 // process that started it. A record whose process is gone, or is another process now, is a tombstone: no
 // longer a peer, its edited paths still on disk. A tombstone untouched for 24 h is removed; a resumed
 // session with the same session_id adopts it, also in a running process (`/resume`): what changed in a checkout while
-// it was gone is not its own, what its calls change from then on is. `/clear` drops acks and claims.
+// it was gone is not its own, what its calls change from then on is. `/clear` drops acks, claims and the run record.
 //
 //   {v: 1, session_id, pid, start, seen, claims: {<plan>: {repo, paths}}, acks: {<key>: <epoch>}, kept: [{id, key, top}],
-//    checkouts: {<toplevel>: {repo, expected, writer, paths}}, stashes: [<sha>]}
+//    checkouts: {<toplevel>: {repo, expected, writer, paths}}, stashes: [<sha>], run: <plan>}
 //
 // kept are the shared-resource tasks this process started: /clear leaves them running, and so does a reload of the module.
 // repo is the git common directory, so worktrees of one repository share it. expected is the branch at
@@ -42,10 +42,10 @@ export const UNKNOWN = '\0'
 // op joins a step to the one before it: `&&`, `||`, `;` or `|`, empty for the first.
 // config: git configuration the step gives itself; place: what points its git at another repository or index.
 // assumed: `dir` holds only if a `cd` the step does not wait on succeeded; outputs: the files its redirections write,
-// named from the cwd.
+// named from the cwd; heavy: heavy.sh starts it, in one of the machine's slots.
 export interface Step {
   words: string[]; dir: string; op: string; writes: boolean; scope?: number; config?: string[]; place?: string[]
-  assumed?: boolean; outputs?: string[]
+  assumed?: boolean; outputs?: string[]; heavy?: boolean
 }
 export interface Event {
   session_id?: string; phase: 'before' | 'after' | 'start'; tool?: string; cwd: string
@@ -69,6 +69,9 @@ export interface Rec {
   calls?: [number, number][]
   // The stash entries this session's calls made, by commit, newest last.
   stashes?: string[]
+  // The plan this session runs (its real path): set by peers_claim, kept when the plan has no open Owned paths left, ended
+  // by peers_release run and a /clear. While it is set the heavy-command barrier is on, for every agent of the session.
+  run?: string
 }
 type Where = readonly [top: string, common: string]
 
@@ -354,7 +357,7 @@ const CRC = Array.from({ length: 256 }, (_, n) => {
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
   return c >>> 0
 })
-function crc32(text: string): string {
+export function crc32(text: string): string {
   let c = 0xffffffff
   for (const b of new TextEncoder().encode(text)) c = CRC[(c ^ b) & 0xff]! ^ (c >>> 8)
   return ((c ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0')
@@ -381,7 +384,7 @@ function valid(r: unknown): r is Rec {
       && (c.found === undefined || (strings(c.found) && typeof c.since === 'number')) && (c.mixed === undefined || typeof c.mixed === 'boolean')
       && (c.away === undefined || typeof c.away === 'boolean'))
     && (r.calls === undefined || (Array.isArray(r.calls) && r.calls.every(c => Array.isArray(c) && c.length === 2 && c.every(n => typeof n === 'number'))))
-    && (r.stashes === undefined || strings(r.stashes))
+    && (r.stashes === undefined || strings(r.stashes)) && (r.run === undefined || typeof r.run === 'string')
 }
 
 function parseConfig(text: string): Config {
@@ -1002,6 +1005,7 @@ export class Peers {
       await this.touch(r, here)
       if (paths.length > 0) r.claims[key] = { repo: here[1], paths }
       else delete r.claims[key]
+      r.run = key
       await this.save(name, r)
       return true
     })
@@ -1052,6 +1056,18 @@ export class Peers {
   // The ids of the shared tasks this session keeps.
   async kept(): Promise<string[]> {
     return this.known(async () => (await this.view()).me?.kept.map(k => k.id) ?? [], [])
+  }
+
+  // The plan this session runs, or undefined: also when ps could not be read, so the barrier it gates lets the call run.
+  async runRecord(): Promise<string | undefined> {
+    return this.known(async () => (await this.view()).me?.run, undefined)
+  }
+
+  // Ends this session's run record.
+  async endRun(): Promise<string> {
+    let ended: string | undefined
+    await this.update(undefined, r => { ended = r.run; delete r.run })
+    return ended === undefined ? 'cc-tuner: this session holds no run record.' : `cc-tuner: released the run record of ${ended}.`
   }
 
   async unkeep(id: string) { await this.update(undefined, r => { r.kept = r.kept.filter(k => k.id !== id) }) }
@@ -1204,6 +1220,7 @@ export class Peers {
   // Every lease of `key` this session holds, found by its holder file: a branch or config that no longer declares the
   // resource does not keep it.
   async release(key: string): Promise<string> {
+    if (key === 'run') return this.endRun()
     const refused = `cc-tuner: ${key} is not leased to this session.`
     return this.serial(async () => this.known(async () => {
       const me = await this.self()
@@ -1360,6 +1377,7 @@ export class Peers {
   // gives its paths, expected branches and claims back, and goes.
   private async follow(recs: Map<string, Rec>, [name, r]: [string, Rec], sid: string | null) {
     Object.assign(r, { session_id: sid, acks: {}, claims: {} })
+    delete r.run
     const same = [...recs].filter(([n, t]) => n !== name && sid !== null && t.session_id === sid)
     const live = await this.live(same.map(([, t]) => t))
     const tomb = same.find(([, t]) => !live.has(t))
@@ -1372,6 +1390,7 @@ export class Peers {
     }
     r.stashes = [...(tomb[1].stashes ?? []), ...(r.stashes ?? [])].slice(-STASHES)
     Object.assign(r.claims, tomb[1].claims)
+    if (tomb[1].run !== undefined) r.run = tomb[1].run
     r.calls = [...(tomb[1].calls ?? []), ...(r.calls ?? [])].sort((x, y) => x[0] - y[0]).slice(-CALLS)
     await this.forget(recs, [tomb[0]])
   }

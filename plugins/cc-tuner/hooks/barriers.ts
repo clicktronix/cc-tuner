@@ -1,0 +1,56 @@
+import { crc32, type Step } from './peers'
+
+// Decisions of the run's barriers, apart from the engine: register.ts reads the files and the session's run record
+// and hands them here.
+
+// The heavy-command list of a repository: one command prefix per line, `#` starting a comment.
+export const HEAVY_LIST = '.claude/cc-tuner/heavy-commands'
+
+export function heavyEntries(text: string): string[][] {
+  return text.split('\n').map(line => line.replace(/#.*/, '').trim().split(/\s+/).filter(Boolean)).filter(words => words.length > 0)
+}
+
+// A step is heavy when it is an entry of its checkout's list plus only flags (redirects and pipes are not words of a
+// step): a positional argument, a node id or a VAR=value names what to run and makes it focused. A step heavy.sh
+// starts already runs in a slot.
+function heavy(step: Step, list: string | undefined): boolean {
+  if (list === undefined || step.heavy === true) return false
+  return heavyEntries(list).some(entry => entry.length <= step.words.length && entry.every((w, i) => step.words[i] === w)
+    && step.words.slice(entry.length).every(w => w.startsWith('-')))
+}
+
+// A value of a spec's Run config, or undefined.
+export function runConfig(text: string, key: string): string | undefined {
+  const lines = text.split('\n')
+  const at = lines.findIndex(l => /^## Run config\s*$/.test(l))
+  if (at === -1) return undefined
+  for (const line of lines.slice(at + 1)) {
+    if (line.startsWith('## ')) break
+    if (line.startsWith(`${key}:`)) return line.slice(key.length + 1).trim() || undefined
+  }
+  return undefined
+}
+
+// The spec a plan names in its `**Spec:**` header, as written (relative to the checkout).
+export const specOf = (plan: string) => /^\*\*Spec:\*\*\s*(\S+)/m.exec(plan)?.[1]
+
+export const heavySteps = (steps: readonly Step[], lists: readonly (string | undefined)[]) => steps.filter((s, i) => heavy(s, lists[i]))
+
+// Why the command may not run while this session holds a run record, or undefined. `lists` holds the list text of each
+// step's checkout (undefined when there is none or it could not be read); `targetTest` the plan's focused check when the
+// heavy steps are in the plan's checkout; `acks` the keys the command was prefixed with. The key covers the heavy steps,
+// each with its directory, so it lets exactly this command through.
+export function heavyDenial(steps: readonly Step[], lists: readonly (string | undefined)[], targetTest: string | undefined,
+  acks: readonly string[], heavySh: string): string | undefined {
+  const found = heavySteps(steps, lists)
+  if (found.length === 0) return undefined
+  const key = crc32(['heavy', ...found.map(s => [s.dir, ...s.words].join('\0'))].join('\n'))
+  if (acks.includes(key)) return undefined
+  const command = found[0]!.words.join(' ')
+  const focused = targetTest === undefined
+    ? 'Run a focused command instead: name the test file, node id or VAR=value it checks.'
+    : `Run the plan's focused check instead: \`${targetTest}\`.`
+  return `cc-tuner: \`${command}\` is a heavy check (${HEAVY_LIST}), and this session is running a plan, where a heavy check runs ` +
+    `once per candidate through the machine's slots. ${focused} When the heavy check is due, run it as ` +
+    `\`bash ${heavySh} --weight 1 --label "<repo>: <what>" -- ${command}\`. If it must run as written now, rerun it prefixed CC_TUNER_ACK=${key}.`
+}

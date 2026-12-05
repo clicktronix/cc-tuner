@@ -1,4 +1,5 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
+import { HEAVY_LIST, heavyDenial, heavySteps, runConfig, specOf } from './barriers'
 import { Peers, UNKNOWN, join, world, type Event, type Verdict } from './peers'
 
 // Claude Code stops a session's background tasks when the process exits, but
@@ -412,7 +413,8 @@ function secretLeak(command: string): string | undefined {
 // What the session's guard reads of a command: the commands that actually run, in order, each in the
 // directory it runs in. The wrappers that start another command unwrap, and the command inside keeps
 // the wrapper's scope: `heavy.sh --`, `bash -c`, `env`, `xargs`, `git -C`. A `cd` is not a step, it
-// moved the directory of the steps after it. A wrapper it cannot read stays a step as written.
+// moved the directory of the steps after it. A wrapper it cannot read stays a step as written. A step heavy.sh
+// starts is marked `heavy`.
 type Step = Event['steps'] extends (infer S)[] | undefined ? S : never
 const XARGS_VALUED = new Set(['-n', '-I', '-L', '-P', '-d', '-E', '-s', '-a'])
 // Launchers that only start the command after them: their valued options, and the words that precede it.
@@ -439,6 +441,7 @@ function unwrap(simple: Simple, home = ''): Step[] {
   }
   let words = simple.words.slice(peel(simple.words))
   let dir = simple.dir
+  let heavy = false
   for (;;) {
     const name = base(words[0])
     const args = words.slice(1)
@@ -467,13 +470,14 @@ function unwrap(simple: Simple, home = ''): Step[] {
       const dash = words.indexOf('--')
       if (dash === -1) break
       words = words.slice(dash + 1)
+      heavy = true
     } else if (SHELLS.has(name)) {
       const text = shellText(name, args)
       if (text === undefined) break
       const inner = commands(text, dir, simple.op, simple.scope, home, simple.assumed).flatMap(s => unwrap(s, home))
       const outputs = (step: Step) => [...step.outputs ?? [], ...simple.outputs]
       return inner.map(step => ({
-        ...step, writes: step.writes || simple.writes, ...(outputs(step).length > 0 ? { outputs: outputs(step) } : {}),
+        ...step, writes: step.writes || simple.writes, ...(outputs(step).length > 0 ? { outputs: outputs(step) } : {}), ...(heavy ? { heavy } : {}),
         ...(config.length > 0 ? { config: [...config, ...step.config ?? []] } : {}),
         ...(place.length > 0 ? { place: [...place, ...step.place ?? []], dir: UNKNOWN } : {}),
       }))
@@ -496,6 +500,7 @@ function unwrap(simple: Simple, home = ''): Step[] {
     words, dir: place.length > 0 ? UNKNOWN : dir, op: simple.op, writes: simple.writes, scope: simple.scope,
     ...(config.length > 0 ? { config } : {}), ...(place.length > 0 ? { place } : {}),
     ...(simple.assumed && place.length === 0 ? { assumed: true } : {}), ...(simple.outputs.length > 0 ? { outputs: simple.outputs } : {}),
+    ...(heavy ? { heavy } : {}),
   }]
 }
 
@@ -567,10 +572,40 @@ async function withPeers<T>($: EngineInterface, f: (p: Peers) => Promise<T>): Pr
   }
 }
 
+// While this session runs a plan (its run record), a heavy check that heavy.sh does not start is refused, for the main
+// loop and every subagent alike: the decision is barriers.ts's, from each step's checkout list and the plan's target_test
+// when the step is in the plan's checkout. A list or a plan that cannot be read lets the call run; a record that cannot be
+// read is a failure of the guard's.
+async function heavyBarrier($: EngineInterface, parsed: Step[], given: string[]): Promise<string | undefined> {
+  const p = peersOf($)
+  const plan = await p.runRecord()
+  if (plan === undefined) return undefined
+  const cwd = await $.session.cwd()
+  const tops = await Promise.all(parsed.map(s => (s.dir === UNKNOWN ? undefined : p.where(join(cwd, s.dir)).then(w => w?.[0]))))
+  const read = (path: string) => $.fs.read(path).catch(() => undefined)
+  const lists = new Map<string, Promise<string | undefined>>()
+  const texts = await Promise.all(tops.map(top => {
+    if (top === undefined) return undefined
+    if (!lists.has(top)) lists.set(top, read(`${top}/${HEAVY_LIST}`))
+    return lists.get(top)!
+  }))
+  const found = heavySteps(parsed, texts)
+  if (found.length === 0) return undefined
+  const planTop = (await p.where(plan.slice(0, plan.lastIndexOf('/')) || '/'))?.[0]
+  let target: string | undefined
+  if (planTop !== undefined && found.every(s => tops[parsed.indexOf(s)] === planTop)) {
+    const text = (await read(plan)) ?? ''
+    const spec = specOf(text)
+    target = runConfig(text, 'target_test') ?? (spec === undefined ? undefined : runConfig((await read(join(planTop, spec))) ?? '', 'target_test'))
+  }
+  const root = (() => { try { return $.plugin.root } catch { return undefined } })()
+  return heavyDenial(parsed, texts, target, given, `${root ?? '${CLAUDE_PLUGIN_ROOT}'}/scripts/heavy.sh`)
+}
+
 const TOOLS = [
   { name: 'peers_report', description: 'Lists the live Claude sessions of a repository and its product: branch, claims, edited paths, and merge conflicts with HEAD.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'A directory in the repository; the cwd by default.' } } } },
   { name: 'peers_claim', description: 'Publishes the open Owned paths of a plan as this session\'s claim, then reports peers and their overlap with it.', inputSchema: { type: 'object', properties: { plan: { type: 'string', description: 'The plan file, relative to the cwd.' } }, required: ['plan'] } },
-  { name: 'peers_release', description: 'Releases a resource lease this session holds.', inputSchema: { type: 'object', properties: { key: { type: 'string' } }, required: ['key'] } },
+  { name: 'peers_release', description: 'Releases a resource lease this session holds; with key `run`, the run record that keeps the heavy-command barrier on.', inputSchema: { type: 'object', properties: { key: { type: 'string' } }, required: ['key'] } },
 ]
 
 export const register: Register = on => {
@@ -611,7 +646,11 @@ export const register: Register = on => {
     const leak = secretLeak(command)
     if (leak !== undefined) return { deny: leak }
     const parsed = steps(command, (await $.env.get('HOME').catch(() => undefined)) ?? '')
-    const before = await guard($, { phase: 'before', tool: 'Bash', steps: parsed, acks: acks(e.command) })
+    // The barrier reads the session's record first, so a failure there is the guard's: said once, then left alone.
+    let faulted: Verdict | undefined
+    const heavy = resting() ? undefined : await heavyBarrier($, parsed, acks(e.command)).catch(async (err: unknown) => { faulted = await fault($, err, true); return undefined })
+    if (heavy !== undefined) return { deny: heavy }
+    const before = faulted ?? await guard($, { phase: 'before', tool: 'Bash', steps: parsed, acks: acks(e.command) })
     if (before?.decision === 'stop') return { deny: before.reason ?? 'cc-tuner: stopped' }
     const ran = await next(command === e.command ? e : { ...e, command })
     await guard($, { phase: 'after', tool: 'Bash', steps: parsed, seen: before?.seen, ok: ran.deny === undefined })
@@ -665,6 +704,8 @@ export const register: Register = on => {
   })
 
   on('session.end', async ($, e, next) => {
+    // A new conversation in this process, or a sign-out, ends the run; an exit leaves it in the record for a resume to adopt.
+    if (e.reason === 'clear' || e.reason === 'resume' || e.reason === 'logout') await peersOf($).endRun().catch(() => undefined)
     if (e.reason === 'clear') {
       const kept = await withPeers($, p => p.kept())
       const ids = [...started].filter(id => !kept?.includes(id))
