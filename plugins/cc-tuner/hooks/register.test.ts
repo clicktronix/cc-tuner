@@ -1,6 +1,6 @@
 import type { AgentSpawnInput, AgentStatus, On, Settings } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
-import { evidenceOf, heavyDenial, heavyEntries, heavySteps, planOf, progressOf, runConfig, sliceOf, specOf } from './barriers'
+import { closeDenial, evidenceOf, heavyDenial, heavyEntries, heavySteps, planOf, progressOf, runConfig, sliceOf, specOf } from './barriers'
 import { UNKNOWN } from './peers'
 import { steps } from './register'
 import { HEAVY_CASES } from '../tests/fixtures/heavy-cases'
@@ -683,4 +683,15 @@ test('planOf: a colon is part of the title; a bracketed qualifier naming no plan
   expect(planOf('Slice 1 — [web] thing', [plan('api')]), 'one-plan-unmatched-qualifier-fails-open').toBeUndefined()
   expect(planOf('Slice 1 — [api] thing', [plan('api')])?.name, 'one-plan-matched-qualifier').toBe('api')
   expect(planOf('Slice 1 — [web] thing', [plan('api'), plan('web')])?.name, 'several-plans-matched-qualifier').toBe('web')
+})
+
+test('close: a location in place of a SHA counts only in an untracked plan, and only as the plan\'s checkout or one of its worktrees', () => {
+  const plan = (at: string) => `## Slice 1 — A\n- [x] a\nEvidence: t → ok @ ${at}\n`
+  const trees = ['/w/r', '/w/wt 1']
+  expect(closeDenial('Slice 1 — A', plan('/w/wt 1'), [], trees), 'close-a-worktree-with-a-space').toBeUndefined()
+  expect(closeDenial('Slice 1 — A', plan('/w/r/'), [], trees), 'close-the-checkout-with-a-trailing-slash').toBeUndefined()
+  for (const at of ['stale output', 'wt 1', '/w/other', '/w/wt 1/sub', '/w']) {
+    expect(closeDenial('Slice 1 — A', plan(at), [], trees), `close-not-a-worktree: ${at}`).toContain('one of its worktrees')
+  }
+  expect(closeDenial('Slice 1 — A', plan('/w/wt 1'), [], undefined), 'close-a-worktree-in-a-tracked-plan').toContain('merge-base')
 })

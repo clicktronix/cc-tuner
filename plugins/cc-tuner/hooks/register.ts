@@ -688,7 +688,10 @@ async function closeBarrier($: EngineInterface, taskId: string, subject: string 
   if (fork === '') return undefined
   const branch = (await git('rev-list', `${fork}..HEAD`)).stdout.split('\n').filter(Boolean)
   const local = (await git('ls-files', '--error-unmatch', plan)).exitCode !== 0
-  return closeDenial(named, config.text, branch, local)
+  const worktrees = local
+    ? [config.top, ...(await git('worktree', 'list', '--porcelain')).stdout.split('\n').flatMap(l => (l.startsWith('worktree ') ? [l.slice('worktree '.length)] : []))]
+    : undefined
+  return closeDenial(named, config.text, branch, worktrees)
 }
 
 const TOOLS = [

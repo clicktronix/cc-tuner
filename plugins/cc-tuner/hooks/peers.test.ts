@@ -19,6 +19,8 @@ class Machine {
   // What `git rev-list <base>..HEAD` lists in a checkout, and the plans it does not track.
   branch = new Map<string, string[]>()
   untracked = new Set<string>()
+  // The linked worktrees `git worktree list --porcelain` names in a checkout, after the checkout itself.
+  linked = new Map<string, string[]>()
   merges = new Map<string, string>()
   ports = new Map<number, number>()
   stopped: string[] = []
@@ -191,6 +193,7 @@ class Machine {
     if (cmd === 'git' && a[2] === 'rev-parse' && a.includes('--verify')) return this.refs.has(a[a.length - 1]!) ? { stdout: `${this.revs.get(a[a.length - 1]!) ?? 'sha'}\n` } : { exitCode: 1, stdout: '' }
     if (cmd === 'git' && a[2] === 'rev-parse') return { stdout: `${this.shas.get(a[1]!) ?? ''}\n` }
     if (cmd === 'git' && a[2] === 'merge-base') return { stdout: 'base\n' }
+    if (cmd === 'git' && a[2] === 'worktree' && a[3] === 'list') return { stdout: [a[1]!, ...this.linked.get(a[1]!) ?? []].map(t => `worktree ${t}\nHEAD abc\nbranch refs/heads/x\n\n`).join('') }
     if (cmd === 'git' && a[2] === 'rev-list') return { stdout: (this.branch.get(a[1]!) ?? []).map(s => `${s}\n`).join('') }
     if (cmd === 'git' && a[2] === 'ls-files' && a.includes('--error-unmatch')) return this.untracked.has(a[a.length - 1]!) ? { exitCode: 1, stdout: '' } : { stdout: `${a[a.length - 1]}\n` }
     if (cmd === 'git' && a[2] === 'symbolic-ref') return this.symbolic.has(a[1]!) ? { stdout: `${this.symbolic.get(a[1]!)}\n` } : { exitCode: 1, stdout: '' }
@@ -707,9 +710,16 @@ test('close: a worktree in place of a SHA counts only for an untracked, local-on
   await claimRun($)
   expect((await complete($, 't1')).deny, 'close-worktree-in-a-committed-plan').toContain('merge-base')
   m.untracked.add('/w/r/plan.md')
+  expect((await complete($, 't1')).deny, 'close-a-path-that-is-no-worktree-of-the-checkout').toContain('one of its worktrees')
+  m.linked.set('/w/r', ['/w/wt-1', '/Users/me/Project Worktree'])
   expect((await complete($, 't1')).deny, 'close-worktree-in-a-local-plan').toBeUndefined()
   m.put('/w/r/plan.md', EV_PLAN('\nEvidence: t → ok @ /Users/me/Project Worktree'))
   expect((await complete($, 't1')).deny, 'close-worktree-with-spaces-in-a-local-plan').toBeUndefined()
+  m.put('/w/r/plan.md', EV_PLAN('\nEvidence: t → ok @ stale output'))
+  expect((await complete($, 't1')).deny, 'close-free-text-in-a-local-plan').toContain('one of its worktrees')
+  m.put('/w/r/plan.md', EV_PLAN('\nEvidence: t → ok @ /w/r'))
+  expect((await complete($, 't1')).deny, 'close-the-plan-s-own-checkout-in-a-local-plan').toBeUndefined()
+  m.put('/w/r/plan.md', EV_PLAN('\nEvidence: t → ok @ /Users/me/Project Worktree'))
   m.untracked.delete('/w/r/plan.md')
   expect((await complete($, 't1')).deny, 'close-worktree-with-spaces-named-whole').toContain('names /Users/me/Project Worktree, which')
 })

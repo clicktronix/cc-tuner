@@ -93,8 +93,10 @@ export function evidenceOf(plan: string, n: number): string[] | undefined {
 const SHA = /^[0-9a-f]{7,40}$/
 
 // Why the task may not complete, or undefined. `branch`: the commits of merge-base(HEAD, target)..HEAD in the plan's
-// checkout; `local`: the plan is not tracked (a --local-only run), where Evidence names a worktree.
-export function closeDenial(subject: string, plan: string, branch: readonly string[], local: boolean): string | undefined {
+// checkout; `worktrees`: when the plan is not tracked (a --local-only run), the plan's checkout and its git worktrees, one of
+// which Evidence may name by its absolute path instead of a SHA; undefined for a tracked plan.
+const bare = (path: string) => path.replace(/\/+$/, '') || '/'
+export function closeDenial(subject: string, plan: string, branch: readonly string[], worktrees: readonly string[] | undefined): string | undefined {
   const n = sliceOf(subject)
   if (n === undefined) return undefined
   const at = evidenceOf(plan, n)
@@ -103,8 +105,11 @@ export function closeDenial(subject: string, plan: string, branch: readonly stri
     return `cc-tuner: slice ${n} has no Evidence line. Record the deciding check under the slice first: ` +
       '`Evidence: <command> → <the deciding output line> @ <sha>`, with the SHA of the integrated result.'
   }
-  if (at.some(w => (SHA.test(w) ? branch.some(c => c.startsWith(w)) : local))) return undefined
-  return `cc-tuner: slice ${n}'s Evidence names ${at.join(', ')}, which is not a commit of this branch (merge-base..HEAD). ` +
+  const tree = (w: string) => w.startsWith('/') && worktrees?.some(t => bare(t) === bare(w)) === true
+  if (at.some(w => (SHA.test(w) ? branch.some(c => c.startsWith(w)) : tree(w)))) return undefined
+  const where = worktrees === undefined ? 'a commit of this branch (merge-base..HEAD)'
+    : 'a commit of this branch (merge-base..HEAD), nor the absolute path of the plan\'s checkout or one of its worktrees'
+  return `cc-tuner: slice ${n}'s Evidence names ${at.join(', ')}, which is not ${where}. ` +
     'Re-run the deciding check on the integrated result and record that SHA.'
 }
 
