@@ -32,8 +32,10 @@ Owned paths: plugins/cc-tuner/skills/setup/SKILL.md, plugins/cc-tuner/scripts/se
 Deciding check: bash plugins/cc-tuner/tests/setup/test_doctor.sh && bash plugins/cc-tuner/tests/flow/test_spec_lint.sh
 Delivers: setup proposes .claude/cc-tuner/heavy-commands for the owner's approval, doctor warns without it, spec-lint refuses an uncovered full_test or a covered target_test
 
-- [ ] doctor.sh prints WARN without the list and ok with it
-- [ ] spec-lint.py design refuses full_test not covered and target_test covered; a repository without the list is unaffected
+- [x] doctor.sh prints WARN without the list and ok with it
+- [x] spec-lint.py design refuses full_test not covered and target_test covered; a repository without the list is unaffected
+
+Evidence: bash plugins/cc-tuner/tests/setup/test_doctor.sh && bash plugins/cc-tuner/tests/flow/test_spec_lint.sh → doctor rc=0 225 PASS, spec-lint rc=0 117 PASS @ 059fb41
 
 ## Slice 4 — A slice task cannot close without Evidence from this branch
 Blocked by: 1, 2
