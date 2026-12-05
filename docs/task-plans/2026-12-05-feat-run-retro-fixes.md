@@ -82,6 +82,8 @@ Delivers: a user learns what the barriers refuse, how to write .claude/cc-tuner/
 
 Evidence: bash tests/run.sh → every file PASS except test_peers.sh (a date-dependent ps start-time check, failing on days 1-9; fixed, rerun peers=0 210 PASS) @ dc9c7a1
 
+Fixes: round 1 (advisory: Standards, Spec, text) → aeb796d — duplicated rules across README/skills, contradictions in cadence and owner feedback, fail-closed close barrier without a target, numeric flag values read as selections, progress left after /clear
+
 ## Verify
 - [ ] verify-feature record for the candidate
 
