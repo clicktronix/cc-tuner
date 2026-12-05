@@ -177,6 +177,7 @@ printf '# commands that start a heavy check\n\nmake check\nuv run pytest  # the 
 check "covered-full-test-and-focused-target-pass" "rc=0" "$(lint "$(cfg ok1 'bash tests/run.sh' 'bash tests/flow/test_x.sh')")"
 check "flags-redirects-and-pipes-still-cover-full-test" "rc=0" "$(lint "$(cfg ok2 'uv run pytest -q --tb=short 2>&1 | tail -n 20' 'uv run pytest tests/x.py')")"
 check "every-part-of-full-test-covered-passes" "rc=0" "$(lint "$(cfg ok3 'make check && uv run pytest -q; bash tests/run.sh >out.log' 'make test TEST_PATH=y')")"
+check "cd-part-of-full-test-skipped" "rc=0" "$(lint "$(cfg ok4 'cd plugins && make check' 'bash tests/flow/test_x.sh')")"
 check "spec-without-test-lines-unaffected" "rc=0" "$(lint "$(spec bare-run "$NONE")")"
 refused "uncovered-full-test-refused" "full_test is not covered by .claude/cc-tuner/heavy-commands: make test" \
   "$(lint "$(cfg bad1 'make test' 'bash tests/flow/test_x.sh')")"

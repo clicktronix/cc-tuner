@@ -114,7 +114,7 @@ runners above suggest that it lacks. In `install` mode, when the file is absent 
 entry, build the proposal from what node 0b found: the full build, the whole test suite, the e2e suite
 and every command that starts containers (`docker compose up`, `make up`), taken from the targets of
 `Makefile` and `justfile`, the scripts of `package.json` and the runners of `pyproject.toml`.
-Leave out a focused command such as `make test-unit` or a lint. Show the file as a diff and put it
+Leave out a lint and a single-file check; keep a target that runs a whole suite, whatever its name. Show the file as a diff and put it
 through `AskUserQuestion` with the options write it as shown, write it after the owner's edits, and
 do not write it; write only after the first two. Without an answer write nothing: the list is a
 standing decision of the repository, never a guess. Never remove an existing entry. Verify by re-running

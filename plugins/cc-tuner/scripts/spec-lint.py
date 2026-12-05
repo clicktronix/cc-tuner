@@ -23,7 +23,7 @@ call this, so a spec written before the section existed still runs.
 
 When the checkout lists its heavy commands (.claude/cc-tuner/heavy-commands: one command prefix per
 line, # comments), the spec's Run config is checked against the list as well: every part of full_test
-(split on && and ;) is one of them, and no part of target_test is. A command is one of them when it
+(split on && and ;, a `cd` part skipped) is one of them, and no part of target_test is. A command is one of them when it
 equals an entry plus only flags (words starting with -), redirects and a pipe's tail; a positional
 argument or VAR=value makes it focused. A repository without the list is not checked.
 """
@@ -178,7 +178,9 @@ def run_config_value(lines, key):
 
 
 def command_parts(value):
-    return [part.strip() for part in re.split(r"&&|;", value or "") if part.strip()]
+    """The commands of a Run config line; a `cd` only picks the directory for the next one."""
+    parts = [part.strip() for part in re.split(r"&&|;", value or "") if part.strip()]
+    return [part for part in parts if (command_words(part) or [""])[0] != "cd"]
 
 
 def check_run_config(text):
