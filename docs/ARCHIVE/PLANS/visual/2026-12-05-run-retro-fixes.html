@@ -53,7 +53,7 @@ table{border-collapse:collapse;width:100%;font-size:13.5px}th,td{border:1px soli
   <div class="q">Does a heavy-command list of the run's checkouts (the session's and every run plan's) name it?</div><div class="noo">no list readable → <b>run</b> (fail open)</div>
   <div class="q">Does a step equal a list entry plus only flags, redirects and pipes?<br><small>positional args, node ids, <code>VAR=…</code> make it focused</small></div><div class="noo">no → <b>run</b></div>
   <div class="q">Is that step a <code>heavy.sh … --</code> call, or prefixed with a valid <code>CC_TUNER_ACK</code>?</div>
-  <div class="branch"><div class="box ok"><h3>yes → run</h3><p>through the machine's slots; an ACK use is reported in the run</p></div><div class="box no"><h3>no → deny</h3><p>reason names <code>target_test</code>, the <code>heavy.sh</code> form and the ACK key — same effect as exit 2</p></div></div>
+  <div class="branch"><div class="box ok"><h3>yes → run</h3><p><code>heavy.sh</code>: waits for and holds a machine slot. ACK: runs as typed, outside the slots, and only that exact command</p></div><div class="box no"><h3>no → deny</h3><p>reason names <code>target_test</code>, the <code>heavy.sh</code> form and the ACK key — same effect as exit 2</p></div></div>
 </div>
 <p class="legend">Applies to the orchestrator and every executor alike.</p>
 
