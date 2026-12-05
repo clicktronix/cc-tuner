@@ -168,7 +168,8 @@ script "$(jq -nc --arg w "$W" --arg rt "$RT" '{when: "", calls: [
 e2e "$RT" --session-id 00000000-0000-4000-8000-0000000000e1 go
 check  "e2e-the-model-stand-in-finished" "done" "$(cat "$W/claude.out")"
 equals "record-written-by-the-claude-process" "$(session_pid)" "$(e2e_rec .pid)"
-equals "record-carries-the-ps-start-time" "$(awk -v p="$(session_pid)" '$1 == p { $1 = ""; sub(/^ +/, ""); print }' "$W/ps.txt")" "$(e2e_rec .start)"
+# The line, not the fields: rebuilding the record joins "Dec  5" into "Dec 5", which failed this check on days 1-9.
+equals "record-carries-the-ps-start-time" "$(awk -v p="$(session_pid)" '$1 == p { line = $0; sub(/^ *[0-9]+ +/, "", line); sub(/ +$/, "", line); print line }' "$W/ps.txt")" "$(e2e_rec .start)"
 equals "record-names-no-outer-process" "" "$(e2e_rec '.outer // empty')"
 equals "record-keys-the-real-checkout-path" "true" "$(e2e_rec ".checkouts | has(\"$RT\")")"
 equals "guard-switch-moved-the-expectation" "e2e" "$(e2e_rec ".checkouts[\"$RT\"].expected")"
