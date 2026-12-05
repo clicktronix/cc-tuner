@@ -81,11 +81,12 @@ export function planOf<T extends { name: string; text: string }>(subject: string
   return found.length === 1 ? found[0] : undefined
 }
 
-// The `@ <where>` of every Evidence line under slice n, or undefined when the plan has no such slice.
+// The `@ <where>` of every Evidence line under slice n, or undefined when the plan has no such slice: everything after the
+// line's last ` @ `, so a worktree path with spaces is read whole; whether it is a SHA is closeDenial's question.
 export function evidenceOf(plan: string, n: number): string[] | undefined {
   const slice = planSlices(plan).find(s => s.n === n)
   if (slice === undefined) return undefined
-  return slice.lines.flatMap(l => /^[ \t]*Evidence:.*@\s*(\S+)\s*$/.exec(l)?.[1] ?? [])
+  return slice.lines.flatMap(l => /^[ \t]*Evidence:.*[ \t]@[ \t]+(\S(?:.*\S)?)[ \t]*$/.exec(l)?.[1] ?? [])
 }
 
 const SHA = /^[0-9a-f]{7,40}$/

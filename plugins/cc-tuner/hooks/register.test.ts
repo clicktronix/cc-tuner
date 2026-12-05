@@ -659,6 +659,8 @@ test('slices are read by plan-lint\'s rules: any separator it accepts, fenced bl
   expect(evidenceOf(plan, 1), 'slices-evidence-past-a-fence').toEqual(['abc1234'])
   expect(evidenceOf(plan, 9), 'slices-fenced-slice-is-no-slice').toBeUndefined()
   expect(evidenceOf(plan, 3), 'slices-colon-separator').toEqual([])
+  const spaced = '## Slice 1 — A\n- [x] a\nEvidence: t → ok @ /Users/me/Project Worktree  \nEvidence: npm test -- a@b → 3 passed @ abc1234\n'
+  expect(evidenceOf(spaced, 1), 'evidence-a-location-with-spaces-is-read-whole').toEqual(['/Users/me/Project Worktree', 'abc1234'])
   for (const [subject, n] of [['Slice 2 - B', 2], ['Slice 2 — B', 2], ['Slice 12 : x', 12], ['Slice 12: x', undefined], ['Slice 3 – y', 3], ['Slicer 1 — x', undefined], ['Slice 1', undefined], ['Verify', undefined]] as const) {
     expect(sliceOf(subject), subject).toBe(n)
   }

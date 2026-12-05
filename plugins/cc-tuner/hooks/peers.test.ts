@@ -708,6 +708,10 @@ test('close: a worktree in place of a SHA counts only for an untracked, local-on
   expect((await complete($, 't1')).deny, 'close-worktree-in-a-committed-plan').toContain('merge-base')
   m.untracked.add('/w/r/plan.md')
   expect((await complete($, 't1')).deny, 'close-worktree-in-a-local-plan').toBeUndefined()
+  m.put('/w/r/plan.md', EV_PLAN('\nEvidence: t → ok @ /Users/me/Project Worktree'))
+  expect((await complete($, 't1')).deny, 'close-worktree-with-spaces-in-a-local-plan').toBeUndefined()
+  m.untracked.delete('/w/r/plan.md')
+  expect((await complete($, 't1')).deny, 'close-worktree-with-spaces-named-whole').toContain('names /Users/me/Project Worktree, which')
 })
 
 test('progress: a claim and a task update put the plan\'s progress in the status entry, and the release clears it', async ($, on) => {
