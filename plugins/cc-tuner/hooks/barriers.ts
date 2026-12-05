@@ -63,8 +63,22 @@ export function heavyDenial(steps: readonly Step[], lists: readonly (string | un
 }
 
 // The slice a task stands for: run names each slice task `Slice <n> — <title>`, with any separator plan-lint accepts in a
-// slice heading.
-export const sliceOf = (subject: string) => { const n = /^Slice[ \t]+(\d+)[ \t]+(?:-|—|–|:)[ \t]*\S/.exec(subject)?.[1]; return n === undefined ? undefined : Number(n) }
+// slice heading, and in a shared task `Slice <n> — <repo>: <title>`, <repo> being the directory name of the slice's checkout.
+const SLICE_TASK = /^Slice[ \t]+(\d+)[ \t]+(?:-|—|–|:)[ \t]*(\S.*)$/
+export const sliceOf = (subject: string) => { const n = SLICE_TASK.exec(subject)?.[1]; return n === undefined ? undefined : Number(n) }
+
+// Of the plans a run works, each with its checkout's directory name, the one a slice task answers to: the plan its
+// qualifier names, else the only plan with that slice. A qualifier that names no plan or several, a named plan without the
+// slice, or a slice several plans have and no qualifier picks none: another plan's evidence never decides.
+export function planOf<T extends { name: string; text: string }>(subject: string, plans: readonly T[]): T | undefined {
+  const n = sliceOf(subject)
+  if (n === undefined) return undefined
+  const repo = /^([^:]+):[ \t]+\S/.exec(SLICE_TASK.exec(subject)![2]!)?.[1]!.trim()
+  const named = repo === undefined ? plans : plans.filter(p => p.name === repo)
+  if (repo !== undefined && named.length !== 1) return undefined
+  const found = named.filter(p => evidenceOf(p.text, n) !== undefined)
+  return found.length === 1 ? found[0] : undefined
+}
 
 // The `@ <where>` of every Evidence line under slice n, or undefined when the plan has no such slice.
 export function evidenceOf(plan: string, n: number): string[] | undefined {
@@ -91,12 +105,13 @@ export function closeDenial(subject: string, plan: string, branch: readonly stri
     'Re-run the deciding check on the integrated result and record that SHA.'
 }
 
-// What the status line says of the plans a run works (one per checkout of a shared task): the slices whose criteria are all
-// ticked over all slices, and the slice tasks in progress when the task list could be read; empty without slices.
-export function progressOf(plans: readonly string[], tasks: readonly { subject: string; status: string }[] | undefined): string {
-  const slices = plans.flatMap(planSlices)
+// What the status line says of the plans a run works (one per checkout of a shared task, each with its checkout's directory
+// name): the slices whose criteria are all ticked over all slices, and the tasks in progress that stand for a slice of one of
+// them (planOf) when the task list could be read; empty without slices.
+export function progressOf(plans: readonly { name: string; text: string }[], tasks: readonly { subject: string; status: string }[] | undefined): string {
+  const slices = plans.flatMap(p => planSlices(p.text))
   if (slices.length === 0) return ''
   const ticked = slices.filter(s => s.total > 0 && s.done === s.total).length
-  const running = tasks?.filter(t => t.status === 'in_progress' && sliceOf(t.subject) !== undefined).length ?? 0
+  const running = tasks?.filter(t => t.status === 'in_progress' && planOf(t.subject, plans) !== undefined).length ?? 0
   return `plan ${ticked}/${slices.length}${running > 0 ? ` · ${running} in progress` : ''}`
 }

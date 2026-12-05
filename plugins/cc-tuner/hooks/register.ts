@@ -1,5 +1,5 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
-import { HEAVY_LIST, closeDenial, evidenceOf, heavyDenial, heavySteps, progressOf, runConfig, sliceOf, specOf } from './barriers'
+import { HEAVY_LIST, closeDenial, heavyDenial, heavySteps, planOf, progressOf, runConfig, sliceOf, specOf } from './barriers'
 import { Peers, UNKNOWN, join, world, type Event, type Verdict } from './peers'
 
 // Claude Code stops a session's background tasks when the process exits, but
@@ -79,7 +79,10 @@ async function writeProgress($: EngineInterface) {
     const plans = await peersOf($).runRecord()
     const tasks = plans.length === 0 ? undefined : await $.tool.call({ tool: 'TaskList' })
       .then(r => (r.deny === undefined && r.isError !== true ? r.result.tasks : undefined), () => undefined)
-    const texts = await Promise.all(plans.map(async plan => (await $.fs.read(plan).catch(() => undefined)) ?? ''))
+    const texts = await Promise.all(plans.map(async plan => ({
+      name: base((await peersOf($).where(dirOf(plan)))?.[0]),
+      text: (await $.fs.read(plan).catch(() => undefined)) ?? '',
+    })))
     progressText = progressOf(texts, tasks)
     const files = await statusFiles($)
     if (files.progress === undefined) $.ui.status(entry(files))
@@ -607,9 +610,10 @@ async function withPeers<T>($: EngineInterface, f: (p: Peers) => Promise<T>): Pr
 
 // The plan's text, its checkout and a Run config value read from the plan or the spec it names; undefined when the plan
 // cannot be read.
+const dirOf = (path: string) => path.slice(0, path.lastIndexOf('/')) || '/'
 async function planConfig($: EngineInterface, plan: string) {
   const text = await $.fs.read(plan).catch(() => undefined)
-  const top = (await peersOf($).where(plan.slice(0, plan.lastIndexOf('/')) || '/'))?.[0]
+  const top = (await peersOf($).where(dirOf(plan)))?.[0]
   if (text === undefined || top === undefined) return undefined
   const spec = specOf(text)
   const specText = spec === undefined ? '' : (await $.fs.read(join(top, spec)).catch(() => '')) ?? ''
@@ -644,27 +648,24 @@ async function heavyBarrier($: EngineInterface, parsed: Step[], given: string[])
 
 // While this session runs a plan, a slice task completes only on Evidence from this branch: the decision is barriers.ts's,
 // from the task's subject (TaskGet, or the subject the same call sets), the plan, and the branch's commits. Of a shared
-// task's plans the one with that slice is checked; of several, the one whose checkout's directory name the subject names.
-// A task that cannot be read, or a slice no single plan answers for, lets the call run.
+// task's plans the one planOf picks is checked. A task that cannot be read, or a slice no single plan answers for, lets
+// the call run.
 async function closeBarrier($: EngineInterface, taskId: string, subject: string | undefined): Promise<string | undefined> {
   const p = peersOf($)
   const plans = await p.runRecord()
   if (plans.length === 0) return undefined
   const named = subject ?? await $.tool.call({ tool: 'TaskGet', taskId }).then(r => (r.deny === undefined && r.isError !== true ? r.result.task?.subject : undefined), () => undefined)
-  const n = named === undefined ? undefined : sliceOf(named)
-  if (named === undefined || n === undefined) return undefined
-  const candidates = (await Promise.all(plans.map(plan => planConfig($, plan).then(c => (c === undefined ? undefined : { ...c, plan })))))
-    .filter(c => c !== undefined && evidenceOf(c.text, n) !== undefined)
-  const words = new Set(named.split(/[^\w.-]+/))
-  const one = candidates.length === 1 ? candidates : candidates.filter(c => words.has(c!.top.slice(c!.top.lastIndexOf('/') + 1)))
-  if (one.length !== 1) return undefined
-  const { plan, ...config } = one[0]!
+  if (named === undefined || sliceOf(named) === undefined) return undefined
+  const configs = await Promise.all(plans.map(plan => planConfig($, plan).then(c => (c === undefined ? undefined : { ...c, plan, name: base(c.top) }))))
+  const chosen = planOf(named, configs.filter(c => c !== undefined))
+  if (chosen === undefined) return undefined
+  const { plan, ...config } = chosen
   const target = config.get('target')
   if (target === undefined) return undefined
   const git = (...args: string[]) => $.process.run(['git', '-C', config.top, ...args], { timeoutMs: 5000 })
-  const base = (await git('merge-base', 'HEAD', target)).stdout.trim()
-  if (base === '') return undefined
-  const branch = (await git('rev-list', `${base}..HEAD`)).stdout.split('\n').filter(Boolean)
+  const fork = (await git('merge-base', 'HEAD', target)).stdout.trim()
+  if (fork === '') return undefined
+  const branch = (await git('rev-list', `${fork}..HEAD`)).stdout.split('\n').filter(Boolean)
   const local = (await git('ls-files', '--error-unmatch', plan)).exitCode !== 0
   return closeDenial(named, config.text, branch, local)
 }
