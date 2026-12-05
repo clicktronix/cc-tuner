@@ -217,6 +217,15 @@ refused "backquote-in-target-test-refused" "target_test runs a heavy command of 
 check "backquote-in-single-quotes-is-text" "rc=0" "$(lint "$(cfg ok8 'bash tests/run.sh' "echo '\`make check\`'")")"
 refused "covered-part-of-target-test-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: bash tests/run.sh" \
   "$(lint "$(cfg bad7 'bash tests/run.sh' 'cd x && bash tests/run.sh')")"
+# A backquote of the command is kept: only one pair around the whole value (Markdown code) is dropped.
+refused "unquoted-backquote-in-target-test-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: echo \`make check\`" \
+  "$(lint "$(cfg bad11 'bash tests/run.sh' 'echo `make check`')")"
+refused "a-code-span-around-target-test-is-dropped" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: make check" \
+  "$(lint "$(cfg bad12 'bash tests/run.sh' '`make check`')")"
+check "a-code-span-around-full-test-is-dropped" "rc=0" "$(lint "$(cfg ok9 '`make check`' 'bash tests/flow/test_x.sh')")"
+# A full_test that only changes directory runs nothing heavy.
+refused "a-cd-alone-is-no-full-test" "full_test runs no heavy command of .claude/cc-tuner/heavy-commands: cd ." \
+  "$(lint "$(cfg bad13 'cd .' 'bash tests/flow/test_x.sh')")"
 
 # The case table hooks/register.test.ts drives the barrier through: its second column is what the command runs, the
 # lint's question, so the lint and the barrier cannot drift apart. A heavy row is refused as target_test and covers

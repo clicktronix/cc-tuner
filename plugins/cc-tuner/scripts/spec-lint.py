@@ -356,9 +356,14 @@ def flags_only(words):
 
 
 def run_config_value(lines, key):
+    """The value of a Run config line; one pair of backquotes around the whole value (a Markdown code span) is dropped, a
+    backquote of the command is kept."""
     for line in lines:
         if line.startswith(key + ":"):
-            return line[len(key) + 1:].strip().strip("`").strip()
+            value = line[len(key) + 1:].strip()
+            if len(value) > 1 and value[0] == value[-1] == "`" and value.count("`") == 2:
+                value = value[1:-1].strip()
+            return value
     return None
 
 
@@ -381,9 +386,12 @@ def check_run_config(text):
             break
         config.append(line)
     full_test, target_test = run_config_value(config, "full_test"), run_config_value(config, "target_test")
-    for part, stages in command_parts(full_test):
+    full_parts = command_parts(full_test)
+    for part, stages in full_parts:
         if runs_something(stages) and not is_heavy(stages, entries):
             errors.append(f"full_test is not covered by {HEAVY_LIST}: {part}")
+    if full_test and not any(is_heavy(stages, entries) for _, stages in full_parts):
+        errors.append(f"full_test runs no heavy command of {HEAVY_LIST}: {full_test}")
     for part, stages in command_parts(target_test):
         if is_heavy(stages, entries):
             errors.append(f"target_test runs a heavy command of {HEAVY_LIST}: {part}")
