@@ -63,12 +63,14 @@ Evidence: bash plugins/cc-tuner/tests/flow/test_spec_lint.sh && bash plugins/cc-
 
 ## Slice 6 — The statusline answers "what is the run doing"
 Blocked by: 4
-Owned paths: plugins/cc-tuner/hooks/register.ts, plugins/cc-tuner/hooks/register.test.ts, plugins/cc-tuner/skills/statusline/statusline.sh, plugins/cc-tuner/tests/flow/test_statusline.sh
+Owned paths: plugins/cc-tuner/hooks/register.ts, plugins/cc-tuner/hooks/register.test.ts, plugins/cc-tuner/hooks/barriers.ts, plugins/cc-tuner/hooks/peers.test.ts, plugins/cc-tuner/skills/statusline/statusline.sh, plugins/cc-tuner/tests/flow/test_statusline.sh
 Deciding check: bash plugins/cc-tuner/tests/flow/test_statusline.sh && bash plugins/cc-tuner/tests/flow/test_mod.sh
 Delivers: the statusline shows plan <ticked>/<total> · <k> in progress for the run record's plan and drops it when the record is cleared
 
-- [ ] The module writes the progress file while a run record is held and removes it on release
-- [ ] statusline.sh renders it next to subagents; without the cc-tuner statusline it joins the subagents status entry
+- [x] The module writes the progress file while a run record is held and removes it on release
+- [x] statusline.sh renders it next to subagents; without the cc-tuner statusline it joins the subagents status entry
+
+Evidence: bash plugins/cc-tuner/tests/flow/test_statusline.sh && bash plugins/cc-tuner/tests/flow/test_mod.sh → statusline rc=0 37 PASS, mod=0 213 module tests (progress cases FAIL before) @ 468a418
 
 ## Slice 7 — The README documents the barriers and the heavy-command list
 Blocked by: 1, 2, 3, 4, 5, 6
