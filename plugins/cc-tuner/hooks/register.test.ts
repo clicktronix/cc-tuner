@@ -344,6 +344,26 @@ test('an old copy of the script gets the status entry, since it cannot read the 
   expect(lines).toEqual(['subagents: 1 sonnet'])
 })
 
+test('a script refreshed mid-run to read the file gets the file, and the status entry it no longer needs is cleared', async ($, on) => {
+  const status = new Map<string, AgentStatus>([['a1', 'running']])
+  const lines = agents(on, status, INSTALLED)
+  let script = '#!/usr/bin/env bash\n# a script from before this release'
+  const writes: { path: string; text: string }[] = []
+  mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', HOME: '/home' })
+  on('session.id', () => ({ value: 's1' }))
+  on('fs.read', () => ({ value: script }))
+  on('fs.write', (_, e) => { writes.push({ path: e.path, text: e.text }); return { value: undefined } })
+  mock.clock(on)
+
+  await $.agent.spawn(spawn('slice one', 'claude-sonnet-5-5'))
+  expect(lines).toEqual(['subagents: 1 sonnet'])
+  script = 'cc-tuner/subagents'
+  status.set('a2', 'running')
+  await $.agent.spawn(spawn('slice two', 'opus'))
+  expect(lines, 'the-stale-entry-is-cleared').toEqual(['subagents: 1 sonnet', undefined])
+  expect(writes.at(-1), 'the-file-has-the-models').toEqual({ path: '/cfg/cc-tuner/subagents/s1', text: '1 sonnet · 1 opus' })
+})
+
 test('a fork of the script elsewhere gets the status entry, whatever the installed copy can do', async ($, on) => {
   const status = new Map<string, AgentStatus>([['a1', 'running']])
   const lines = agents(on, status, { statusLine: { type: 'command', command: 'bash ~/bin/cc-tuner-statusline.sh' } })

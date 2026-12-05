@@ -817,10 +817,15 @@ test('progress: a status line script that reads the subagents file but not progr
   expect(lines.at(-1), 'progress-old-script-status-entry').toBe('plan 2/2')
   expect(m.files.has('/cfg/cc-tuner/progress/e1'), 'progress-old-script-no-file').toBe(false)
   m.put('/cfg/cc-tuner-statusline.sh', 'agents_dir=".../cc-tuner/subagents"\nprogress_dir=".../cc-tuner/progress"\n')
-  const before = lines.length
   await claimRun($)
   expect(m.files.get('/cfg/cc-tuner/progress/e1')?.text, 'progress-new-script-file').toBe('plan 2/2')
-  expect(lines.length, 'progress-new-script-no-status-entry').toBe(before)
+  expect(lines.at(-1), 'progress-new-script-clears-the-status-entry').toBeUndefined()
+  const before = lines.length
+  await claimRun($)
+  expect(lines.length, 'progress-new-script-no-further-status-entry').toBe(before)
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })
+  expect(m.files.get('/cfg/cc-tuner/progress/e1')?.text, 'progress-release-empties-the-file').toBe('')
+  expect(lines.at(-1), 'progress-release-leaves-no-stale-entry').toBeUndefined()
 })
 
 test('heavy: the run record survives the plan\'s last tick and a new module load, and peers_release {run: true} and a /clear end it', async ($, on) => {

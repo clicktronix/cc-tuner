@@ -59,11 +59,21 @@ let progressText = ''
 const entry = (files: { agents?: string; progress?: string }) => [files.progress === undefined ? progressText : '',
   files.agents === undefined && agentsText !== '' ? `subagents: ${agentsText}` : ''].filter(Boolean).join(' | ') || undefined
 
+// What the status entry shows now. The text of one owner is shown each time it changes while it has no file; once the line
+// reads its file (setup refreshed the script mid-run), the entry is redrawn only to drop what it still showed of it.
+let shown: string | undefined
+function showEntry($: EngineInterface, files: { agents?: string; progress?: string }, owner: 'agents' | 'progress') {
+  const text = entry(files)
+  if (files[owner] !== undefined && text === shown) return
+  shown = text
+  $.ui.status(text)
+}
+
 async function publish($: EngineInterface, text: string) {
   agentsText = text
   const files = await statusFiles($)
-  if (files.agents === undefined) $.ui.status(entry(files))
-  else await $.fs.write(`${files.agents}/${await $.session.id()}`, text)
+  showEntry($, files, 'agents')
+  if (files.agents !== undefined) await $.fs.write(`${files.agents}/${await $.session.id()}`, text)
 }
 
 // Rewritten when the progress can change: a claim after a tick, a task update, the run's release. One at a time, as the
@@ -85,8 +95,8 @@ async function writeProgress($: EngineInterface) {
     })))
     progressText = progressOf(texts, tasks)
     const files = await statusFiles($)
-    if (files.progress === undefined) $.ui.status(entry(files))
-    else await $.fs.write(`${files.progress}/${await $.session.id()}`, progressText)
+    showEntry($, files, 'progress')
+    if (files.progress !== undefined) await $.fs.write(`${files.progress}/${await $.session.id()}`, progressText)
   } catch (error) {
     $.ui.log(`cc-tuner: could not publish the plan's progress: ${String(error)}`, { to: 'debug' })
   }
