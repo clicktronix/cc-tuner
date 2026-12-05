@@ -88,6 +88,8 @@ Fixes: round 2 (Codex required round 1, REQUEST_CHANGES on f15cd09) → 7961d64,
 
 Fixes: round 3 (Codex required round 2, REQUEST_CHANGES on 24cd929) → 161d2bc, fa79171..ded1368, c07e20e — the two command parsers diverged again (now one shared case table drives both), shared-task qualifier, ACK per working directory, the || branch of a cd, a stale status entry after switching to the file, progress counting foreign slices, Evidence paths with spaces
 
+Fixes: round 4 (Codex required round 3, REQUEST_CHANGES on 368e6ea) → 5ba9916, 8993be8..c16e251 — substitutions unseen by spec-lint, coverage mixed with the runtime decision (two-column case table), an ambiguous shared-task qualifier (now bracketed), a step after an unwaited cd checked in one directory, any text accepted as a local worktree; __pycache__ ignored after a stray bytecode commit
+
 ## Verify
 - [ ] verify-feature record for the candidate
 

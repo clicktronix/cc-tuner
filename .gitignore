@@ -3,3 +3,4 @@
 *.log
 # Claude Code writes this file when it loads the plugin from a folder.
 plugins/cc-tuner/tsconfig.json
+__pycache__/
