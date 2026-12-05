@@ -86,6 +86,8 @@ Fixes: round 1 (advisory: Standards, Spec, text) → aeb796d — duplicated rule
 
 Fixes: round 2 (Codex required round 1, REQUEST_CHANGES on f15cd09) → 7961d64, 36ed975..6eb4d04 — spec-lint parsing out of step with the barrier, slice/spec-header reading off plan-lint's rules, one run record for shared tasks, run release colliding with a lease key, ACK keyed to a lexical directory, progress race and old statusline copies, owner-feedback verify-feature and class-sweep method restored, release and Fixes pins restored
 
+Fixes: round 3 (Codex required round 2, REQUEST_CHANGES on 24cd929) → 161d2bc, fa79171..ded1368, c07e20e — the two command parsers diverged again (now one shared case table drives both), shared-task qualifier, ACK per working directory, the || branch of a cd, a stale status entry after switching to the file, progress counting foreign slices, Evidence paths with spaces
+
 ## Verify
 - [ ] verify-feature record for the candidate
 

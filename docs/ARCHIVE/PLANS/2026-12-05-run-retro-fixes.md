@@ -36,7 +36,10 @@ the model as an error, the effect of exit 2 (research notes). Pure decisions go 
   needs an `Evidence:` line under slice `<n>` whose `@ <sha>` lies in `merge-base(HEAD, target)..HEAD`
   of the plan's checkout; `@ <worktree>` passes only for an untracked plan (`--local-only`). A plan
   of an older run without Evidence lines gets them recorded on resume, as the deny says. The orchestrator writes Evidence on the integrated SHA after cherry-picking a
-  slice. A failed `TaskGet`, a non-slice subject, no run record, or no resolvable `target` → allowed. It runs no command from
+  slice. In a shared task the subject reads `Slice <n> — <repo>: <title>` and `<repo>` (the checkout's
+directory name) picks the plan; a run of one plan reads an unmatched `<word>:` as title. A failed
+`TaskGet`, a non-slice subject, no run record, no resolvable `target` or a task no plan can be
+attributed to → allowed. It runs no command from
   the plan.
 - *Cadence (`run/SKILL.md` Test cadence).* `per-candidate`: the full suite runs once on the
   assembled candidate before the first review round; review-fix rounds run the focused checks of
