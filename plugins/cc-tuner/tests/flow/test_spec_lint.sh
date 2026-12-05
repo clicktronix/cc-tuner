@@ -211,22 +211,27 @@ refused "covered-target-test-refused" "target_test runs a heavy command of .clau
   "$(lint "$(cfg bad5 'bash tests/run.sh' 'make check')")"
 refused "target-test-with-flags-and-pipe-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: uv run pytest -q 2>&1 | tail" \
   "$(lint "$(cfg bad6 'bash tests/run.sh' 'uv run pytest -q 2>&1 | tail')")"
+# A $( ) or backquote runs its commands, unquoted or inside double quotes (the table holds no backquote, so it is here).
+refused "backquote-in-target-test-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: echo \"\`make check\`\"" \
+  "$(lint "$(cfg bad10 'bash tests/run.sh' 'echo "`make check`"')")"
+check "backquote-in-single-quotes-is-text" "rc=0" "$(lint "$(cfg ok8 'bash tests/run.sh' "echo '\`make check\`'")")"
 refused "covered-part-of-target-test-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: bash tests/run.sh" \
   "$(lint "$(cfg bad7 'bash tests/run.sh' 'cd x && bash tests/run.sh')")"
 
-# The case table hooks/register.test.ts drives the barrier through: every row is classified the same way here, so the
-# lint and the barrier cannot drift apart. A heavy row is refused as target_test and covers full_test; a focused row the
-# other way round.
+# The case table hooks/register.test.ts drives the barrier through: its second column is what the command runs, the
+# lint's question, so the lint and the barrier cannot drift apart. A heavy row is refused as target_test and covers
+# full_test; a focused row the other way round. The third column (whether the barrier denies it) is the barrier's.
 CASES="$FLOW_PLUGIN/tests/fixtures/heavy-cases.ts"
 table="$(awk '/^export const HEAVY_CASES = String.raw`$/ { on = 1; next } on && /^`$/ { exit } on' "$CASES")"
 printf '%s\n' "$table" | sed -n 's/^# heavy-commands: //p' > "$R/.claude/cc-tuner/heavy-commands"
 check "case-table-has-a-list" "make check" "$(cat "$R/.claude/cc-tuner/heavy-commands")"
 rows=0
-while IFS="$(printf '\t')" read -r command class; do
+while IFS="$(printf '\t')" read -r command class denied; do
   case "$command" in ''|'#'*) continue ;; esac
   rows=$((rows + 1))
   as_target="$(lint "$(cfg "case$rows-t" 'make check' "$command")")"
   as_full="$(lint "$(cfg "case$rows-f" "$command" 'bash tests/flow/test_x.sh')")"
+  check "case-has-three-columns: $command" "yes" "$(case "$class/$denied" in heavy/yes|heavy/no|focused/no) echo yes ;; *) echo "no: $class/$denied" ;; esac)"
   if [ "$class" = heavy ]; then
     check "case-heavy-refused-as-target: $command" "rc=1" "$as_target"
     check "case-heavy-covers-full: $command" "rc=0" "$as_full"

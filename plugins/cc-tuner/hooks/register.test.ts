@@ -594,14 +594,15 @@ test('heavy: an entry of the list plus only flags is heavy; a positional argumen
   expect(denied('make check', '# nothing listed\n'), 'heavy-empty-list-runs').toBeUndefined()
 })
 
-test('heavy: every row of the shared case table is classified as spec-lint classifies it', () => {
+test('heavy: the barrier denies exactly the rows of the shared case table marked denied, each of them a heavy row', () => {
   const lines = HEAVY_CASES.split('\n')
   const list = lines.flatMap(l => (l.startsWith('# heavy-commands: ') ? [l.slice('# heavy-commands: '.length)] : [])).join('\n')
-  const rows = lines.filter(l => l !== '' && !l.startsWith('#')).map(l => l.split('\t') as [string, string])
+  const rows = lines.filter(l => l !== '' && !l.startsWith('#')).map(l => l.split('\t') as [string, string, string])
   expect(rows.length, 'heavy-cases-read').toBeGreaterThan(20)
-  for (const [command, want] of rows) {
+  for (const [command, listed, denied] of rows) {
     const parsed = steps(command)
-    expect(heavySteps(parsed, parsed.map(() => list)).length > 0 ? 'heavy' : 'focused', command).toBe(want)
+    expect(heavySteps(parsed, parsed.map(() => list)).length > 0 ? 'yes' : 'no', command).toBe(denied)
+    expect(denied === 'no' || listed === 'heavy', `a-denied-row-is-heavy: ${command}`).toBe(true)
   }
 })
 

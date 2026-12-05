@@ -25,11 +25,13 @@ When the checkout lists its heavy commands (.claude/cc-tuner/heavy-commands: one
 line, # comments), the spec's Run config is checked against the list as well: every part of full_test
 (split on &&, || and ; outside quotes, a part that only runs `cd` skipped) is one of them, and no part of
 target_test is. A part is one of them when a command it runs, read as the run's heavy-command barrier
-reads it (leading NAME=VALUE words and the wrappers env, timeout, command dropped, a bash -c text read
-as its commands, a cd running nothing, redirections left out), equals an entry plus only flags (words
-starting with -); a positional argument or a later VAR=value makes it focused, and heavy.sh already
-runs its command in a slot. tests/fixtures/heavy-cases.ts holds the cases the lint and the barrier are
-both tested against. A repository without the list is not checked.
+reads it (leading NAME=VALUE words and the wrappers env, timeout, command, heavy.sh dropped, a bash -c
+text and every executable $( ) or backquote read as its commands, a cd running nothing, redirections
+left out), equals an entry plus only flags (words starting with -); a positional argument or a later
+VAR=value makes it focused. This is the question of what the command runs: one heavy.sh starts still
+runs the suite, so it covers full_test and is no target_test, though the barrier lets it run.
+tests/fixtures/heavy-cases.ts holds the cases the lint and the barrier are both tested against, one
+column each. A repository without the list is not checked.
 """
 import os
 import re
@@ -160,10 +162,41 @@ LAUNCHERS = {"timeout": ({"-s", "-k"}, 1), "nice": ({"-n"}, 0), "nohup": (set(),
 XARGS_VALUED = {"-n", "-I", "-L", "-P", "-d", "-E", "-s", "-a"}
 
 
+def substitution_end(text, at):
+    """Where the $( ) or backquote that starts at `at` ends: past quoted text and nested parentheses inside a $( )."""
+    if text[at] == "`":
+        close = at + 1
+        while close < len(text) and text[close] != "`":
+            close += 2 if text[close] == "\\" else 1
+        return min(close + 1, len(text))
+    depth, at = 0, at + 1
+    while at < len(text):
+        char = text[at]
+        if char == "\\":
+            at += 2
+            continue
+        if char in "'\"":
+            close = at + 1
+            while close < len(text) and text[close] != char:
+                close += 2 if char == '"' and text[close] == "\\" else 1
+            at = close + 1
+            continue
+        depth += {"(": 1, ")": -1}.get(char, 0)
+        at += 1
+        if depth == 0:
+            break
+    return min(at, len(text))
+
+
+def substitution_body(text, at, end):
+    return text[at + 1:end - 1] if text[at] == "`" else text[at + 2:end - 1]
+
+
 def tokens(text):
-    """The shell text as (kind, value, start, end): a word with its quotes resolved, an operator (a newline and a
-    parenthesis end a command like ;) or a redirection. Quotes, backslashes, $( ) and backquotes keep metacharacters
-    inside a word; a # at the start of a word starts a comment."""
+    """The shell text as (kind, value, start, end, substitutions): a word with its quotes resolved, an operator (a
+    newline and a parenthesis end a command like ;) or a redirection. Quotes, backslashes, $( ) and backquotes keep
+    metacharacters inside a word; a # at the start of a word starts a comment. A word lists the text of every $( ) and
+    backquote the shell runs in it, unquoted or inside double quotes; in single quotes it is text."""
     found, at = [], 0
     while at < len(text):
         char = text[at]
@@ -173,18 +206,18 @@ def tokens(text):
             while at < len(text) and text[at] != "\n":
                 at += 1
         elif char in "\n()":
-            found.append(("op", ";", at, at + 1))
+            found.append(("op", ";", at, at + 1, []))
             at += 1
         elif REDIRECTION.match(text, at) and (char in "<>&" or REDIRECTION.match(text, at).end() > at + 1):
             end = REDIRECTION.match(text, at).end()
-            found.append(("redirect", text[at:end], at, end))
+            found.append(("redirect", text[at:end], at, end, []))
             at = end
         elif char in ";&|":
             op = next(o for o in OPERATORS if text.startswith(o, at))
-            found.append(("op", op, at, at + len(op)))
+            found.append(("op", op, at, at + len(op), []))
             at += len(op)
         else:
-            start, word = at, ""
+            start, word, runs = at, "", []
             while at < len(text) and text[at] not in METACHARS:
                 char = text[at]
                 if char == "'":
@@ -194,45 +227,44 @@ def tokens(text):
                 elif char == '"':
                     at += 1
                     while at < len(text) and text[at] != '"':
+                        if text.startswith("$(", at) or text[at] == "`":
+                            end = substitution_end(text, at)
+                            runs.append(substitution_body(text, at, end))
+                            word, at = word + text[at:end], end
+                            continue
                         if text[at] == "\\" and at + 1 < len(text) and text[at + 1] in '$`"\\\n':
                             at += 1
                         word, at = word + text[at], at + 1
                     at += 1
                 elif char == "\\":
                     word, at = word + text[at + 1:at + 2], at + 2
-                elif text.startswith("$(", at):
-                    depth, begin = 0, at
-                    while at < len(text):
-                        depth += {"(": 1, ")": -1}.get(text[at], 0)
-                        at += 1
-                        if depth == 0:
-                            break
-                    word += text[begin:at]
-                elif char == "`":
-                    close = text.find("`", at + 1)
-                    close = len(text) if close == -1 else close
-                    word, at = word + text[at:close + 1], close + 1
+                elif text.startswith("$(", at) or char == "`":
+                    end = substitution_end(text, at)
+                    runs.append(substitution_body(text, at, end))
+                    word, at = word + text[at:end], end
                 else:
                     word, at = word + char, at + 1
-            found.append(("word", word, start, min(at, len(text))))
+            found.append(("word", word, start, min(at, len(text)), runs))
     return found
 
 
 def command_parts(text):
     """The parts of the shell text joined by &&, || and ; (a pipeline is one part), each as its text and its pipeline
-    stages, a stage being its words without redirections and their targets."""
-    parts, stages, start, end, target = [], [[]], None, None, False
-    for kind, value, at, stop in tokens(text or ""):
+    stages, a stage being its words without redirections and their targets. The stages of every $( ) and backquote the
+    part runs are stages of the part too: the shell runs them before the command around them."""
+    parts, stages, inner, start, end, target = [], [[]], [], None, None, False
+    for kind, value, at, stop, runs in tokens(text or ""):
         if kind == "op" and value in ("|", "|&"):
             stages.append([])
             continue
         if kind == "op":
             if start is not None:
-                parts.append((text[start:end], [s for s in stages if s]))
-            stages, start, end, target = [[]], None, None, False
+                parts.append((text[start:end], [s for s in stages if s] + inner))
+            stages, inner, start, end, target = [[]], [], None, None, False
             continue
         start = at if start is None else start
         end = stop
+        inner += [stage for body in runs for _, body_stages in command_parts(body) for stage in body_stages]
         if kind == "redirect":
             target = True
         elif target:
@@ -240,7 +272,7 @@ def command_parts(text):
         else:
             stages[-1].append(value)
     if start is not None:
-        parts.append((text[start:end], [s for s in stages if s]))
+        parts.append((text[start:end], [s for s in stages if s] + inner))
     return parts
 
 
@@ -265,9 +297,8 @@ def lead(words):
 
 def steps(words):
     """The commands one stage runs, as the barrier unwraps them: a cd runs none; env, timeout, nice, nohup and xargs run
-    the command after them; bash -c runs its text; heavy.sh runs the command after -- in a slot. Each step comes with
-    whether heavy.sh started it."""
-    words, slotted = words[lead(words):], False
+    the command after them; bash -c runs its text; heavy.sh runs the command after --."""
+    words = words[lead(words):]
     while words:
         name, args = os.path.basename(words[0]), words[1:]
         if name == "cd":
@@ -295,25 +326,24 @@ def steps(words):
         elif name == "heavy.sh" or (name in SHELLS and args and os.path.basename(args[0]) == "heavy.sh"):
             if "--" not in words:
                 break
-            words, slotted = words[words.index("--") + 1:], True
+            words = words[words.index("--") + 1:]
         elif name in SHELLS:
             flag = next((at for at, arg in enumerate(args) if re.fullmatch(r"-[a-z]*c[a-z]*", arg)), None)
             if flag is None or flag + 1 >= len(args):
                 break
-            return [(inner, slotted or inner_slotted) for _, stages in command_parts(args[flag + 1])
-                    for stage in stages for inner, inner_slotted in steps(stage)]
+            return [inner for _, stages in command_parts(args[flag + 1]) for stage in stages for inner in steps(stage)]
         else:
             break
         words = words[lead(words):]
-    return [(words, slotted)] if words else []
+    return [words] if words else []
 
 
 def is_heavy(stages, entries):
-    """Whether a step of the part is a heavy command the barrier would refuse: an entry plus only flags, not started
-    by heavy.sh."""
+    """Whether a step of the part runs a heavy command: an entry plus only flags. heavy.sh starting it changes when it
+    runs, not what it covers, so a step in a slot counts too; whether the barrier lets it run is the barrier's question."""
     return any(
-        not slotted and any(words[:len(entry)] == entry and flags_only(words[len(entry):]) for entry in entries)
-        for stage in stages for words, slotted in steps(stage)
+        any(words[:len(entry)] == entry and flags_only(words[len(entry):]) for entry in entries)
+        for stage in stages for words in steps(stage)
     )
 
 
