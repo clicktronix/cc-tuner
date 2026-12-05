@@ -1457,15 +1457,16 @@ export function unfenced(text: string): string[] {
 }
 
 // The slices of a plan by plan-lint's rules: each from its `## Slice <n>` heading to the next `#` or `##` heading (or a
-// misspelled slice heading), with its lines and its checkboxes (criteria), indented ones included.
-export interface PlanSlice { n: number; lines: string[]; total: number; done: number }
+// misspelled slice heading), with the heading's title (past the separator), its lines and its checkboxes (criteria),
+// indented ones included.
+export interface PlanSlice { n: number; title: string; lines: string[]; total: number; done: number }
 export function planSlices(text: string): PlanSlice[] {
   const slices: PlanSlice[] = []
   let cur: PlanSlice | undefined
   for (const line of unfenced(text)) {
-    const heading = /^##[ \t]+Slice[ \t]+(\d+)/.exec(line)
+    const heading = /^##[ \t]+Slice[ \t]+(\d+)(?:[ \t]*(?:-|—|–|:))?[ \t]*(.*)$/.exec(line)
     if (heading !== null) {
-      cur = { n: Number(heading[1]), lines: [], total: 0, done: 0 }
+      cur = { n: Number(heading[1]), title: heading[2]!.trim(), lines: [], total: 0, done: 0 }
       slices.push(cur)
       continue
     }

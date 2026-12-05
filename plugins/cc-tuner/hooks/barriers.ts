@@ -68,14 +68,17 @@ export function heavyDenial(steps: readonly Step[], lists: readonly (string | un
 const SLICE_TASK = /^Slice[ \t]+(\d+)[ \t]+(?:-|—|–|:)[ \t]*(\S.*)$/
 export const sliceOf = (subject: string) => { const n = SLICE_TASK.exec(subject)?.[1]; return n === undefined ? undefined : Number(n) }
 
+// The `[<repo>]` that leads a slice task's title, read only in a run of several plans: with one plan the whole text after
+// the separator is the title.
+const qualifier = (subject: string, plans: number) => (plans > 1 ? /^\[([^\]]+)\]/.exec(SLICE_TASK.exec(subject)?.[2] ?? '')?.[1] : undefined)
+
 // Of the plans a run works, each with its checkout's directory name, the one a slice task answers to: the plan its
-// bracketed qualifier names, else the only plan with that slice. A qualifier that names no plan or several (in a run of one
-// plan too), a named plan without the slice, or a slice several plans have and no qualifier picks none: another plan's
-// evidence never decides. Anything after the separator but a leading `[<repo>]`, a colon included, is the title.
+// bracketed qualifier names, else the only plan with that slice. A qualifier that names no plan or several, a named plan
+// without the slice, or a slice several plans have and no qualifier picks none: another plan's evidence never decides.
 export function planOf<T extends { name: string; text: string }>(subject: string, plans: readonly T[]): T | undefined {
   const n = sliceOf(subject)
   if (n === undefined) return undefined
-  const repo = /^\[([^\]]+)\]/.exec(SLICE_TASK.exec(subject)![2]!)?.[1]
+  const repo = qualifier(subject, plans.length)
   const named = repo === undefined ? plans : plans.filter(p => p.name === repo)
   if (repo !== undefined && named.length !== 1) return undefined
   const found = named.filter(p => evidenceOf(p.text, n) !== undefined)
@@ -114,12 +117,15 @@ export function closeDenial(subject: string, plan: string, branch: readonly stri
 }
 
 // What the status line says of the plans a run works (one per checkout of a shared task, each with its checkout's directory
-// name): the slices whose criteria are all ticked over all slices, and the tasks in progress that stand for a slice of one of
-// them (planOf) when the task list could be read; empty without slices.
+// name): the slices whose criteria are all ticked over all slices, and the tasks in progress whose subject is the task name
+// of one of those slices, number and title (and `[<repo>]` in a run of several plans), when the task list could be read;
+// empty without slices. A task left over from an older plan with the same number does not count.
 export function progressOf(plans: readonly { name: string; text: string }[], tasks: readonly { subject: string; status: string }[] | undefined): string {
   const slices = plans.flatMap(p => planSlices(p.text))
   if (slices.length === 0) return ''
   const ticked = slices.filter(s => s.total > 0 && s.done === s.total).length
-  const running = tasks?.filter(t => t.status === 'in_progress' && planOf(t.subject, plans) !== undefined).length ?? 0
+  const names = new Set(plans.flatMap(p => planSlices(p.text).map(s => `${s.n}\0${plans.length > 1 ? `[${p.name}] ` : ''}${s.title}`)))
+  const named = (subject: string) => { const m = SLICE_TASK.exec(subject); return m !== null && names.has(`${m[1]}\0${m[2]!.trim()}`) }
+  const running = tasks?.filter(t => t.status === 'in_progress' && named(t.subject)).length ?? 0
   return `plan ${ticked}/${slices.length}${running > 0 ? ` · ${running} in progress` : ''}`
 }

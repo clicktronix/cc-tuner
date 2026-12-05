@@ -624,7 +624,14 @@ test('progress: ticked over total slices, and the slice tasks in progress', () =
   expect(progressOf([{ name: 'r', text: '# no slices\n' }], []), 'progress-of-a-plan-without-slices').toBe('')
   const ghost = [{ subject: 'Slice 9 — ghost', status: 'in_progress' }, { subject: 'Slice 2 — [other] B', status: 'in_progress' }]
   expect(progressOf([{ name: 'r', text: plan }], ghost), 'progress-counts-only-tasks-of-a-slice-of-the-plan').toBe('plan 1/3')
-  expect(progressOf([{ name: 'r', text: plan }], [{ subject: 'Slice 2 — other: B', status: 'in_progress' }]), 'progress-a-colon-is-part-of-the-title').toBe('plan 1/3 · 1 in progress')
+  expect(progressOf([{ name: 'r', text: plan }], [{ subject: 'Slice 2 — other: B', status: 'in_progress' }]), 'progress-a-colon-is-part-of-the-title').toBe('plan 1/3')
+  expect(progressOf([{ name: 'r', text: plan }], [{ subject: 'Slice 2 — An obsolete title', status: 'in_progress' }]), 'progress-an-obsolete-task-of-the-same-number').toBe('plan 1/3')
+  expect(progressOf([{ name: 'r', text: plan.replace('Slice 2 — B', 'Slice 2 - [API] Wire route') }], [{ subject: 'Slice 2 — [API] Wire route', status: 'in_progress' }]),
+    'progress-one-plan-a-bracket-is-title').toBe('plan 1/3 · 1 in progress')
+  const api = { name: 'api', text: '## Slice 1 — A\n- [ ] a\n' }
+  const web = { name: 'web', text: '## Slice 1 — W\n- [ ] w\n' }
+  const shared = ['Slice 1 — [api] A', 'Slice 1 — [web] W', 'Slice 1 — A', 'Slice 1 — [web] A'].map(subject => ({ subject, status: 'in_progress' }))
+  expect(progressOf([api, web], shared), 'progress-a-shared-task-names-its-repo').toBe('plan 0/2 · 2 in progress')
 })
 
 test('a slice task names its plan by the checkout\'s directory name, or by being the only plan with the slice', () => {
@@ -666,10 +673,11 @@ test('the spec header is read whole, as plan-lint reads it, and not from a fence
   expect(specOf('**Spec:**   \n')).toBeUndefined()
 })
 
-test('planOf: a colon is part of the title; a bracketed qualifier naming no plan picks none, in a run of one plan too', () => {
+test('planOf: a colon is part of the title; a bracketed qualifier is read only in a run of several plans', () => {
   const plan = (name: string) => ({ name, text: '## Slice 1 — A\nOwned paths: a\n- [ ] x\n' })
   expect(planOf('Slice 1 — Fix: thing', [plan('api')])?.name, 'one-plan-reads-the-colon-as-title').toBe('api')
-  expect(planOf('Slice 1 — [web] thing', [plan('api')]), 'one-plan-unmatched-qualifier-fails-open').toBeUndefined()
+  expect(planOf('Slice 1 — [web] thing', [plan('api')])?.name, 'one-plan-a-bracket-is-part-of-the-title').toBe('api')
+  expect(planOf('Slice 1 — [API] Wire route', [plan('api')])?.name, 'one-plan-reads-the-bracket-as-title').toBe('api')
   expect(planOf('Slice 1 — [api] thing', [plan('api')])?.name, 'one-plan-matched-qualifier').toBe('api')
   expect(planOf('Slice 1 — [web] thing', [plan('api'), plan('web')])?.name, 'several-plans-matched-qualifier').toBe('web')
 })
