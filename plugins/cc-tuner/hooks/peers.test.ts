@@ -642,6 +642,7 @@ test('heavy: a step in another checkout than the plan is denied by its own list,
   expect(deny).toContain('CC_TUNER_ACK=')
   expect(deny).not.toContain('bash tests/focused.sh')
   expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other && make check' })).deny, 'heavy-the-list-is-the-step-checkout-s').toBeUndefined()
+  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other || make check' })).deny, 'heavy-the-or-branch-of-a-cd-runs-where-it-started').toContain('bash tests/focused.sh')
 })
 
 test('heavy: the ACK key names the checkout and the directory the step resolves to, so a key given in one does not let the command through in another', async ($, on) => {
@@ -3086,7 +3087,7 @@ test('a cd to a directory that is not there leaves a destructive step stopped th
   await peer.touch(r)
   m.dirty(r, ' M foreign.txt')
   const ran = engine(on, m, m.spawn())
-  for (const command of ['cd /nonexistent/path; git reset --hard', 'cd /nonexistent/path || git reset --hard', 'cd /nonexistent/path\ngit reset --hard', 'cd /nonexistent/path && git status; git reset --hard']) {
+  for (const command of ['cd /nonexistent/path; git reset --hard', 'cd /nonexistent/path\ngit reset --hard', 'cd /nonexistent/path && git status; git reset --hard']) {
     const { deny } = await $.tool.call({ tool: 'Bash', command })
     expect(deny, command).toContain('cannot tell which checkout')
   }
@@ -3095,6 +3096,7 @@ test('a cd to a directory that is not there leaves a destructive step stopped th
   expect(missing, 'the reason is the real one').toContain('the directory of its `cd` (/nonexistent/path) does not exist')
   expect(missing, 'no cd is said to have failed').not.toContain('may have failed')
   expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/r && git reset --hard' })).deny, 'a cd the reset depends on is read').toContain('foreign.txt')
+  expect((await $.tool.call({ tool: 'Bash', command: 'cd /nonexistent/path || git reset --hard' })).deny, 'the || branch of a cd runs where the shell was').toContain('foreign.txt')
   // A cd to a directory that exists moves the steps after it, whatever joins them: the reset is decided in that checkout.
   for (const command of ['cd /w/r; git reset --hard', 'cd /w/r\ngit reset --hard', 'cd /w/r || exit 1\ngit reset --hard', 'cd "$PWD" && git reset --hard']) {
     expect((await $.tool.call({ tool: 'Bash', command })).deny, command).toContain('foreign.txt')

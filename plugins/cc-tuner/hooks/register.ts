@@ -152,8 +152,9 @@ const TEMPLATE = /\.(example|sample|template|dist|schema|md)$/
 // absolute) and the operator that joins it to the command before it (`op`: `&&`, `||`, `;` or `|`,
 // empty for the first), the files its redirections write (`outputs`, read from where the text starts; `writes` when
 // there is one) and whether its standard output goes to a file (`out`, /dev/null included). A `cd` moves the
-// commands after it. Those joined to it by `&&` run only if it succeeded; any other (after `;`, a newline, `||`, or
-// once the chain ended) is `assumed` to be there: the guard checks that the directory exists. A `cd` whose target
+// commands after it. Those joined to it by `&&` run only if it succeeded; those joined by `||` only if it failed, so they
+// stay where the shell was (assumed, when that directory itself was); any other (after `;`, a newline, or once the chain
+// ended) is `assumed` to be there: the guard checks that the directory exists. A `cd` whose target
 // cannot be read (a variable other than HOME and PWD, a substitution, `-`, `~user`) leaves the directory unknown
 // (UNKNOWN). A $( … ), backquote or ( … ) keeps its own `cd` to itself, and so does a pipeline stage. The commands
 // of one $( … ) or backquote share a `scope` of their own: what they do gates nothing outside, since the substitution's
@@ -190,6 +191,9 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
   let armed = false
   // Whether `dir` holds only if a `cd` the steps do not depend on succeeded.
   let loose = loosely
+  // Where a `cd` joined by `||` moved the shell: its `||` branch runs only if it failed, so in `dir`, and once that chain
+  // ends the commands after it are assumed to be here.
+  let pending: string | undefined
   let op = first
   let scope = top
   const fresh = (): Simple => ({ words: [], inputs: [], dir, op, writes: false, scope, assumed: loose, out: false, outputs: [], dynamic: [] })
@@ -197,7 +201,7 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
   // A command list from i; nested, it stops after the `)` that closes its $(.
   function list(nested: boolean) {
     let current = fresh()
-    const parens: [string, boolean, boolean][] = []
+    const parens: [string, boolean, boolean, string | undefined][] = []
     // Ends the command at an operator (`joined` is its text).
     const end = (joined?: string) => {
       let moves = false
@@ -216,8 +220,13 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
       const chained = joined === undefined || joined === '&&'
       const piped = joined === '|' || joined === '|&'
       if (moves && !piped && joined !== '&') {
-        if (to === undefined) [dir, loose, armed] = [UNKNOWN, false, false]
+        pending = undefined
+        if (joined === '||') [pending, loose, armed] = [to === undefined ? UNKNOWN : at(dir, to), true, false]
+        else if (to === undefined) [dir, loose, armed] = [UNKNOWN, false, false]
         else [dir, loose, armed] = [at(dir, to), chained ? loose && !to.startsWith('/') : true, chained]
+      } else if (pending !== undefined && (joined === ';' || joined === '&')) {
+        ;[dir, loose, armed] = [pending, pending !== UNKNOWN, false]
+        pending = undefined
       } else if (armed && !chained && !piped) {
         loose = true
         armed = false
@@ -228,11 +237,11 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
     while (i < text.length) {
       const c = text[i]!
       if (c === '\n') { end(';'); i++; bodies() } else if (c === ' ' || c === '\t') i++
-      else if (c === '#') { while (i < text.length && text[i] !== '\n') i++ } else if (c === '(') { end(); parens.push([dir, armed, loose]); armed = false; i++ } else if (c === ')') {
+      else if (c === '#') { while (i < text.length && text[i] !== '\n') i++ } else if (c === '(') { end(); parens.push([dir, armed, loose, pending]); armed = false; pending = undefined; i++ } else if (c === ')') {
         end()
         i++
         if (parens.length === 0 && nested) return
-        ;[dir, armed, loose] = parens.pop() ?? [dir, armed, loose]
+        ;[dir, armed, loose, pending] = parens.pop() ?? [dir, armed, loose, pending]
       } else if (c === '&' && text[i + 1] === '>') { i++; redirect(current) } else if (';&|'.includes(c)) {
         const joined = OPERATORS.find(o => text.startsWith(o, i))!
         end(joined)
@@ -298,12 +307,13 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
   function substitution(): boolean {
     const kept = found.length
     if (text.startsWith('$(', i)) {
-      const [outerDir, outerArmed, outerLoose, outerOp, outerScope] = [dir, armed, loose, op, scope]
+      const [outerDir, outerArmed, outerLoose, outerOp, outerScope, outerPending] = [dir, armed, loose, op, scope, pending]
       i += 2
       scope = ++scopes
       armed = false
+      pending = undefined
       list(true)
-      ;[dir, armed, loose, op, scope] = [outerDir, outerArmed, outerLoose, outerOp, outerScope]
+      ;[dir, armed, loose, op, scope, pending] = [outerDir, outerArmed, outerLoose, outerOp, outerScope, outerPending]
       if (literal) found.length = kept
       substituted++
       return true

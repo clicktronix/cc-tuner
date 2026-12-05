@@ -485,7 +485,7 @@ test('a cd the guard cannot resolve leaves the later steps in a directory it doe
 
 test('a cd the steps after it do not wait on still moves them: the directory is assumed, for the guard to check that it exists', () => {
   const last = (command: string) => { const s = steps(command).at(-1)!; return [s.dir, s.assumed === true] }
-  for (const [command, dir] of [['cd x; git reset --hard', 'x'], ['cd /nonexistent; git reset --hard', '/nonexistent'], ['cd x || git reset --hard', 'x'],
+  for (const [command, dir] of [['cd x; git reset --hard', 'x'], ['cd /nonexistent; git reset --hard', '/nonexistent'], ['cd x || git status; git reset --hard', 'x'],
     ['cd x\ngit reset --hard', 'x'], ['cd x && git status; git reset --hard', 'x'], ['cd x && git status || git reset --hard', 'x'],
     ['cd x && git status\ngit reset --hard', 'x'], ['cd a && cd b; git reset --hard', 'a/b'], ['cd a; cd /abs; git reset --hard', '/abs'],
     ['cd x; echo ok && git reset --hard', 'x'], ['cd x && git status | cat; git reset --hard', 'x'], ['cd a; cd b && git reset --hard', 'a/b'],
@@ -495,6 +495,17 @@ test('a cd the steps after it do not wait on still moves them: the directory is 
   for (const command of ['cd x && git reset --hard', 'cd a; cd /abs && git reset --hard', 'git reset --hard', 'cd x | git reset --hard']) {
     expect(steps(command).at(-1)!.assumed, `nothing-is-assumed: ${command}`).toBeUndefined()
   }
+})
+
+test('the || branch of a cd runs where the shell was, since it runs only when the cd failed; after the chain the cd is assumed', () => {
+  const placed = (command: string) => steps(command).map(s => [s.dir, s.assumed === true])
+  expect(placed('cd /other/missing || make check'), 'or-branch-original-dir').toEqual([['', false]])
+  expect(placed('cd a; cd x || make check'), 'or-branch-keeps-an-assumed-dir').toEqual([['a', true]])
+  expect(placed('cd x || git status || git log'), 'or-branch-whole-chain').toEqual([['', false], ['', false]])
+  expect(placed('cd x || git status; git log'), 'or-branch-then-the-cd-is-assumed').toEqual([['', false], ['x', true]])
+  expect(placed('cd x || (git status); git log'), 'or-branch-a-group').toEqual([['', false], ['x', true]])
+  expect(placed('cd "$X" || git status; git log'), 'or-branch-of-an-unknown-cd').toEqual([['', false], [UNKNOWN, false]])
+  expect(placed('cd x && cd y || git status'), 'or-branch-of-a-chained-cd').toEqual([['x', true]])
 })
 
 test('a cd to the home directory or under the directory the shell is in is read; any other expansion is not', () => {
