@@ -70,7 +70,7 @@ export interface Rec {
   // The stash entries this session's calls made, by commit, newest last.
   stashes?: string[]
   // The plan this session runs (its real path): set by peers_claim, kept when the plan has no open Owned paths left, ended
-  // by peers_release run and a /clear. While it is set the heavy-command barrier is on, for every agent of the session.
+  // by peers_release {run: true} and a /clear. While it is set the heavy-command barrier is on, for every agent of the session.
   run?: string
 }
 type Where = readonly [top: string, common: string]
@@ -1220,7 +1220,6 @@ export class Peers {
   // Every lease of `key` this session holds, found by its holder file: a branch or config that no longer declares the
   // resource does not keep it.
   async release(key: string): Promise<string> {
-    if (key === 'run') return this.endRun()
     const refused = `cc-tuner: ${key} is not leased to this session.`
     return this.serial(async () => this.known(async () => {
       const me = await this.self()

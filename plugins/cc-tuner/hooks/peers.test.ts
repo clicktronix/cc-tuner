@@ -717,11 +717,11 @@ test('progress: a claim and a task update put the plan\'s progress in the status
   m.put('/w/r/plan.md', EV_PLAN('').replace('- [x] a', '- [ ] a'))
   await $.tool.call({ tool: 'TaskUpdate', taskId: 't1', status: 'in_progress' })
   expect(lines.at(-1), 'progress-after-a-task-update').toBe('plan 1/2 · 1 in progress')
-  await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', key: 'run' })
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })
   expect(lines.at(-1), 'progress-cleared-by-release').toBeUndefined()
 })
 
-test('heavy: the run record survives the plan\'s last tick and a new module load, and peers_release run and a /clear end it', async ($, on) => {
+test('heavy: the run record survives the plan\'s last tick and a new module load, and peers_release {run: true} and a /clear end it', async ($, on) => {
   const { m, ran } = running(on)
   await claimRun($)
   expect(m.rec('e1').run, 'run-set-by-claim').toBe('/w/r/plan.md')
@@ -730,7 +730,9 @@ test('heavy: the run record survives the plan\'s last tick and a new module load
   expect(m.rec('e1').claims, 'run-the-claim-goes').toEqual({})
   expect(m.rec('e1').run, 'run-kept-after-the-last-tick').toBe('/w/r/plan.md')
   expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'run-still-gates').toContain('CC_TUNER_ACK=')
-  expect((await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', key: 'run' })).result).toContain('released')
+  expect((await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', key: 'run' })).result, 'run-key-run-is-a-resource-lease').toBe('cc-tuner: run is not leased to this session.')
+  expect(m.rec('e1').run, 'run-kept-by-a-lease-release').toBe('/w/r/plan.md')
+  expect((await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })).result).toContain('released')
   expect(m.rec('e1').run, 'run-released').toBeUndefined()
   expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'run-released-lets-it-run').toBeUndefined()
   await claimRun($)
@@ -750,9 +752,11 @@ test('run record: kept in the session record, read by a new Peers of the same pr
   expect(m.rec('s1').claims).toEqual({})
   expect(await new Peers(m.world(s.pid)).runRecord(), 'run-read-by-a-new-load').toBe('/w/r/plan.md')
   expect(await session('s2').peers.runRecord(), 'run-is-this-session-s-only').toBeUndefined()
-  expect(await s.peers.release('run')).toBe('cc-tuner: released the run record of /w/r/plan.md.')
+  expect(await s.peers.release('run'), 'run-a-lease-named-run-is-a-lease').toBe('cc-tuner: run is not leased to this session.')
+  expect(await new Peers(m.world(s.pid)).runRecord(), 'run-kept-by-a-lease-release').toBe('/w/r/plan.md')
+  expect(await s.peers.endRun()).toBe('cc-tuner: released the run record of /w/r/plan.md.')
   expect(await new Peers(m.world(s.pid)).runRecord()).toBeUndefined()
-  expect(await s.peers.release('run')).toBe('cc-tuner: this session holds no run record.')
+  expect(await s.peers.endRun()).toBe('cc-tuner: this session holds no run record.')
 })
 
 // --- records ---------------------------------------------------------------------------------------------
