@@ -1,0 +1,140 @@
+# A run spends heavy checks once and keeps executors on focused ones
+
+**Goal:** in a session running `/cc-tuner:run`, a heavy check runs once per candidate and through the
+machine's slots, neither the orchestrator nor an executor can start one by forgetting the rule, a slice cannot close without
+fresh evidence, the orchestrator does small sequential work itself instead of waiting on one
+executor, and the spec gives the owner a picture of the feature before approval.
+**Issue:** #93
+**Architecture:** the barriers live in the module cc-tuner already ships (`hooks/register.ts`), not
+in command hooks: its `tool.call` input carries `agentId` inside a subagent and a `deny` reaches
+the model as an error, the effect of exit 2 (research notes). Pure decisions go to a new module
+`hooks/barriers.ts`; `register.ts` only adapts engine events to it, as it does for `peers.ts`.
+
+- *Run record.* `peers.ts` keeps `run: <absolute plan path>` in this session's record on disk: set
+  by the first `peers_claim` of a plan and kept when the plan has no open Owned paths left (the claim
+  itself still goes), cleared by `peers_release run` at Ending the run and by session end. It
+  survives a module reload and a resume, so verify, review rounds, fix batches and chat fixes stay
+  covered.
+- *Heavy-command barrier.* While this session holds a run record, a Bash step (`steps()`) that
+  equals an entry of the heavy-command list of the step's git toplevel plus only flags, redirects
+  and pipes is denied, for the orchestrator and every executor. A positional argument, node id or
+  `VAR=value` makes the step focused and lets it run. A step that is a `heavy.sh … --` call runs:
+  `unwrap` marks such steps on `Step` instead of erasing the wrapper. The deny names the plan's
+  `target_test` (from the plan of the same checkout; otherwise none), the `heavy.sh` form and a
+  `CC_TUNER_ACK=<key>` prefix that lets the same command through once, recorded in the run's report
+  like the peers guard's keys. No run record, no list, or an unreadable list → the call runs (fail
+  open, as the peers guard fails).
+- *Heavy-command list.* `.claude/cc-tuner/heavy-commands` in the target repository, committed, one
+  command prefix per line, `#` comments. `/cc-tuner:setup` (node 0b) proposes the heavy entry points
+  it finds in Makefile, package.json, justfile and pyproject, and writes the file after the owner
+  approves it through `AskUserQuestion`. `doctor.sh` prints `WARN` when the file is absent.
+  When the list exists, `spec-lint.py design` refuses a spec whose `full_test` is not covered by it,
+  or whose `target_test` is.
+- *Slice-close barrier.* While a run record is held, a `TaskUpdate` to `completed` is checked:
+  the subject comes from `TaskGet` (`$.tool.call`); a subject starting `Slice <n> — ` whose slice is
+  not already ticked needs an `Evidence:` line under slice `<n>` whose `@ <sha>` lies in
+  `merge-base(HEAD, target)..HEAD` of the plan's checkout; `@ <worktree>` passes only under
+  `--local-only`. The orchestrator writes Evidence on the integrated SHA after cherry-picking a
+  slice. A failed `TaskGet`, a non-slice subject or no run record → allowed. It runs no command from
+  the plan.
+- *Cadence (`run/SKILL.md` Test cadence).* `per-candidate`: the full suite runs once on the
+  assembled candidate before the first review round; review-fix rounds run the focused checks of
+  what they touched, and CI checks every push; with `ci: none` the full suite runs once more after
+  APPROVE, before merge. `per-batch` keeps its after-each-batch run of slices.
+- *Fix batch.* The findings of a round grouped by cause; the orchestrator fixes a small one itself,
+  a larger one goes to `slice-unit` with a fix brief (findings, owned paths, focused check). The
+  plan gets one line `Fixes: round <n> → <commits> — <finding classes>`, written into the next round's
+  or the delivery commit, no slice. The classes are what the converging-review rule compares. `general-purpose` stays for readers
+  and `verify-feature`.
+- *Orchestrator role.* It supervises executors and the task's progress, keeps their environment
+  working, and does small work itself: a slice or fix batch on the critical path with nothing
+  independent to run beside it. Executors run when two or more independent slices can proceed at
+  once, or when debugging output would flood its context. Replaces "prefer delegation".
+- *Chat feedback.* A change the owner asks for on a candidate is a review finding: fix, focused
+  check, and for UI the orchestrator opens the changed screen through the browser MCP before
+  answering; the full `verify-feature` runs before the next review handoff.
+- *Converging review.* A second finding of a class already fixed in an earlier round triggers a
+  sweep of that class with `diagnosing-bugs` before the next round; the `Fixes:` lines hold the
+  classes across compaction.
+- *Prototype.* `Prototype:` takes `prototype/<branch>` (small feature with UI: a sketch through the
+  prototype skill), `visual: <path>.html` (large, backend, database or code-only feature: one page
+  with flow, module boundaries, data model and sequence, committed beside the spec and opened by the
+  owner before approval; spec-lint requires it in the branch's changed set), or `not needed — <reason>`.
+  When a visual is due stays judgement in `spec/SKILL.md`; the blind-spots pass asks when code across
+  three or more modules has none.
+- *Progress.* The usage statusline shows `plan <ticked>/<total> · <k> in progress` for the run
+  record's plan, written by the module next to the subagent models and removed with the run record;
+  without the cc-tuner statusline it joins the same status entry as `subagents:`.
+
+Rejected: command hooks with exit 2 in `hooks.json` (a second mechanism beside the module, separate
+stdin tests); frontmatter hooks in `slice-unit.md` (ignored for plugin agents); matching only the
+spec's `full_test` (aliases such as `make test-unit` and `make check` pass — stokli specs name
+`scripts/test.py unit`); re-running the `Evidence:` command at close (executes plan text inside the
+module and waits on container tests); the claim as the run signal (it ends with the last tick,
+before review); a module-memory flag (lost on reload and resume); reading the plan from disk on
+every call (slow, and a slice worktree's branch has no plan); exact-string list entries (`-q` slips
+past); a barrier for every session on the machine (overreach into sessions not running a plan); a slice per fix batch (a plan commit per
+round, 24 rounds on #880).
+
+## Domain model and design
+Research: docs/2026-12-05-run-barriers-research.md
+Glossary: GLOSSARY.md
+ADR: none — every decision here is text or a module behaviour a later spec can reverse in place; none is hard to reverse
+Prototype: not needed — no UI; the owner opens the visual spec docs/PLANS/visual/2026-12-05-run-retro-fixes.html, and the visual value it would take lands with slice 5
+Seams: the module's tool.call seam for Bash and TaskUpdate, driven through claude plugin test; spec-lint.py design and doctor.sh driven through their flow tests; skill text pinned by the contract test where a machine reads it
+Modules: hooks/barriers.ts added behind register.ts (heavyDenial(steps, list, targetTest), closeDenial(subject, planText, inBranch)); peers.ts gains the run record; register.ts gains the TaskUpdate handler and the progress writer, and unwrap marks heavy.sh steps; spec-lint.py design gains the visual, full_test and target_test checks
+
+## Definition of Ready
+- [x] Problem/baseline: stokli #880 (2026-11-18 → 12-05): 647 full-suite runs by subagents outside heavy.sh, 10 orchestrator full gates in one day after review rounds, 196 general-purpose executors, single-executor waits; personal-os docs/plans/2026-12-05-cc-tuner-retro.md
+- [x] Scope: plugins/cc-tuner hooks, skills run/spec/setup, agents/slice-unit.md, scripts spec-lint.py and setup/doctor.sh, statusline, their tests, README; out of scope: cc-codex-triage (model and effort in round output — its own spec), the second MacBook's retro
+- [x] Acceptance: every criterion below has a deciding check
+- [x] Test plan: commands, expected first failure, environment, and data are explicit
+- [x] Delivery: one PR to main on github, CI from validate.yml
+
+## Acceptance criteria
+- [ ] [machine] With a run record and a list naming `make check` and `uv run pytest`, a subagent `cd x && make check 2>&1 | tail` and `uv run pytest -q` are denied with the target_test and an ACK key in the reason; `uv run pytest tests/x.py` and `make test TEST_PATH=y` run — checked by: bash plugins/cc-tuner/tests/flow/test_mod.sh
+- [ ] [machine] The same commands from the main loop behave the same; `bash …/heavy.sh --weight 1 --label l -- make check` and the ACK-prefixed command run; no run record or no list → runs — checked by: bash plugins/cc-tuner/tests/flow/test_mod.sh
+- [ ] [machine] The run record is set by peers_claim, survives the plan's last tick and a new Peers instance, and is cleared by peers_release run and session end — checked by: bash plugins/cc-tuner/tests/flow/test_mod.sh
+- [ ] [machine] TaskUpdate completed on `Slice 2 — x` is denied without Evidence and with a SHA outside merge-base..HEAD, allowed with one inside it, for an already ticked slice, a non-slice task and a failed TaskGet — checked by: bash plugins/cc-tuner/tests/flow/test_mod.sh
+- [ ] [machine] doctor.sh prints WARN for a repository without .claude/cc-tuner/heavy-commands and ok with it — checked by: bash plugins/cc-tuner/tests/setup/test_doctor.sh
+- [ ] [machine] spec-lint.py design refuses full_test not covered and target_test covered by an existing list, accepts `visual: <changed html>`, refuses an unchanged or missing one — checked by: bash plugins/cc-tuner/tests/flow/test_spec_lint.sh
+- [ ] [machine] The statusline renders `plan 3/7 · 2 in progress` from the module's progress file and drops it when the run record is cleared — checked by: bash plugins/cc-tuner/tests/flow/test_statusline.sh
+- [ ] [machine] run/SKILL.md no longer says "once after each batch of review fixes"; the slice task subject `Slice <n> — `, `peers_release run`, the `Fixes: round` line and the `visual:` value are pinned — checked by: bash plugins/cc-tuner/tests/contract/test_contract.sh
+
+## Test plan
+- Regression test: new cases in hooks/register.test.ts and tests/flow/test_spec_lint.sh, test_doctor.sh, test_statusline.sh, test_contract.sh
+- First failing check: bash plugins/cc-tuner/tests/flow/test_mod.sh; expected failure: the subagent `make check` case is allowed (no barrier exists)
+- Targeted checks: bash plugins/cc-tuner/tests/flow/test_mod.sh; bash plugins/cc-tuner/tests/flow/test_spec_lint.sh; bash plugins/cc-tuner/tests/setup/test_doctor.sh; bash plugins/cc-tuner/tests/flow/test_statusline.sh; bash plugins/cc-tuner/tests/contract/test_contract.sh
+- Full regression: bash tests/run.sh
+- Static/build checks: claude plugin validate ./plugins/cc-tuner (inside test_mod.sh); git diff --check
+- Runtime/acceptance environment: claude CLI at plugins/cc-tuner/tests/flow/CLAUDE_CODE_VERSION, jq, python3 3.9+; no network
+- Negative/mutation proof: each barrier test is watched failing before its handler exists (the deny assertion reports "allowed"); instruction-only changes use the contract test's absent/present checks as the baseline/diff check
+
+## Definition of Done
+Recorded before merge where the host keeps records (PR comment, MR note, git note), not ticked here (it would move the reviewed SHA).
+- Regression check was observed failing for the expected reason before the fix
+- Targeted, full, static/build, runtime, and acceptance checks passed as specified; verify-feature's
+  record is published where the route puts records
+- Complete diff and formatter/autofix output were read; no unexplained files remain
+- One advisory route ran (with at most one escalation to deep-review); valid findings were addressed
+  or concretely refuted; the required review `review:` names approved the exact candidate SHA
+- The head of the PR equals the reviewed SHA, and CI is green on that SHA under the mode `ci:` declares
+
+## Completion and reconciliation
+Reported after merge, not committed.
+- The PR is merged with squash
+- Spec/archive, issue, target sync, branches, and worktrees are reconciled
+
+## Run config
+branch: feat/run-retro-fixes
+target: main
+host: github
+merge: squash
+auto_ready: yes
+ci: any — `.github/workflows/validate.yml` runs `bash tests/run.sh` on ubuntu-latest and macos-latest for every pull request; observe with `gh pr checks <pr>`.
+review: codex — cc-codex-triage is installed and reviews this repository.
+target_test: bash plugins/cc-tuner/tests/flow/test_mod.sh
+full_test: bash tests/run.sh
+full_test_cadence: per-candidate
+tracker: gh
+board: none

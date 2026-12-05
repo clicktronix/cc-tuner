@@ -1,0 +1,75 @@
+# Run retro fixes — plan
+
+**Spec:** docs/PLANS/2026-12-05-run-retro-fixes.md
+**Branch:** feat/run-retro-fixes
+
+## Slice 1 — The run's instructions spend heavy checks once and keep small work with the orchestrator
+Blocked by: none
+Owned paths: plugins/cc-tuner/skills/run/SKILL.md, plugins/cc-tuner/skills/run/references/placement.md, plugins/cc-tuner/skills/run/references/delivery.md, plugins/cc-tuner/agents/slice-unit.md, plugins/cc-tuner/tests/contract/test_contract.sh
+Deciding check: bash plugins/cc-tuner/tests/contract/test_contract.sh
+Delivers: an orchestrator reading /run runs the full suite once before the first review, fixes small batches itself, briefs slice-unit for larger ones, sweeps a repeated class, checks UI feedback in the browser, names slice tasks "Slice <n> — ", sets and releases the run record
+
+- [ ] Test cadence no longer runs the full suite after each batch of review fixes; ci: none adds one run after APPROVE
+- [ ] The delegation test replaces "prefer delegation"; fix batches have an owner and a Fixes: line with classes
+- [ ] Slice task subjects, peers_release run and the Fixes: line are pinned by the contract test
+
+## Slice 2 — A heavy command without heavy.sh is refused during a run
+Blocked by: none
+Owned paths: plugins/cc-tuner/hooks/register.ts, plugins/cc-tuner/hooks/barriers.ts, plugins/cc-tuner/hooks/peers.ts, plugins/cc-tuner/hooks/register.test.ts, plugins/cc-tuner/hooks/peers.test.ts
+Deciding check: bash plugins/cc-tuner/tests/flow/test_mod.sh
+Delivers: in a session holding a run record, make check or bare uv run pytest -q is denied for orchestrator and executors with target_test and an ACK key; heavy.sh calls, ACK retries and focused commands run
+Model: opus — an invariant spanning peers.ts and register.ts (the run record that gates the barrier) with fail-open semantics
+
+- [ ] Heavy step plus only flags is denied; positional args, node ids and VAR=value pass
+- [ ] heavy.sh and ACK-prefixed steps pass; no run record, no list or an unreadable list passes
+- [ ] The run record survives the last tick and a new Peers instance; peers_release run and session end clear it
+
+## Slice 3 — The repository declares its heavy commands and specs agree with it
+Blocked by: none
+Owned paths: plugins/cc-tuner/skills/setup/SKILL.md, plugins/cc-tuner/scripts/setup/doctor.sh, plugins/cc-tuner/tests/setup/test_doctor.sh, plugins/cc-tuner/scripts/spec-lint.py, plugins/cc-tuner/tests/flow/test_spec_lint.sh
+Deciding check: bash plugins/cc-tuner/tests/setup/test_doctor.sh && bash plugins/cc-tuner/tests/flow/test_spec_lint.sh
+Delivers: setup proposes .claude/cc-tuner/heavy-commands for the owner's approval, doctor warns without it, spec-lint refuses an uncovered full_test or a covered target_test
+
+- [ ] doctor.sh prints WARN without the list and ok with it
+- [ ] spec-lint.py design refuses full_test not covered and target_test covered; a repository without the list is unaffected
+
+## Slice 4 — A slice task cannot close without Evidence from this branch
+Blocked by: 1, 2
+Owned paths: plugins/cc-tuner/hooks/register.ts, plugins/cc-tuner/hooks/barriers.ts, plugins/cc-tuner/hooks/register.test.ts
+Deciding check: bash plugins/cc-tuner/tests/flow/test_mod.sh
+Delivers: TaskUpdate completed on "Slice <n> — " is denied until slice n has Evidence with a SHA in merge-base..HEAD; ticked slices, other tasks and a failed TaskGet pass
+
+- [ ] Missing Evidence and a SHA outside merge-base..HEAD are denied; a SHA inside passes
+- [ ] An already ticked slice, a non-slice task and a failed TaskGet pass; @ worktree passes only under --local-only
+
+## Slice 5 — The spec shows the feature before approval
+Blocked by: 1, 3
+Owned paths: plugins/cc-tuner/skills/spec/SKILL.md, plugins/cc-tuner/skills/spec/spec-template.md, plugins/cc-tuner/agents/spec-blind-spots.md, plugins/cc-tuner/scripts/spec-lint.py, plugins/cc-tuner/tests/flow/test_spec_lint.sh, plugins/cc-tuner/tests/contract/test_contract.sh
+Deciding check: bash plugins/cc-tuner/tests/flow/test_spec_lint.sh && bash plugins/cc-tuner/tests/contract/test_contract.sh
+Delivers: Prototype: takes prototype/<branch> for a UI sketch, visual: <path>.html for a page the owner opens, or not needed; the blind-spots pass asks for a missing visual on code across three or more modules
+
+- [ ] spec-lint accepts visual: with an HTML file changed by the branch and refuses a missing or unchanged one
+- [ ] spec/SKILL.md and the template describe when each value applies; the contract test pins visual:
+
+## Slice 6 — The statusline answers "what is the run doing"
+Blocked by: 4
+Owned paths: plugins/cc-tuner/hooks/register.ts, plugins/cc-tuner/hooks/register.test.ts, plugins/cc-tuner/skills/statusline/statusline.sh, plugins/cc-tuner/tests/flow/test_statusline.sh
+Deciding check: bash plugins/cc-tuner/tests/flow/test_statusline.sh && bash plugins/cc-tuner/tests/flow/test_mod.sh
+Delivers: the statusline shows plan <ticked>/<total> · <k> in progress for the run record's plan and drops it when the record is cleared
+
+- [ ] The module writes the progress file while a run record is held and removes it on release
+- [ ] statusline.sh renders it next to subagents; without the cc-tuner statusline it joins the subagents status entry
+
+## Slice 7 — The README documents the barriers and the heavy-command list
+Blocked by: 1, 2, 3, 4, 5, 6
+Owned paths: plugins/cc-tuner/README.md
+Deciding check: bash tests/run.sh
+Delivers: a user learns what the barriers refuse, how to write .claude/cc-tuner/heavy-commands, the ACK way on and the new cadence
+
+- [ ] README describes the run record, both barriers, the list format and the visual: value
+
+## Verify
+- [ ] verify-feature record for the candidate
+
+## Deliver
+- [ ] PR merged after required review and green CI
