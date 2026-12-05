@@ -633,25 +633,27 @@ test('progress: ticked over total slices, and the slice tasks in progress', () =
   expect(progressOf([{ name: 'r', text: plan }], tasks)).toBe('plan 1/3 · 2 in progress')
   expect(progressOf([{ name: 'r', text: plan }], undefined), 'progress-without-a-task-list').toBe('plan 1/3')
   expect(progressOf([{ name: 'r', text: '# no slices\n' }], []), 'progress-of-a-plan-without-slices').toBe('')
-  const ghost = [{ subject: 'Slice 9 — ghost', status: 'in_progress' }, { subject: 'Slice 2 — other: B', status: 'in_progress' }]
-  // In a run of one plan an unmatched "other:" reads as part of the title, so slice 2 counts; slice 9 does not exist.
-  expect(progressOf([{ name: 'r', text: plan }], ghost), 'progress-counts-only-tasks-of-a-slice-of-the-plan').toBe('plan 1/3 · 1 in progress')
+  const ghost = [{ subject: 'Slice 9 — ghost', status: 'in_progress' }, { subject: 'Slice 2 — [other] B', status: 'in_progress' }]
+  expect(progressOf([{ name: 'r', text: plan }], ghost), 'progress-counts-only-tasks-of-a-slice-of-the-plan').toBe('plan 1/3')
+  expect(progressOf([{ name: 'r', text: plan }], [{ subject: 'Slice 2 — other: B', status: 'in_progress' }]), 'progress-a-colon-is-part-of-the-title').toBe('plan 1/3 · 1 in progress')
 })
 
 test('a slice task names its plan by the checkout\'s directory name, or by being the only plan with the slice', () => {
   const api = { name: 'api', text: '## Slice 1 — A\n- [ ] a\n\n## Slice 2 — B\n- [ ] b\n' }
   const web = { name: 'web', text: '## Slice 1 — W\n- [ ] w\n' }
   const plans = [api, web]
-  expect(planOf('Slice 1 — web: W', plans), 'plan-of-the-qualifier').toBe(web)
-  expect(planOf('Slice 1 — api: A: details', plans), 'plan-of-the-qualifier-with-a-colon-in-the-title').toBe(api)
+  expect(planOf('Slice 1 — [web] W', plans), 'plan-of-the-qualifier').toBe(web)
+  expect(planOf('Slice 1 — [api] A: details', plans), 'plan-of-the-qualifier-with-a-colon-in-the-title').toBe(api)
   expect(planOf('Slice 1 — A', plans), 'plan-ambiguous-without-a-qualifier').toBeUndefined()
-  expect(planOf('Slice 1 — W, then web', plans), 'plan-a-word-of-the-title-names-nothing').toBeUndefined()
-  expect(planOf('Slice 1 — mobile: W', plans), 'plan-a-qualifier-naming-no-plan').toBeUndefined()
-  expect(planOf('Slice 2 — web: B', plans), 'plan-the-named-plan-has-no-such-slice').toBeUndefined()
+  expect(planOf('Slice 1 — W, then [web]', plans), 'plan-a-bracket-inside-the-title-names-nothing').toBeUndefined()
+  expect(planOf('Slice 1 — [mobile] W', plans), 'plan-a-qualifier-naming-no-plan').toBeUndefined()
+  expect(planOf('Slice 2 — [web] B', plans), 'plan-the-named-plan-has-no-such-slice').toBeUndefined()
   expect(planOf('Slice 2 — B', plans), 'plan-the-only-plan-with-the-slice').toBe(api)
   expect(planOf('Slice 1 — A', [api]), 'plan-the-only-plan').toBe(api)
   expect(planOf('Verify the feature', plans), 'plan-no-slice-task').toBeUndefined()
-  expect(planOf('Slice 1 — web: W', [web, { name: 'web', text: web.text }]), 'plan-a-qualifier-naming-two-checkouts').toBeUndefined()
+  expect(planOf('Slice 1 — [web] W', [web, { name: 'web', text: web.text }]), 'plan-a-qualifier-naming-two-checkouts').toBeUndefined()
+  expect(planOf('Slice 1 — web: W', plans), 'plan-a-colon-names-no-plan').toBeUndefined()
+  expect(planOf('Slice 2 — web: B', plans), 'plan-a-colon-is-part-of-the-title').toBe(api)
 })
 
 test('slices are read by plan-lint\'s rules: any separator it accepts, fenced blocks skipped, indented checkboxes counted', () => {
@@ -675,9 +677,10 @@ test('the spec header is read whole, as plan-lint reads it, and not from a fence
   expect(specOf('**Spec:**   \n')).toBeUndefined()
 })
 
-test('planOf: an unmatched qualifier is part of the title in a run of one plan, unattributable in a run of several', () => {
+test('planOf: a colon is part of the title; a bracketed qualifier naming no plan picks none, in a run of one plan too', () => {
   const plan = (name: string) => ({ name, text: '## Slice 1 — A\nOwned paths: a\n- [ ] x\n' })
   expect(planOf('Slice 1 — Fix: thing', [plan('api')])?.name, 'one-plan-reads-the-colon-as-title').toBe('api')
-  expect(planOf('Slice 1 — Fix: thing', [plan('api'), plan('web')]), 'several-plans-unmatched-qualifier').toBeUndefined()
-  expect(planOf('Slice 1 — web: thing', [plan('api'), plan('web')])?.name, 'several-plans-matched-qualifier').toBe('web')
+  expect(planOf('Slice 1 — [web] thing', [plan('api')]), 'one-plan-unmatched-qualifier-fails-open').toBeUndefined()
+  expect(planOf('Slice 1 — [api] thing', [plan('api')])?.name, 'one-plan-matched-qualifier').toBe('api')
+  expect(planOf('Slice 1 — [web] thing', [plan('api'), plan('web')])?.name, 'several-plans-matched-qualifier').toBe('web')
 })

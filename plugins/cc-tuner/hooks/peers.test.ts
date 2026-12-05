@@ -749,13 +749,13 @@ function sharedRun(on: On) {
 
 test('run record: a shared task keeps every plan it claimed; each barrier reads the plan of its own checkout', async ($, on) => {
   const { m } = sharedRun(on)
-  const subjects: Record<string, string> = { t1: 'Slice 1 — web: W', t2: 'Slice 1 — api: A', t3: 'Slice 1 — A', t4: 'Slice 2 — B', t5: 'Slice 1 — W, then web', t6: 'Slice 1 — mobile: W', t7: 'Slice 2 — web: B' }
+  const subjects: Record<string, string> = { t1: 'Slice 1 — [web] W', t2: 'Slice 1 — [api] A', t3: 'Slice 1 — A', t4: 'Slice 2 — B', t5: 'Slice 1 — W, then [web]', t6: 'Slice 1 — [mobile] W', t7: 'Slice 2 — [web] B', t8: 'Slice 1 — web: W', t9: 'Slice 2 — web: B' }
   on('tool.call', { tool: 'TaskGet' }, (_, e) => ({ result: { task: { id: String(e.taskId), subject: subjects[String(e.taskId)]!, description: '', status: 'in_progress' as const, blocks: [], blockedBy: [] } } }))
   on('tool.call', { tool: 'TaskUpdate' }, (_, e) => ({ result: { success: true, taskId: String(e.taskId), updatedFields: ['status'] } }))
   const lines: (string | undefined)[] = []
   on('ui.status', (_, e) => { lines.push(e.text); return { value: undefined } })
   on('settings.read', () => ({ value: {} }))
-  const tasks = ['Slice 1 — web: W', 'Slice 1 — A', 'Slice 7 — ghost', 'Slice 1 — mobile: W'].map((subject, i) => ({ id: `p${i}`, subject, status: 'in_progress' as const, blockedBy: [] }))
+  const tasks = ['Slice 1 — [web] W', 'Slice 1 — A', 'Slice 7 — ghost', 'Slice 1 — [mobile] W', 'Slice 1 — web: W'].map((subject, i) => ({ id: `p${i}`, subject, status: 'in_progress' as const, blockedBy: [] }))
   on('tool.call', { tool: 'TaskList' }, () => ({ result: { tasks } }))
   await $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: 'plan.md' })
   await $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: '/w/web/plan.md' })
@@ -767,9 +767,11 @@ test('run record: a shared task keeps every plan it claimed; each barrier reads 
   expect((await complete($, 't2')).deny, 'shared-close-the-named-plan-s-evidence').toBeUndefined()
   expect((await complete($, 't3')).deny, 'shared-close-ambiguous-fails-open').toBeUndefined()
   expect((await complete($, 't4')).deny, 'shared-close-the-only-plan-with-the-slice').toContain('no Evidence line')
-  expect((await complete($, 't5')).deny, 'shared-close-a-word-of-the-title-is-no-qualifier').toBeUndefined()
+  expect((await complete($, 't5')).deny, 'shared-close-a-bracket-inside-the-title-is-no-qualifier').toBeUndefined()
   expect((await complete($, 't6')).deny, 'shared-close-a-qualifier-naming-no-plan-fails-open').toBeUndefined()
   expect((await complete($, 't7')).deny, 'shared-close-the-named-plan-without-the-slice-fails-open').toBeUndefined()
+  expect((await complete($, 't8')).deny, 'shared-close-a-colon-names-no-plan').toBeUndefined()
+  expect((await complete($, 't9')).deny, 'shared-close-a-colon-is-part-of-the-title').toContain('no Evidence line')
   expect((await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })).result, 'shared-release-names-every-plan').toContain('/w/web/plan.md')
   expect(m.rec('e1').runs, 'shared-release-clears-all').toBeUndefined()
   expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'shared-released-lets-it-run').toBeUndefined()

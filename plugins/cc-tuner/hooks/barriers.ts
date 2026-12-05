@@ -64,21 +64,20 @@ export function heavyDenial(steps: readonly Step[], lists: readonly (string | un
 }
 
 // The slice a task stands for: run names each slice task `Slice <n> — <title>`, with any separator plan-lint accepts in a
-// slice heading, and in a shared task `Slice <n> — <repo>: <title>`, <repo> being the directory name of the slice's checkout.
+// slice heading, and in a shared task `Slice <n> — [<repo>] <title>`, <repo> being the directory name of the slice's checkout.
 const SLICE_TASK = /^Slice[ \t]+(\d+)[ \t]+(?:-|—|–|:)[ \t]*(\S.*)$/
 export const sliceOf = (subject: string) => { const n = SLICE_TASK.exec(subject)?.[1]; return n === undefined ? undefined : Number(n) }
 
 // Of the plans a run works, each with its checkout's directory name, the one a slice task answers to: the plan its
-// qualifier names, else the only plan with that slice. A qualifier that names no plan or several, a named plan without the
-// slice, or a slice several plans have and no qualifier picks none: another plan's evidence never decides.
+// bracketed qualifier names, else the only plan with that slice. A qualifier that names no plan or several (in a run of one
+// plan too), a named plan without the slice, or a slice several plans have and no qualifier picks none: another plan's
+// evidence never decides. Anything after the separator but a leading `[<repo>]`, a colon included, is the title.
 export function planOf<T extends { name: string; text: string }>(subject: string, plans: readonly T[]): T | undefined {
   const n = sliceOf(subject)
   if (n === undefined) return undefined
-  const repo = /^([^:]+):[ \t]+\S/.exec(SLICE_TASK.exec(subject)![2]!)?.[1]!.trim()
-  const matched = repo === undefined ? [] : plans.filter(p => p.name === repo)
-  // A run of one plan reads an unmatched "<word>:" as part of the title; with several, it cannot attribute the task.
-  const named = matched.length > 0 ? matched : repo !== undefined && plans.length > 1 ? [] : plans
-  if (repo !== undefined && matched.length > 1) return undefined
+  const repo = /^\[([^\]]+)\]/.exec(SLICE_TASK.exec(subject)![2]!)?.[1]
+  const named = repo === undefined ? plans : plans.filter(p => p.name === repo)
+  if (repo !== undefined && named.length !== 1) return undefined
   const found = named.filter(p => evidenceOf(p.text, n) !== undefined)
   return found.length === 1 ? found[0] : undefined
 }
