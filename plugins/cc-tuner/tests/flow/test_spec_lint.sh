@@ -164,6 +164,36 @@ refused "work-of-the-target-is-not-the-branch-s" "is not changed on this branch:
 ( cd "$R" && git add -A && git commit -qm "design artifacts" )
 check "committed-artifacts-pass" "rc=0" "$(lint "$(spec committed "$FULL")" origin/main)"
 
+# Run config: when the checkout lists its heavy commands (.claude/cc-tuner/heavy-commands), full_test must
+# be one of them and target_test must not be. cfg <name> <full_test> <target_test> -> spec path
+cfg() {
+  printf '# Refunds\n\n**Goal:** refunds\n\n## Domain model and design\n%s\n## Run config\nbranch: feat/refunds\ntarget: main\ntarget_test: %s\nfull_test: %s\nfull_test_cadence: per-candidate\n' \
+    "$NONE" "$3" "$2" > "$R/docs/PLANS/$1.md"
+  printf 'docs/PLANS/%s.md' "$1"
+}
+check "no-list-leaves-full-test-alone" "rc=0" "$(lint "$(cfg nolist1 'make anything' 'make check')")"
+mkdir -p "$R/.claude/cc-tuner"
+printf '# commands that start a heavy check\n\nmake check\nuv run pytest  # the whole suite\nbash tests/run.sh\n' > "$R/.claude/cc-tuner/heavy-commands"
+check "covered-full-test-and-focused-target-pass" "rc=0" "$(lint "$(cfg ok1 'bash tests/run.sh' 'bash tests/flow/test_x.sh')")"
+check "flags-redirects-and-pipes-still-cover-full-test" "rc=0" "$(lint "$(cfg ok2 'uv run pytest -q --tb=short 2>&1 | tail -n 20' 'uv run pytest tests/x.py')")"
+check "every-part-of-full-test-covered-passes" "rc=0" "$(lint "$(cfg ok3 'make check && uv run pytest -q; bash tests/run.sh >out.log' 'make test TEST_PATH=y')")"
+check "spec-without-test-lines-unaffected" "rc=0" "$(lint "$(spec bare-run "$NONE")")"
+refused "uncovered-full-test-refused" "full_test is not covered by .claude/cc-tuner/heavy-commands: make test" \
+  "$(lint "$(cfg bad1 'make test' 'bash tests/flow/test_x.sh')")"
+refused "one-uncovered-part-refused" "full_test is not covered by .claude/cc-tuner/heavy-commands: make lint" \
+  "$(lint "$(cfg bad2 'make check && make lint' 'bash tests/flow/test_x.sh')")"
+refused "focused-full-test-refused" "full_test is not covered by .claude/cc-tuner/heavy-commands: uv run pytest tests/x.py" \
+  "$(lint "$(cfg bad3 'uv run pytest tests/x.py' 'bash tests/flow/test_x.sh')")"
+refused "assignment-makes-full-test-focused" "full_test is not covered by .claude/cc-tuner/heavy-commands: FOO=1 make check" \
+  "$(lint "$(cfg bad4 'FOO=1 make check' 'bash tests/flow/test_x.sh')")"
+refused "covered-target-test-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: make check" \
+  "$(lint "$(cfg bad5 'bash tests/run.sh' 'make check')")"
+refused "target-test-with-flags-and-pipe-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: uv run pytest -q 2>&1 | tail" \
+  "$(lint "$(cfg bad6 'bash tests/run.sh' 'uv run pytest -q 2>&1 | tail')")"
+refused "covered-part-of-target-test-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: bash tests/run.sh" \
+  "$(lint "$(cfg bad7 'bash tests/run.sh' 'cd x && bash tests/run.sh')")"
+rm -rf "$R/.claude"
+
 refused "unknown-base-refused" "cannot find a merge base" "$(lint "$(spec nb "$NONE")" no-such-ref)"
 refused "missing-spec-refused" "no such spec" "$(lint docs/PLANS/absent.md)"
 refused "usage-names-design" "spec-lint.py design <spec> --base <ref>" \

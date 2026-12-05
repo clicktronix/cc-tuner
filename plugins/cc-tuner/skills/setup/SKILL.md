@@ -1,6 +1,6 @@
 ---
 description: Check or configure cc-tuner for this repository; report changes and remaining setup steps.
-argument-hint: '[check|install|remove] [companions|agent-rules|task-flow|task-tools|statusline|board|delivery-route]'
+argument-hint: '[check|install|remove] [companions|agent-rules|task-flow|task-tools|heavy-commands|statusline|board|delivery-route]'
 allowed-tools: Bash, Read, Write, Edit, AskUserQuestion, Skill
 disable-model-invocation: true
 ---
@@ -55,7 +55,7 @@ nodes that depend on it; the rest still run and report.
 | # | node | depends on | writes |
 |---|---|---|---|
 | 0 | environment | — | nothing |
-| 0b | testing runbook | — | in install mode, missing commands/services/limits appended to an existing runbook; never a new document |
+| 0b | testing runbook | — | in install mode, missing commands/services/limits appended to an existing runbook, never a new document; after the owner approves it, `.claude/cc-tuner/heavy-commands` |
 | 0c | companions | 0, after 0b | in install mode, after one per-plugin confirmation: user-scope `claude plugin install` / `enable`, which write `enabledPlugins` in `$SETTINGS`; a declined `cc-codex-triage` adds one line to `task-flow.local.md` |
 | 1 | agent-rules discovery | 0 | one marked block in the root `AGENTS.md` (or a non-empty `AGENTS.override.md`) |
 | 2 | instruction cleanup | 1 | `AGENTS.md` / `CLAUDE.md` / `.claude/rules/*` — only on confirmation; keeps the block first |
@@ -100,6 +100,25 @@ environment limit it cannot guess.
 In `check` mode report **found: <files>** or **none found**, plus the gaps. In `install` mode append
 the missing commands, service requirements and environment limits to an existing runbook, as a diff.
 When no runbook exists, report the gaps and go on: this node never creates a testing document.
+
+**Heavy commands.** While a run is active, `/cc-tuner:run` denies a command that starts a heavy check
+and tells the caller to run it once through `heavy.sh`; the commands it denies are listed in
+`.claude/cc-tuner/heavy-commands` of the repository, committed, one command per line, `#` comments.
+An entry is the command as typed without its arguments: `make check`, `uv run pytest`,
+`bash tests/run.sh`. A step equal to an entry plus only flags, redirects and pipes is heavy; a step
+with a path, a test id or `VAR=value` is a focused check and runs. `spec-lint.py design` reads the same
+file and refuses a spec whose `full_test` is not on it or whose `target_test` is.
+
+In `check` mode report **list present (N entries)** or **list missing**, and name the entries the
+runners above suggest that it lacks. In `install` mode, when the file is absent or lacks a suggested
+entry, build the proposal from what node 0b found: the full build, the whole test suite, the e2e suite
+and every command that starts containers (`docker compose up`, `make up`), taken from the targets of
+`Makefile` and `justfile`, the scripts of `package.json` and the runners of `pyproject.toml`.
+Leave out a focused command such as `make test-unit` or a lint. Show the file as a diff and put it
+through `AskUserQuestion` with the options write it as shown, write it after the owner's edits, and
+do not write it; write only after the first two. Without an answer write nothing: the list is a
+standing decision of the repository, never a guess. Never remove an existing entry. Verify by re-running
+`doctor.sh` and reading its `heavy-command list` line.
 
 ### 0c. Companions
 

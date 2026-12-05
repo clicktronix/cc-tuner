@@ -20,9 +20,16 @@ call this, so a spec written before the section existed still runs.
     Prototype: prototype/<name> | not needed — <reason>
     Seams: <where the acceptance tests drive the change>
     Modules: <modules added or whose interface moves> | unchanged — <reason>
+
+When the checkout lists its heavy commands (.claude/cc-tuner/heavy-commands: one command prefix per
+line, # comments), the spec's Run config is checked against the list as well: every part of full_test
+(split on && and ;) is one of them, and no part of target_test is. A command is one of them when it
+equals an entry plus only flags (words starting with -), redirects and a pipe's tail; a positional
+argument or VAR=value makes it focused. A repository without the list is not checked.
 """
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -35,6 +42,9 @@ FIELDS = [  # field, the keyword it accepts in place of an artifact, what an art
     ("Seams", None, "text"),
     ("Modules", "unchanged", "text"),
 ]
+HEAVY_LIST = ".claude/cc-tuner/heavy-commands"
+RUN_CONFIG = "## Run config"
+REDIRECT = re.compile(r"^(?:\d*|&)(?:>>?|<<?)(.*)$")
 PLACEHOLDERS = {"", "tbd", "todo", "?", "...", "…", "n/a", "na", "-", "—"}
 errors = []
 
@@ -122,6 +132,77 @@ def check_branch(value):
         errors.append(f"Prototype: there is no branch named {name}")
 
 
+def heavy_entries():
+    if not os.path.isfile(HEAVY_LIST):
+        return None
+    with open(HEAVY_LIST, encoding="utf-8") as handle:
+        lines = [line.split("#", 1)[0].split() for line in handle]
+    return [words for words in lines if words]
+
+
+def command_words(part):
+    """The words of one command, without what follows a pipe and without redirects; None when the
+    quoting does not parse, which counts as no match."""
+    try:
+        words = shlex.split(part.split("|", 1)[0])
+    except ValueError:
+        return None
+    kept, skip_next = [], False
+    for word in words:
+        if skip_next:
+            skip_next = False
+            continue
+        redirect = REDIRECT.match(word)
+        if redirect:
+            skip_next = not redirect.group(1)
+            continue
+        kept.append(word)
+    return kept
+
+
+def is_heavy(part, entries):
+    words = command_words(part)
+    if not words:
+        return False
+    return any(
+        words[:len(entry)] == entry and all(word.startswith("-") for word in words[len(entry):])
+        for entry in entries
+    )
+
+
+def run_config_value(lines, key):
+    for line in lines:
+        if line.startswith(key + ":"):
+            return line[len(key) + 1:].strip().strip("`").strip()
+    return None
+
+
+def command_parts(value):
+    return [part.strip() for part in re.split(r"&&|;", value or "") if part.strip()]
+
+
+def check_run_config(text):
+    entries = heavy_entries()
+    if entries is None:
+        return
+    lines = text.splitlines()
+    starts = [at for at, line in enumerate(lines) if line == RUN_CONFIG]
+    if len(starts) != 1:
+        return
+    config = []
+    for line in lines[starts[0] + 1:]:
+        if line.startswith("#"):
+            break
+        config.append(line)
+    full_test, target_test = run_config_value(config, "full_test"), run_config_value(config, "target_test")
+    for part in command_parts(full_test):
+        if not is_heavy(part, entries):
+            errors.append(f"full_test is not covered by {HEAVY_LIST}: {part}")
+    for part in command_parts(target_test):
+        if is_heavy(part, entries):
+            errors.append(f"target_test runs a heavy command of {HEAVY_LIST}: {part}")
+
+
 def main(argv):
     if len(argv) != 4 or argv[0] != "design" or argv[2] != "--base" or not argv[1] or not argv[3]:
         fail("usage: spec-lint.py design <spec> --base <ref>")
@@ -133,7 +214,8 @@ def main(argv):
     if not os.path.isfile(spec):
         fail(f"no such spec: {spec}")
     with open(spec, encoding="utf-8") as handle:
-        lines = section_lines(handle.read())
+        text = handle.read()
+    lines = section_lines(text)
     changed = changed_paths(base)
 
     for field, keyword, kind in FIELDS:
@@ -158,6 +240,8 @@ def main(argv):
             check_paths(field, value, changed)
         elif kind == "branch":
             check_branch(value)
+
+    check_run_config(text)
 
     for message in errors:
         print(f"spec-lint: {message}", file=sys.stderr)
