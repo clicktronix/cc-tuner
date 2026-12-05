@@ -1,8 +1,9 @@
 import type { AgentSpawnInput, AgentStatus, On, Settings } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
-import { evidenceOf, heavyDenial, heavyEntries, progressOf, runConfig, sliceOf, specOf } from './barriers'
+import { evidenceOf, heavyDenial, heavyEntries, heavySteps, progressOf, runConfig, sliceOf, specOf } from './barriers'
 import { UNKNOWN } from './peers'
 import { steps } from './register'
+import { HEAVY_CASES } from '../tests/fixtures/heavy-cases'
 
 const END = { sessionId: 's1', resume: { id: 's1' } }
 
@@ -560,6 +561,17 @@ test('heavy: an entry of the list plus only flags is heavy; a positional argumen
   }
   expect(denied('make check'), 'heavy-no-list-runs').toBeUndefined()
   expect(denied('make check', '# nothing listed\n'), 'heavy-empty-list-runs').toBeUndefined()
+})
+
+test('heavy: every row of the shared case table is classified as spec-lint classifies it', () => {
+  const lines = HEAVY_CASES.split('\n')
+  const list = lines.flatMap(l => (l.startsWith('# heavy-commands: ') ? [l.slice('# heavy-commands: '.length)] : [])).join('\n')
+  const rows = lines.filter(l => l !== '' && !l.startsWith('#')).map(l => l.split('\t') as [string, string])
+  expect(rows.length, 'heavy-cases-read').toBeGreaterThan(20)
+  for (const [command, want] of rows) {
+    const parsed = steps(command)
+    expect(heavySteps(parsed, parsed.map(() => list)).length > 0 ? 'heavy' : 'focused', command).toBe(want)
+  }
 })
 
 test('heavy: the denial names target_test, the heavy.sh form and the key of exactly this command, which lets it through', () => {

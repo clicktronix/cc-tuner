@@ -23,14 +23,16 @@ call this, so a spec written before the section existed still runs.
 
 When the checkout lists its heavy commands (.claude/cc-tuner/heavy-commands: one command prefix per
 line, # comments), the spec's Run config is checked against the list as well: every part of full_test
-(split on &&, || and ;, a `cd` part skipped) is one of them, and no part of target_test is. A part is one of them
-when a stage of its pipeline, its leading NAME=VALUE words dropped, equals an entry plus only flags
-(words starting with -) and redirects, as the run's heavy-command barrier reads it; a positional
-argument or a later VAR=value makes it focused. A repository without the list is not checked.
+(split on &&, || and ; outside quotes, a part that only runs `cd` skipped) is one of them, and no part of
+target_test is. A part is one of them when a command it runs, read as the run's heavy-command barrier
+reads it (leading NAME=VALUE words and the wrappers env, timeout, command dropped, a bash -c text read
+as its commands, a cd running nothing, redirections left out), equals an entry plus only flags (words
+starting with -); a positional argument or a later VAR=value makes it focused, and heavy.sh already
+runs its command in a slot. tests/fixtures/heavy-cases.ts holds the cases the lint and the barrier are
+both tested against. A repository without the list is not checked.
 """
 import os
 import re
-import shlex
 import subprocess
 import sys
 
@@ -45,7 +47,6 @@ FIELDS = [  # field, the keyword it accepts in place of an artifact, what an art
 ]
 HEAVY_LIST = ".claude/cc-tuner/heavy-commands"
 RUN_CONFIG = "## Run config"
-REDIRECT = re.compile(r"^(?:\d*|&)(?:>>?|<<?)(.*)$")
 PLACEHOLDERS = {"", "tbd", "todo", "?", "...", "…", "n/a", "na", "-", "—"}
 errors = []
 
@@ -149,37 +150,171 @@ def heavy_entries():
 
 
 ASSIGNMENT = re.compile(r"^[A-Za-z_]\w*=")
+# The shell's control operators and redirections, longest first; a redirection may start with its descriptor.
+OPERATORS = ("&&", "||", "|&", ";;", ";", "|", "&")
+REDIRECTION = re.compile(r"(?:\d+|&)?(?:>>|>&|>\||<<<|<<-|<<|<>|<&|>|<)")
+METACHARS = " \t\n;&|()<>"
+PREFIXES = {"!", "{", "}", "if", "then", "elif", "else", "while", "until", "do", "time", "command", "builtin", "exec"}
+SHELLS = {"bash", "sh", "zsh", "dash"}
+LAUNCHERS = {"timeout": ({"-s", "-k"}, 1), "nice": ({"-n"}, 0), "nohup": (set(), 0)}
+XARGS_VALUED = {"-n", "-I", "-L", "-P", "-d", "-E", "-s", "-a"}
 
 
-def command_words(stage):
-    """The words of one pipeline stage, without redirects and leading NAME=VALUE words; None when the
-    quoting does not parse, which counts as no match."""
-    try:
-        words = shlex.split(stage)
-    except ValueError:
-        return None
-    while words and ASSIGNMENT.match(words[0]):
-        words.pop(0)
-    kept, skip_next = [], False
-    for word in words:
-        if skip_next:
-            skip_next = False
+def tokens(text):
+    """The shell text as (kind, value, start, end): a word with its quotes resolved, an operator (a newline and a
+    parenthesis end a command like ;) or a redirection. Quotes, backslashes, $( ) and backquotes keep metacharacters
+    inside a word; a # at the start of a word starts a comment."""
+    found, at = [], 0
+    while at < len(text):
+        char = text[at]
+        if char in " \t":
+            at += 1
+        elif char == "#":
+            while at < len(text) and text[at] != "\n":
+                at += 1
+        elif char in "\n()":
+            found.append(("op", ";", at, at + 1))
+            at += 1
+        elif REDIRECTION.match(text, at) and (char in "<>&" or REDIRECTION.match(text, at).end() > at + 1):
+            end = REDIRECTION.match(text, at).end()
+            found.append(("redirect", text[at:end], at, end))
+            at = end
+        elif char in ";&|":
+            op = next(o for o in OPERATORS if text.startswith(o, at))
+            found.append(("op", op, at, at + len(op)))
+            at += len(op)
+        else:
+            start, word = at, ""
+            while at < len(text) and text[at] not in METACHARS:
+                char = text[at]
+                if char == "'":
+                    close = text.find("'", at + 1)
+                    close = len(text) if close == -1 else close
+                    word, at = word + text[at + 1:close], close + 1
+                elif char == '"':
+                    at += 1
+                    while at < len(text) and text[at] != '"':
+                        if text[at] == "\\" and at + 1 < len(text) and text[at + 1] in '$`"\\\n':
+                            at += 1
+                        word, at = word + text[at], at + 1
+                    at += 1
+                elif char == "\\":
+                    word, at = word + text[at + 1:at + 2], at + 2
+                elif text.startswith("$(", at):
+                    depth, begin = 0, at
+                    while at < len(text):
+                        depth += {"(": 1, ")": -1}.get(text[at], 0)
+                        at += 1
+                        if depth == 0:
+                            break
+                    word += text[begin:at]
+                elif char == "`":
+                    close = text.find("`", at + 1)
+                    close = len(text) if close == -1 else close
+                    word, at = word + text[at:close + 1], close + 1
+                else:
+                    word, at = word + char, at + 1
+            found.append(("word", word, start, min(at, len(text))))
+    return found
+
+
+def command_parts(text):
+    """The parts of the shell text joined by &&, || and ; (a pipeline is one part), each as its text and its pipeline
+    stages, a stage being its words without redirections and their targets."""
+    parts, stages, start, end, target = [], [[]], None, None, False
+    for kind, value, at, stop in tokens(text or ""):
+        if kind == "op" and value in ("|", "|&"):
+            stages.append([])
             continue
-        redirect = REDIRECT.match(word)
-        if redirect:
-            skip_next = not redirect.group(1)
+        if kind == "op":
+            if start is not None:
+                parts.append((text[start:end], [s for s in stages if s]))
+            stages, start, end, target = [[]], None, None, False
             continue
-        kept.append(word)
-    return kept
+        start = at if start is None else start
+        end = stop
+        if kind == "redirect":
+            target = True
+        elif target:
+            target = False
+        else:
+            stages[-1].append(value)
+    if start is not None:
+        parts.append((text[start:end], [s for s in stages if s]))
+    return parts
 
 
-def is_heavy(part, entries):
-    """Whether a stage of the part's pipeline is a heavy command: the barrier denies the whole part then."""
-    for stage in re.split(r"\|&?", part):
-        words = command_words(stage)
-        if words and any(words[:len(entry)] == entry and flags_only(words[len(entry):]) for entry in entries):
-            return True
-    return False
+def lead(words):
+    """Where the command proper starts: past control words, NAME=VALUE words and the wrappers that pass the command on."""
+    at = 0
+    while at < len(words) and (words[at] in PREFIXES or ASSIGNMENT.match(words[at])):
+        word = words[at]
+        at += 1
+        if word in ("command", "builtin", "exec"):
+            while at < len(words) and words[at].startswith("-"):
+                option = words[at]
+                if word == "command" and re.fullmatch(r"-[pvV]*[vV][pvV]*", option):
+                    return len(words)
+                at += 2 if option == "-a" else 1
+                if option == "--":
+                    break
+        elif word == "time" and at < len(words) and words[at] == "-p":
+            at += 1
+    return at
+
+
+def steps(words):
+    """The commands one stage runs, as the barrier unwraps them: a cd runs none; env, timeout, nice, nohup and xargs run
+    the command after them; bash -c runs its text; heavy.sh runs the command after -- in a slot. Each step comes with
+    whether heavy.sh started it."""
+    words, slotted = words[lead(words):], False
+    while words:
+        name, args = os.path.basename(words[0]), words[1:]
+        if name == "cd":
+            return []
+        if name == "env":
+            at = 0
+            while at < len(args) and (args[at].startswith("-") or ASSIGNMENT.match(args[at])):
+                if args[at] == "-S" or args[at].startswith("--split-string"):
+                    break
+                at += 2 if args[at] in ("-u", "-P", "-C") else 1
+            if at < len(args) and args[at].startswith("-"):
+                break
+            words = args[at:]
+        elif name in LAUNCHERS:
+            valued, skip = LAUNCHERS[name]
+            at = 0
+            while at < len(args) and args[at].startswith("-"):
+                at += 2 if args[at] in valued else 1
+            words = args[at + skip:]
+        elif name == "xargs":
+            at = 0
+            while at < len(args) and args[at].startswith("-"):
+                at += 2 if args[at] in XARGS_VALUED else 1
+            words = args[at:]
+        elif name == "heavy.sh" or (name in SHELLS and args and os.path.basename(args[0]) == "heavy.sh"):
+            if "--" not in words:
+                break
+            words, slotted = words[words.index("--") + 1:], True
+        elif name in SHELLS:
+            flag = next((at for at, arg in enumerate(args) if re.fullmatch(r"-[a-z]*c[a-z]*", arg)), None)
+            if flag is None or flag + 1 >= len(args):
+                break
+            return [(inner, slotted or inner_slotted) for _, stages in command_parts(args[flag + 1])
+                    for stage in stages for inner, inner_slotted in steps(stage)]
+        else:
+            break
+        words = words[lead(words):]
+    return [(words, slotted)] if words else []
+
+
+def is_heavy(stages, entries):
+    """Whether a step of the part is a heavy command the barrier would refuse: an entry plus only flags, not started
+    by heavy.sh."""
+    return any(
+        not slotted and any(words[:len(entry)] == entry and flags_only(words[len(entry):]) for entry in entries)
+        for stage in stages for words, slotted in steps(stage)
+    )
 
 
 def flags_only(words):
@@ -197,10 +332,9 @@ def run_config_value(lines, key):
     return None
 
 
-def command_parts(value):
-    """The commands of a Run config line; a `cd` only picks the directory for the next one."""
-    parts = [part.strip() for part in re.split(r"&&|\|\||;", value or "") if part.strip()]
-    return [part for part in parts if (command_words(re.split(r"\|&?", part)[0]) or [""])[0] != "cd"]
+def runs_something(stages):
+    """Whether the part runs a command: a part that only changes directory picks it for the next one."""
+    return any(steps(stage) for stage in stages)
 
 
 def check_run_config(text):
@@ -217,11 +351,11 @@ def check_run_config(text):
             break
         config.append(line)
     full_test, target_test = run_config_value(config, "full_test"), run_config_value(config, "target_test")
-    for part in command_parts(full_test):
-        if not is_heavy(part, entries):
+    for part, stages in command_parts(full_test):
+        if runs_something(stages) and not is_heavy(stages, entries):
             errors.append(f"full_test is not covered by {HEAVY_LIST}: {part}")
-    for part in command_parts(target_test):
-        if is_heavy(part, entries):
+    for part, stages in command_parts(target_test):
+        if is_heavy(stages, entries):
             errors.append(f"target_test runs a heavy command of {HEAVY_LIST}: {part}")
 
 

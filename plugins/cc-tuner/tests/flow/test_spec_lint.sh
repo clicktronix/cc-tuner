@@ -213,6 +213,31 @@ refused "target-test-with-flags-and-pipe-refused" "target_test runs a heavy comm
   "$(lint "$(cfg bad6 'bash tests/run.sh' 'uv run pytest -q 2>&1 | tail')")"
 refused "covered-part-of-target-test-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: bash tests/run.sh" \
   "$(lint "$(cfg bad7 'bash tests/run.sh' 'cd x && bash tests/run.sh')")"
+
+# The case table hooks/register.test.ts drives the barrier through: every row is classified the same way here, so the
+# lint and the barrier cannot drift apart. A heavy row is refused as target_test and covers full_test; a focused row the
+# other way round.
+CASES="$FLOW_PLUGIN/tests/fixtures/heavy-cases.ts"
+table="$(awk '/^export const HEAVY_CASES = String.raw`$/ { on = 1; next } on && /^`$/ { exit } on' "$CASES")"
+printf '%s\n' "$table" | sed -n 's/^# heavy-commands: //p' > "$R/.claude/cc-tuner/heavy-commands"
+check "case-table-has-a-list" "make check" "$(cat "$R/.claude/cc-tuner/heavy-commands")"
+rows=0
+while IFS="$(printf '\t')" read -r command class; do
+  case "$command" in ''|'#'*) continue ;; esac
+  rows=$((rows + 1))
+  as_target="$(lint "$(cfg "case$rows-t" 'make check' "$command")")"
+  as_full="$(lint "$(cfg "case$rows-f" "$command" 'bash tests/flow/test_x.sh')")"
+  if [ "$class" = heavy ]; then
+    check "case-heavy-refused-as-target: $command" "rc=1" "$as_target"
+    check "case-heavy-covers-full: $command" "rc=0" "$as_full"
+  else
+    check "case-focused-passes-as-target: $command" "rc=0" "$as_target"
+    check "case-focused-refused-as-full: $command" "rc=1" "$as_full"
+  fi
+done <<EOF
+$table
+EOF
+check "case-table-read" "yes" "$([ "$rows" -gt 20 ] && echo yes || echo "no: $rows rows")"
 rm -rf "$R/.claude"
 
 refused "unknown-base-refused" "cannot find a merge base" "$(lint "$(spec nb "$NONE")" no-such-ref)"
