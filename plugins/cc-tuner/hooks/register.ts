@@ -1,5 +1,5 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
-import { HEAVY_LIST, closeDenial, heavyDenial, heavySteps, progressOf, runConfig, specOf } from './barriers'
+import { HEAVY_LIST, closeDenial, evidenceOf, heavyDenial, heavySteps, progressOf, runConfig, sliceOf, specOf } from './barriers'
 import { Peers, UNKNOWN, join, world, type Event, type Verdict } from './peers'
 
 // Claude Code stops a session's background tasks when the process exits, but
@@ -66,10 +66,11 @@ async function publish($: EngineInterface, text: string) {
 // Rewritten when the progress can change: a claim after a tick, a task update, the run's release.
 async function showProgress($: EngineInterface) {
   try {
-    const plan = await peersOf($).runRecord()
-    const tasks = plan === undefined ? undefined : await $.tool.call({ tool: 'TaskList' })
+    const plans = await peersOf($).runRecord()
+    const tasks = plans.length === 0 ? undefined : await $.tool.call({ tool: 'TaskList' })
       .then(r => (r.deny === undefined && r.isError !== true ? r.result.tasks : undefined), () => undefined)
-    progressText = plan === undefined ? '' : progressOf((await $.fs.read(plan).catch(() => undefined)) ?? '', tasks)
+    const texts = await Promise.all(plans.map(async plan => (await $.fs.read(plan).catch(() => undefined)) ?? ''))
+    progressText = progressOf(texts, tasks)
     const dir = await subagentsDir($)
     if (dir === undefined) $.ui.status(entry())
     else await $.fs.write(`${dir.replace(/subagents$/, 'progress')}/${await $.session.id()}`, progressText)
@@ -606,13 +607,13 @@ async function planConfig($: EngineInterface, plan: string) {
 }
 
 // While this session runs a plan (its run record), a heavy check that heavy.sh does not start is refused, for the main
-// loop and every subagent alike: the decision is barriers.ts's, from each step's checkout list and the plan's target_test
-// when the step is in the plan's checkout. A list or a plan that cannot be read lets the call run; a record that cannot be
+// loop and every subagent alike: the decision is barriers.ts's, from each step's checkout list and the target_test of the
+// run's plan in the heavy steps' checkout. A list or a plan that cannot be read lets the call run; a record that cannot be
 // read is a failure of the guard's.
 async function heavyBarrier($: EngineInterface, parsed: Step[], given: string[]): Promise<string | undefined> {
   const p = peersOf($)
-  const plan = await p.runRecord()
-  if (plan === undefined) return undefined
+  const plans = await p.runRecord()
+  if (plans.length === 0) return undefined
   const cwd = await $.session.cwd()
   const tops = await Promise.all(parsed.map(s => (s.dir === UNKNOWN ? undefined : p.where(join(cwd, s.dir)).then(w => w?.[0]))))
   const read = (path: string) => $.fs.read(path).catch(() => undefined)
@@ -624,24 +625,32 @@ async function heavyBarrier($: EngineInterface, parsed: Step[], given: string[])
   }))
   const found = heavySteps(parsed, texts)
   if (found.length === 0) return undefined
-  const config = await planConfig($, plan)
-  const target = config !== undefined && found.every(s => tops[parsed.indexOf(s)] === config.top) ? config.get('target_test') : undefined
+  const top = new Set(found.map(s => tops[parsed.indexOf(s)]))
+  const configs = top.size === 1 ? await Promise.all(plans.map(plan => planConfig($, plan))) : []
+  const target = configs.find(c => c !== undefined && top.has(c.top))?.get('target_test')
   const root = (() => { try { return $.plugin.root } catch { return undefined } })()
   return heavyDenial(parsed, texts, tops, target, given, `${root ?? '${CLAUDE_PLUGIN_ROOT}'}/scripts/heavy.sh`)
 }
 
 // While this session runs a plan, a slice task completes only on Evidence from this branch: the decision is barriers.ts's,
-// from the task's subject (TaskGet, or the subject the same call sets), the plan, and the branch's commits. A task that
-// cannot be read lets the call run.
+// from the task's subject (TaskGet, or the subject the same call sets), the plan, and the branch's commits. Of a shared
+// task's plans the one with that slice is checked; of several, the one whose checkout's directory name the subject names.
+// A task that cannot be read, or a slice no single plan answers for, lets the call run.
 async function closeBarrier($: EngineInterface, taskId: string, subject: string | undefined): Promise<string | undefined> {
   const p = peersOf($)
-  const plan = await p.runRecord()
-  if (plan === undefined) return undefined
+  const plans = await p.runRecord()
+  if (plans.length === 0) return undefined
   const named = subject ?? await $.tool.call({ tool: 'TaskGet', taskId }).then(r => (r.deny === undefined && r.isError !== true ? r.result.task?.subject : undefined), () => undefined)
-  if (named === undefined) return undefined
-  const config = await planConfig($, plan)
-  const target = config?.get('target')
-  if (config === undefined || target === undefined) return undefined
+  const n = named === undefined ? undefined : sliceOf(named)
+  if (named === undefined || n === undefined) return undefined
+  const candidates = (await Promise.all(plans.map(plan => planConfig($, plan).then(c => (c === undefined ? undefined : { ...c, plan })))))
+    .filter(c => c !== undefined && evidenceOf(c.text, n) !== undefined)
+  const words = new Set(named.split(/[^\w.-]+/))
+  const one = candidates.length === 1 ? candidates : candidates.filter(c => words.has(c!.top.slice(c!.top.lastIndexOf('/') + 1)))
+  if (one.length !== 1) return undefined
+  const { plan, ...config } = one[0]!
+  const target = config.get('target')
+  if (target === undefined) return undefined
   const git = (...args: string[]) => $.process.run(['git', '-C', config.top, ...args], { timeoutMs: 5000 })
   const base = (await git('merge-base', 'HEAD', target)).stdout.trim()
   if (base === '') return undefined

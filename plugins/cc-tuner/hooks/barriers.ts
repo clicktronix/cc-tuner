@@ -91,10 +91,10 @@ export function closeDenial(subject: string, plan: string, branch: readonly stri
     'Re-run the deciding check on the integrated result and record that SHA.'
 }
 
-// What the status line says of the plan a run works: the slices whose criteria are all ticked over all slices, and the
-// slice tasks in progress when the task list could be read; empty for a plan without slices.
-export function progressOf(plan: string, tasks: readonly { subject: string; status: string }[] | undefined): string {
-  const slices = planSlices(plan)
+// What the status line says of the plans a run works (one per checkout of a shared task): the slices whose criteria are all
+// ticked over all slices, and the slice tasks in progress when the task list could be read; empty without slices.
+export function progressOf(plans: readonly string[], tasks: readonly { subject: string; status: string }[] | undefined): string {
+  const slices = plans.flatMap(planSlices)
   if (slices.length === 0) return ''
   const ticked = slices.filter(s => s.total > 0 && s.done === s.total).length
   const running = tasks?.filter(t => t.status === 'in_progress' && sliceOf(t.subject) !== undefined).length ?? 0

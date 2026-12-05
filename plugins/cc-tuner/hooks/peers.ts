@@ -13,7 +13,7 @@ import type { EngineInterface } from 'claude-code'
 // it was gone is not its own, what its calls change from then on is. `/clear` drops acks, claims and the run record.
 //
 //   {v: 1, session_id, pid, start, seen, claims: {<plan>: {repo, paths}}, acks: {<key>: <epoch>}, kept: [{id, key, top}],
-//    checkouts: {<toplevel>: {repo, expected, writer, paths}}, stashes: [<sha>], run: <plan>}
+//    checkouts: {<toplevel>: {repo, expected, writer, paths}}, stashes: [<sha>], runs: [<plan>]}
 //
 // kept are the shared-resource tasks this process started: /clear leaves them running, and so does a reload of the module.
 // repo is the git common directory, so worktrees of one repository share it. expected is the branch at
@@ -69,8 +69,10 @@ export interface Rec {
   calls?: [number, number][]
   // The stash entries this session's calls made, by commit, newest last.
   stashes?: string[]
-  // The plan this session runs (its real path): set by peers_claim, kept when the plan has no open Owned paths left, ended
-  // by peers_release {run: true} and a /clear. While it is set the heavy-command barrier is on, for every agent of the session.
+  // The plans this session runs (their real paths), one per checkout of a shared task: each added by peers_claim, kept
+  // when the plan has no open Owned paths left, all ended by peers_release {run: true} and a /clear. While one is set the
+  // run's barriers are on, for every agent of the session. `run` is the single plan a record from before the list kept.
+  runs?: string[]
   run?: string
 }
 type Where = readonly [top: string, common: string]
@@ -384,7 +386,7 @@ function valid(r: unknown): r is Rec {
       && (c.found === undefined || (strings(c.found) && typeof c.since === 'number')) && (c.mixed === undefined || typeof c.mixed === 'boolean')
       && (c.away === undefined || typeof c.away === 'boolean'))
     && (r.calls === undefined || (Array.isArray(r.calls) && r.calls.every(c => Array.isArray(c) && c.length === 2 && c.every(n => typeof n === 'number'))))
-    && (r.stashes === undefined || strings(r.stashes)) && (r.run === undefined || typeof r.run === 'string')
+    && (r.stashes === undefined || strings(r.stashes)) && (r.run === undefined || typeof r.run === 'string') && (r.runs === undefined || strings(r.runs))
 }
 
 function parseConfig(text: string): Config {
@@ -1005,7 +1007,8 @@ export class Peers {
       await this.touch(r, here)
       if (paths.length > 0) r.claims[key] = { repo: here[1], paths }
       else delete r.claims[key]
-      r.run = key
+      r.runs = [...new Set([...runsOf(r), key])]
+      delete r.run
       await this.save(name, r)
       return true
     })
@@ -1058,16 +1061,16 @@ export class Peers {
     return this.known(async () => (await this.view()).me?.kept.map(k => k.id) ?? [], [])
   }
 
-  // The plan this session runs, or undefined: also when ps could not be read, so the barrier it gates lets the call run.
-  async runRecord(): Promise<string | undefined> {
-    return this.known(async () => (await this.view()).me?.run, undefined)
+  // The plans this session runs, none also when ps could not be read, so the barriers they gate let the call run.
+  async runRecord(): Promise<string[]> {
+    return this.known(async () => { const me = (await this.view()).me; return me === undefined ? [] : runsOf(me) }, [])
   }
 
-  // Ends this session's run record.
+  // Ends this session's run record, every plan of it.
   async endRun(): Promise<string> {
-    let ended: string | undefined
-    await this.update(undefined, r => { ended = r.run; delete r.run })
-    return ended === undefined ? 'cc-tuner: this session holds no run record.' : `cc-tuner: released the run record of ${ended}.`
+    let ended: string[] = []
+    await this.update(undefined, r => { ended = runsOf(r); delete r.runs; delete r.run })
+    return ended.length === 0 ? 'cc-tuner: this session holds no run record.' : `cc-tuner: released the run record of ${ended.join(', ')}.`
   }
 
   async unkeep(id: string) { await this.update(undefined, r => { r.kept = r.kept.filter(k => k.id !== id) }) }
@@ -1376,6 +1379,7 @@ export class Peers {
   // gives its paths, expected branches and claims back, and goes.
   private async follow(recs: Map<string, Rec>, [name, r]: [string, Rec], sid: string | null) {
     Object.assign(r, { session_id: sid, acks: {}, claims: {} })
+    delete r.runs
     delete r.run
     const same = [...recs].filter(([n, t]) => n !== name && sid !== null && t.session_id === sid)
     const live = await this.live(same.map(([, t]) => t))
@@ -1389,7 +1393,7 @@ export class Peers {
     }
     r.stashes = [...(tomb[1].stashes ?? []), ...(r.stashes ?? [])].slice(-STASHES)
     Object.assign(r.claims, tomb[1].claims)
-    if (tomb[1].run !== undefined) r.run = tomb[1].run
+    if (runsOf(tomb[1]).length > 0) r.runs = runsOf(tomb[1])
     r.calls = [...(tomb[1].calls ?? []), ...(r.calls ?? [])].sort((x, y) => x[0] - y[0]).slice(-CALLS)
     await this.forget(recs, [tomb[0]])
   }
@@ -1429,6 +1433,9 @@ export class Peers {
 
   isDir = async (p: string) => (await this.w.stat(p))?.kind === 'dir'
 }
+
+// The plans of a run record, the single `run` of an older record included.
+const runsOf = (r: Rec) => r.runs ?? (r.run === undefined ? [] : [r.run])
 
 // The lines of a plan outside its fenced code blocks: a fence is an example, as plan-lint reads it.
 export function unfenced(text: string): string[] {

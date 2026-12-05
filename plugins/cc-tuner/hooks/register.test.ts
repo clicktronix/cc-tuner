@@ -585,15 +585,15 @@ test('heavy: target_test is read from the Run config section only, and the plan 
 test('progress: ticked over total slices, and the slice tasks in progress', () => {
   const plan = '**Spec:** s\n\n## Slice 1 — A\n- [x] a\n- [x] b\n\n## Slice 2 — B\n- [x] c\n- [ ] d\n\n## Slice 3 — C\n- [ ] e\n\n## Verify\n- [ ] v\n'
   const tasks = [{ subject: 'Slice 2 — B', status: 'in_progress' }, { subject: 'Slice 3 — C', status: 'in_progress' }, { subject: 'Verify the feature', status: 'in_progress' }]
-  expect(progressOf(plan, tasks)).toBe('plan 1/3 · 2 in progress')
-  expect(progressOf(plan, undefined), 'progress-without-a-task-list').toBe('plan 1/3')
-  expect(progressOf('# no slices\n', []), 'progress-of-a-plan-without-slices').toBe('')
+  expect(progressOf([plan], tasks)).toBe('plan 1/3 · 2 in progress')
+  expect(progressOf([plan], undefined), 'progress-without-a-task-list').toBe('plan 1/3')
+  expect(progressOf(['# no slices\n'], []), 'progress-of-a-plan-without-slices').toBe('')
 })
 
 test('slices are read by plan-lint\'s rules: any separator it accepts, fenced blocks skipped, indented checkboxes counted', () => {
   const fence = '```md\n## Slice 9 — Example\n- [ ] example\nEvidence: t → ok @ eee0000\n## Verify\n```\n'
   const plan = `**Spec:** s\n\n## Slice 1 - A\n  - [x] a\n${fence}Evidence: t → ok @ abc1234\n\n## Slice 2 – B\n- [x] b\n  - [ ] c\n\n## Slice 3 : C\n * nothing\n- [X] d\n`
-  expect(progressOf(plan, []), 'slices-progress').toBe('plan 2/3')
+  expect(progressOf([plan], []), 'slices-progress').toBe('plan 2/3')
   expect(evidenceOf(plan, 1), 'slices-evidence-past-a-fence').toEqual(['abc1234'])
   expect(evidenceOf(plan, 9), 'slices-fenced-slice-is-no-slice').toBeUndefined()
   expect(evidenceOf(plan, 3), 'slices-colon-separator').toEqual([])

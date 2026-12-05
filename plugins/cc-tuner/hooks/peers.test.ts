@@ -721,25 +721,76 @@ test('progress: a claim and a task update put the plan\'s progress in the status
   expect(lines.at(-1), 'progress-cleared-by-release').toBeUndefined()
 })
 
+// A shared task: one session runs a plan in each of two checkouts, each plan with its own spec and target_test.
+const SHARED_PLAN = (slices: string) => `**Spec:** docs/spec.md\n\n${slices}`
+function sharedRun(on: On) {
+  const { m } = machine()
+  for (const [top, test] of [['/w/api', 'bash tests/api.sh'], ['/w/web', 'bash tests/web.sh']] as const) {
+    m.repo(top)
+    m.put(`${top}/.claude/cc-tuner/heavy-commands`, HEAVY)
+    m.put(`${top}/docs/spec.md`, `# Spec\n\n## Run config\nbranch: b\ntarget: main\ntarget_test: ${test}\n`)
+  }
+  m.put('/w/api/plan.md', SHARED_PLAN('## Slice 1 — A\nOwned paths: lib/\n- [x] a\n\nEvidence: t → ok @ fff0000\n\n## Slice 2 — B\nOwned paths: src/\n- [ ] b\n'))
+  m.put('/w/web/plan.md', SHARED_PLAN('## Slice 1 — W\nOwned paths: app/\n- [ ] w\n'))
+  m.branch.set('/w/api', ['fff0000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'])
+  m.branch.set('/w/web', ['eee0000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'])
+  const ran = engine(on, m, m.spawn())
+  sessionCwd = '/w/api'
+  return { m, ran }
+}
+
+test('run record: a shared task keeps every plan it claimed; each barrier reads the plan of its own checkout', async ($, on) => {
+  const { m } = sharedRun(on)
+  const subjects: Record<string, string> = { t1: 'Slice 1 — web: W', t2: 'Slice 1 — api: A', t3: 'Slice 1 — A', t4: 'Slice 2 — B' }
+  on('tool.call', { tool: 'TaskGet' }, (_, e) => ({ result: { task: { id: String(e.taskId), subject: subjects[String(e.taskId)]!, description: '', status: 'in_progress' as const, blocks: [], blockedBy: [] } } }))
+  on('tool.call', { tool: 'TaskUpdate' }, (_, e) => ({ result: { success: true, taskId: String(e.taskId), updatedFields: ['status'] } }))
+  const lines: (string | undefined)[] = []
+  on('ui.status', (_, e) => { lines.push(e.text); return { value: undefined } })
+  on('settings.read', () => ({ value: {} }))
+  on('tool.call', { tool: 'TaskList' }, () => ({ result: { tasks: [] } }))
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: 'plan.md' })
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: '/w/web/plan.md' })
+  expect(m.rec('e1').runs, 'shared-every-plan-kept').toEqual(['/w/api/plan.md', '/w/web/plan.md'])
+  expect(lines.at(-1), 'shared-progress-over-every-plan').toBe('plan 1/3')
+  expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'shared-heavy-target-of-this-checkout').toContain('bash tests/api.sh')
+  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/web && make check' })).deny, 'shared-heavy-target-of-the-other-checkout').toContain('bash tests/web.sh')
+  expect((await complete($, 't1')).deny, 'shared-close-the-checkout-named-in-the-subject').toContain('no Evidence line')
+  expect((await complete($, 't2')).deny, 'shared-close-the-named-plan-s-evidence').toBeUndefined()
+  expect((await complete($, 't3')).deny, 'shared-close-ambiguous-fails-open').toBeUndefined()
+  expect((await complete($, 't4')).deny, 'shared-close-the-only-plan-with-the-slice').toContain('no Evidence line')
+  expect((await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })).result, 'shared-release-names-every-plan').toContain('/w/web/plan.md')
+  expect(m.rec('e1').runs, 'shared-release-clears-all').toBeUndefined()
+  expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'shared-released-lets-it-run').toBeUndefined()
+})
+
+test('run record: a record from before the list keeps its single run field, read as one plan', async ($, on) => {
+  const { m } = sharedRun(on)
+  await $.tool.call({ tool: 'Bash', command: 'git status' })
+  m.edit('e1', r => { Object.assign(r, { run: '/w/api/plan.md' }) })
+  expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'old-run-field-gates').toContain('bash tests/api.sh')
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })
+  expect(m.rec('e1').run, 'old-run-field-released').toBeUndefined()
+})
+
 test('heavy: the run record survives the plan\'s last tick and a new module load, and peers_release {run: true} and a /clear end it', async ($, on) => {
   const { m, ran } = running(on)
   await claimRun($)
-  expect(m.rec('e1').run, 'run-set-by-claim').toBe('/w/r/plan.md')
+  expect(m.rec('e1').runs, 'run-set-by-claim').toEqual(['/w/r/plan.md'])
   m.put('/w/r/plan.md', RUN_PLAN.replace('- [ ]', '- [x]'))
   await claimRun($)
   expect(m.rec('e1').claims, 'run-the-claim-goes').toEqual({})
-  expect(m.rec('e1').run, 'run-kept-after-the-last-tick').toBe('/w/r/plan.md')
+  expect(m.rec('e1').runs, 'run-kept-after-the-last-tick').toEqual(['/w/r/plan.md'])
   expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'run-still-gates').toContain('CC_TUNER_ACK=')
   expect((await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', key: 'run' })).result, 'run-key-run-is-a-resource-lease').toBe('cc-tuner: run is not leased to this session.')
-  expect(m.rec('e1').run, 'run-kept-by-a-lease-release').toBe('/w/r/plan.md')
+  expect(m.rec('e1').runs, 'run-kept-by-a-lease-release').toEqual(['/w/r/plan.md'])
   expect((await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })).result).toContain('released')
-  expect(m.rec('e1').run, 'run-released').toBeUndefined()
+  expect(m.rec('e1').runs, 'run-released').toBeUndefined()
   expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'run-released-lets-it-run').toBeUndefined()
   await claimRun($)
   await $.session.end({ sessionId: 'e1', resume: { id: 'e1' }, reason: 'prompt_input_exit' })
-  expect(m.rec('e1').run, 'run-kept-on-exit-for-a-resume').toBe('/w/r/plan.md')
+  expect(m.rec('e1').runs, 'run-kept-on-exit-for-a-resume').toEqual(['/w/r/plan.md'])
   await $.session.end({ sessionId: 'e1', resume: { id: 'e1' }, reason: 'clear' })
-  expect(m.rec('e1').run, 'run-cleared-by-a-clear').toBeUndefined()
+  expect(m.rec('e1').runs, 'run-cleared-by-a-clear').toBeUndefined()
   expect(ran).toEqual(['make check'])
 })
 
@@ -750,12 +801,12 @@ test('run record: kept in the session record, read by a new Peers of the same pr
   const s = session('s1')
   await s.peers.claim('/w/r', 's1', 'plan.md')
   expect(m.rec('s1').claims).toEqual({})
-  expect(await new Peers(m.world(s.pid)).runRecord(), 'run-read-by-a-new-load').toBe('/w/r/plan.md')
-  expect(await session('s2').peers.runRecord(), 'run-is-this-session-s-only').toBeUndefined()
+  expect(await new Peers(m.world(s.pid)).runRecord(), 'run-read-by-a-new-load').toEqual(['/w/r/plan.md'])
+  expect(await session('s2').peers.runRecord(), 'run-is-this-session-s-only').toEqual([])
   expect(await s.peers.release('run'), 'run-a-lease-named-run-is-a-lease').toBe('cc-tuner: run is not leased to this session.')
-  expect(await new Peers(m.world(s.pid)).runRecord(), 'run-kept-by-a-lease-release').toBe('/w/r/plan.md')
+  expect(await new Peers(m.world(s.pid)).runRecord(), 'run-kept-by-a-lease-release').toEqual(['/w/r/plan.md'])
   expect(await s.peers.endRun()).toBe('cc-tuner: released the run record of /w/r/plan.md.')
-  expect(await new Peers(m.world(s.pid)).runRecord()).toBeUndefined()
+  expect(await new Peers(m.world(s.pid)).runRecord()).toEqual([])
   expect(await s.peers.endRun()).toBe('cc-tuner: this session holds no run record.')
 })
 
@@ -833,8 +884,11 @@ test('record: an in-process resume keeps the newer writer mark and the calls of 
   const b = session('b')
   await call(b, r, ['make gen'])
   const [mark, made] = [m.rec('b').checkouts[r]!.writer, m.rec('b').calls![0]!]
+  m.edit('b', rec => { rec.runs = ['/w/r/plan.md', '/w/s/plan.md'] })
+  m.edit('a', rec => { rec.runs = ['/w/a/plan.md'] })
   m.end(b.pid)
   await a.check({ phase: 'after', tool: 'Read', cwd: r, session_id: 'b' })
+  expect(m.rec('a').runs, 'resume-adopts-every-plan-of-the-run-record').toEqual(['/w/r/plan.md', '/w/s/plan.md'])
   expect(m.rec('a').checkouts[r]!.writer, 'resume-merge-keeps-the-newer-writer-mark').toBe(mark)
   expect(m.rec('a').calls, 'resume-merge-keeps-the-adopted-calls').toContainEqual(made)
 })
@@ -860,9 +914,11 @@ test('record: resume adopts the tombstone of its session id', async () => {
   const r1 = m.repo('/w/r1')
   const old = session('s5')
   await old.edited(r1, `${r1}/kept.txt`)
+  m.edit('s5', r => { r.runs = ['/w/r1/plan.md'] })
   m.end(old.pid)
   const resumed = session('s5')
   await resumed.start(r1)
+  expect(m.rec('s5').runs, 'resume-keeps-the-run-record').toEqual(['/w/r1/plan.md'])
   expect(m.rec('s5')).toMatchObject({ pid: resumed.pid, start: m.procs.get(resumed.pid)!.start })
   expect(m.rec('s5').checkouts[r1]!.paths).toEqual(['kept.txt'])
   expect(m.records(resumed.pid)).toBe(1)
