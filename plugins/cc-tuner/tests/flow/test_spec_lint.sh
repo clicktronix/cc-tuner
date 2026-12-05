@@ -156,6 +156,8 @@ refused "missing-visual-refused" "the file does not exist: docs/PLANS/visual/gho
   "$(lint "$(spec visghost "$(with Prototype "$FULL" 'visual: docs/PLANS/visual/ghost.html')")")"
 refused "unchanged-visual-refused" "the file is not changed on this branch: docs/PLANS/visual/old.html" \
   "$(lint "$(spec visold "$(with Prototype "$FULL" 'visual: docs/PLANS/visual/old.html')")")"
+refused "visual-is-one-path" "a visual spec is one .html page" \
+  "$(lint "$(spec viscomma "$(with Prototype "$FULL" 'visual: docs/PLANS/visual/refunds.html, docs/PLANS/visual/refunds.html')")")"
 refused "visual-is-an-html-page" "a visual spec is one .html page" \
   "$(lint "$(spec vismd "$(with Prototype "$FULL" 'visual: docs/research/refund-providers.md')")")"
 
@@ -196,8 +198,15 @@ refused "one-uncovered-part-refused" "full_test is not covered by .claude/cc-tun
   "$(lint "$(cfg bad2 'make check && make lint' 'bash tests/flow/test_x.sh')")"
 refused "focused-full-test-refused" "full_test is not covered by .claude/cc-tuner/heavy-commands: uv run pytest tests/x.py" \
   "$(lint "$(cfg bad3 'uv run pytest tests/x.py' 'bash tests/flow/test_x.sh')")"
-refused "assignment-makes-full-test-focused" "full_test is not covered by .claude/cc-tuner/heavy-commands: FOO=1 make check" \
-  "$(lint "$(cfg bad4 'FOO=1 make check' 'bash tests/flow/test_x.sh')")"
+refused "trailing-assignment-makes-full-test-focused" "full_test is not covered by .claude/cc-tuner/heavy-commands: make check FOO=1" \
+  "$(lint "$(cfg bad4 'make check FOO=1' 'bash tests/flow/test_x.sh')")"
+# The barrier strips leading NAME=VALUE words and checks every pipeline stage; the lint reads a command the same way.
+check "leading-assignment-still-covers-full-test" "rc=0" "$(lint "$(cfg ok6 'CI=1 make check' 'bash tests/flow/test_x.sh')")"
+check "a-heavy-stage-after-a-pipe-covers-full-test" "rc=0" "$(lint "$(cfg ok7 'printf x | make check' 'bash tests/flow/test_x.sh')")"
+refused "leading-assignment-target-test-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: CI=1 make check" \
+  "$(lint "$(cfg bad8 'bash tests/run.sh' 'CI=1 make check')")"
+refused "heavy-stage-after-a-pipe-in-target-test-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: printf x | make check" \
+  "$(lint "$(cfg bad9 'bash tests/run.sh' 'printf x | make check')")"
 refused "covered-target-test-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: make check" \
   "$(lint "$(cfg bad5 'bash tests/run.sh' 'make check')")"
 refused "target-test-with-flags-and-pipe-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: uv run pytest -q 2>&1 | tail" \

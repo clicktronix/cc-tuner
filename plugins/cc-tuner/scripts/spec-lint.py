@@ -23,9 +23,10 @@ call this, so a spec written before the section existed still runs.
 
 When the checkout lists its heavy commands (.claude/cc-tuner/heavy-commands: one command prefix per
 line, # comments), the spec's Run config is checked against the list as well: every part of full_test
-(split on && and ;, a `cd` part skipped) is one of them, and no part of target_test is. A command is one of them when it
-equals an entry plus only flags (words starting with -), redirects and a pipe's tail; a positional
-argument or VAR=value makes it focused. A repository without the list is not checked.
+(split on &&, || and ;, a `cd` part skipped) is one of them, and no part of target_test is. A part is one of them
+when a stage of its pipeline, its leading NAME=VALUE words dropped, equals an entry plus only flags
+(words starting with -) and redirects, as the run's heavy-command barrier reads it; a positional
+argument or a later VAR=value makes it focused. A repository without the list is not checked.
 """
 import os
 import re
@@ -133,7 +134,7 @@ def check_branch(value):
 
 
 def check_visual(path, changed):
-    if not path.endswith(".html"):
+    if "," in path or not path.endswith(".html"):
         errors.append(f"Prototype: a visual spec is one .html page the owner opens: {path}")
         return
     check_paths("Prototype", path, changed)
@@ -147,13 +148,18 @@ def heavy_entries():
     return [words for words in lines if words]
 
 
-def command_words(part):
-    """The words of one command, without what follows a pipe and without redirects; None when the
+ASSIGNMENT = re.compile(r"^[A-Za-z_]\w*=")
+
+
+def command_words(stage):
+    """The words of one pipeline stage, without redirects and leading NAME=VALUE words; None when the
     quoting does not parse, which counts as no match."""
     try:
-        words = shlex.split(part.split("|", 1)[0])
+        words = shlex.split(stage)
     except ValueError:
         return None
+    while words and ASSIGNMENT.match(words[0]):
+        words.pop(0)
     kept, skip_next = [], False
     for word in words:
         if skip_next:
@@ -168,10 +174,12 @@ def command_words(part):
 
 
 def is_heavy(part, entries):
-    words = command_words(part)
-    if not words:
-        return False
-    return any(words[:len(entry)] == entry and flags_only(words[len(entry):]) for entry in entries)
+    """Whether a stage of the part's pipeline is a heavy command: the barrier denies the whole part then."""
+    for stage in re.split(r"\|&?", part):
+        words = command_words(stage)
+        if words and any(words[:len(entry)] == entry and flags_only(words[len(entry):]) for entry in entries):
+            return True
+    return False
 
 
 def flags_only(words):
@@ -191,8 +199,8 @@ def run_config_value(lines, key):
 
 def command_parts(value):
     """The commands of a Run config line; a `cd` only picks the directory for the next one."""
-    parts = [part.strip() for part in re.split(r"&&|;", value or "") if part.strip()]
-    return [part for part in parts if (command_words(part) or [""])[0] != "cd"]
+    parts = [part.strip() for part in re.split(r"&&|\|\||;", value or "") if part.strip()]
+    return [part for part in parts if (command_words(re.split(r"\|&?", part)[0]) or [""])[0] != "cd"]
 
 
 def check_run_config(text):
