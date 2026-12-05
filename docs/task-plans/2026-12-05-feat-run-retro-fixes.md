@@ -1,6 +1,6 @@
 # Run retro fixes — plan
 
-**Spec:** docs/PLANS/2026-12-05-run-retro-fixes.md
+**Spec:** docs/ARCHIVE/PLANS/2026-12-05-run-retro-fixes.md
 **Branch:** feat/run-retro-fixes
 
 ## Slice 1 — The run's instructions spend heavy checks once and keep small work with the orchestrator

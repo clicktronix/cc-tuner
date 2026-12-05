@@ -81,7 +81,7 @@ round, 24 rounds on #880).
 Research: docs/2026-12-05-run-barriers-research.md
 Glossary: GLOSSARY.md
 ADR: none — every decision here is text or a module behaviour a later spec can reverse in place; none is hard to reverse
-Prototype: visual: docs/PLANS/visual/2026-12-05-run-retro-fixes.html
+Prototype: visual: docs/ARCHIVE/PLANS/visual/2026-12-05-run-retro-fixes.html
 Seams: the module's tool.call seam for Bash and TaskUpdate, driven through claude plugin test; spec-lint.py design and doctor.sh driven through their flow tests; skill text pinned by the contract test where a machine reads it
 Modules: hooks/barriers.ts added behind register.ts (heavyDenial(steps, list, targetTest), closeDenial(subject, planText, inBranch)); peers.ts gains the run record; register.ts gains the TaskUpdate handler and the progress writer, and unwrap marks heavy.sh steps; spec-lint.py design gains the visual, full_test and target_test checks
 
