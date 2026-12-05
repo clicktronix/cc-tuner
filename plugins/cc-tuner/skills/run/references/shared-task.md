@@ -30,8 +30,8 @@ task there. Read every local spec and validate every plan before implementation.
 commits and reviews in their named checkout; do not launch independent `/run` lifecycles.
 
 Publish one combined task list after preparing the plans. Name each slice task
-`Slice <n> — <repo>: <title>`, `<repo>` being its checkout's directory name (the mod finds the plan by
-it), carry the local plan edges and add cross-repository edges from the primary spec. Reconcile missing tasks
+`Slice <n> — [<repo>] <title>`, `<repo>` being its checkout's directory name (the mod finds the plan
+by it), carry the local plan edges and add cross-repository edges from the primary spec. Reconcile missing tasks
 and completed slices on resume. Use one verify → review → deliver chain for the shared result.
 
 Read each local ready batch and select work whose shared prerequisites are satisfied. Local

@@ -53,8 +53,8 @@ When native task tools exist, reconcile the list against the plan even if the li
 `SessionStart` restores slices and lists open checkboxes outside them, nothing more. Create missing
 tasks with `TaskCreate`, then set edges with `TaskUpdate addBlockedBy`:
 
-- one task per slice, subject `Slice <n> — <title>` as the plan heads it (the mod reads it), with the
-  plan's dependencies;
+- one task per slice, subject `Slice <n> — <title>` as the plan heads it, or `Slice <n> — [<repo>] <title>`
+  in a shared task (the mod reads it; also on resume), with the plan's dependencies;
 - **verify the feature**, blocked by every slice → **review the candidate** → **deliver**.
 
 Mark tasks completed for every ticked slice before starting; record a missing `Evidence:` line first,
