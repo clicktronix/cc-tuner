@@ -75,8 +75,10 @@ export function planOf<T extends { name: string; text: string }>(subject: string
   const n = sliceOf(subject)
   if (n === undefined) return undefined
   const repo = /^([^:]+):[ \t]+\S/.exec(SLICE_TASK.exec(subject)![2]!)?.[1]!.trim()
-  const named = repo === undefined ? plans : plans.filter(p => p.name === repo)
-  if (repo !== undefined && named.length !== 1) return undefined
+  const matched = repo === undefined ? [] : plans.filter(p => p.name === repo)
+  // A run of one plan reads an unmatched "<word>:" as part of the title; with several, it cannot attribute the task.
+  const named = matched.length > 0 ? matched : repo !== undefined && plans.length > 1 ? [] : plans
+  if (repo !== undefined && matched.length > 1) return undefined
   const found = named.filter(p => evidenceOf(p.text, n) !== undefined)
   return found.length === 1 ? found[0] : undefined
 }

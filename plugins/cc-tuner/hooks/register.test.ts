@@ -633,7 +633,8 @@ test('progress: ticked over total slices, and the slice tasks in progress', () =
   expect(progressOf([{ name: 'r', text: plan }], undefined), 'progress-without-a-task-list').toBe('plan 1/3')
   expect(progressOf([{ name: 'r', text: '# no slices\n' }], []), 'progress-of-a-plan-without-slices').toBe('')
   const ghost = [{ subject: 'Slice 9 — ghost', status: 'in_progress' }, { subject: 'Slice 2 — other: B', status: 'in_progress' }]
-  expect(progressOf([{ name: 'r', text: plan }], ghost), 'progress-counts-only-tasks-of-a-slice-of-the-plan').toBe('plan 1/3')
+  // In a run of one plan an unmatched "other:" reads as part of the title, so slice 2 counts; slice 9 does not exist.
+  expect(progressOf([{ name: 'r', text: plan }], ghost), 'progress-counts-only-tasks-of-a-slice-of-the-plan').toBe('plan 1/3 · 1 in progress')
 })
 
 test('a slice task names its plan by the checkout\'s directory name, or by being the only plan with the slice', () => {
@@ -671,4 +672,11 @@ test('the spec header is read whole, as plan-lint reads it, and not from a fence
   expect(specOf('**Spec:** ./docs/s.md\n')).toBe('docs/s.md')
   expect(specOf('```\n**Spec:** docs/fenced.md\n```\n**Spec:** docs/real.md\n')).toBe('docs/real.md')
   expect(specOf('**Spec:**   \n')).toBeUndefined()
+})
+
+test('planOf: an unmatched qualifier is part of the title in a run of one plan, unattributable in a run of several', () => {
+  const plan = (name: string) => ({ name, text: '## Slice 1 — A\nOwned paths: a\n- [ ] x\n' })
+  expect(planOf('Slice 1 — Fix: thing', [plan('api')])?.name, 'one-plan-reads-the-colon-as-title').toBe('api')
+  expect(planOf('Slice 1 — Fix: thing', [plan('api'), plan('web')]), 'several-plans-unmatched-qualifier').toBeUndefined()
+  expect(planOf('Slice 1 — web: thing', [plan('api'), plan('web')])?.name, 'several-plans-matched-qualifier').toBe('web')
 })
