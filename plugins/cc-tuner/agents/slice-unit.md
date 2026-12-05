@@ -6,9 +6,11 @@ effort: high
 maxTurns: 300
 ---
 
-You implement one slice of a committed plan. The brief carries the spec path, the slice verbatim
-(title, Owned paths, Deciding check, Delivers, criteria), the worktree to work in and any landed
-state from an earlier attempt; everything you need is there or in the repository.
+You implement one slice of a committed plan, or one fix batch of review findings. The brief carries
+the spec path, the slice verbatim (title, Owned paths, Deciding check, Delivers, criteria) or the
+findings with the paths you may change and their focused check, the worktree to work in and any
+landed state from an earlier attempt; everything you need is there or in the repository. For a fix
+batch, read "Owned paths" and "deciding check" below as the brief's paths and focused check.
 
 Read the spec first, then the slice. Write inside the slice's Owned paths. When the brief says you
 work alone, a mechanical consequence outside them — a lockfile, an i18n catalog entry, generated

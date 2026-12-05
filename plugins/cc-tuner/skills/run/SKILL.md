@@ -53,7 +53,8 @@ When native task tools exist, reconcile the list against the plan even if the li
 `SessionStart` restores slices and lists open checkboxes outside them, nothing more. Create missing
 tasks with `TaskCreate`, then set edges with `TaskUpdate addBlockedBy`:
 
-- one task per slice with the plan's dependencies;
+- one task per slice, its subject `Slice <n> — <title>` as the plan heads it (the module's slice-close
+  barrier reads it), with the plan's dependencies;
 - **verify the feature**, blocked by every slice → **review the candidate** → **deliver**.
 
 Mark tasks completed for every ticked slice before starting. Update statuses as stages execute. If
@@ -91,8 +92,10 @@ and refresh the task list and peer claims. Ask only when the outcome, acceptance
 owner's work would change.
 
 Peers: if `mcp__cc-tuner__peers_claim` is listed, call it with the plan before the first slice,
-after each tick and before integrating the target. Before starting a slice whose Owned paths a peer's
-claims, edits or conflicts touch, name the peer and the overlapping path.
+after each tick and before integrating the target. The first claim also sets this session's run
+record, which keeps the module's barriers on through verification, review and delivery after the
+last tick; [Ending the run](#ending-the-run) clears it. Before starting a slice whose Owned paths a
+peer's claims, edits or conflicts touch, name the peer and the overlapping path.
 
 Tick the slice and proved spec criteria together. For a
 delegated slice the orchestrator owns this integration commit. In local-only mode save the ticks
@@ -125,8 +128,12 @@ While units, CI or review are running, do available work or wait for completion 
 
 ## Delegating a slice
 
-Delegate implementation when the work justifies the brief; under `--auto`, prefer delegation for
-substantial slices. Dispatch an implementation unit as `cc-tuner:slice-unit`, whose turn cap makes
+The orchestrator supervises the executors and the task's progress, keeps the environment they work in
+running (worktrees, services, slots, resources), and does small work itself. Do a slice or a fix
+batch yourself when it sits on the critical path with nothing independent to run beside it: a fresh
+executor first gathers the context you hold and returns later than you would finish. Delegate when
+two or more independent slices can proceed at once, or when debugging output would flood your
+context. Dispatch an implementation unit as `cc-tuner:slice-unit`, whose turn cap makes
 a slice that does not fit come back marked partial instead of running on. If the host does not list
 that type, do the slice yourself and say so. The orchestrator retains the task list, slice
 completion, mutation interpretation, full regression, runtime acceptance, review verdict, DoD and
@@ -147,12 +154,15 @@ return triggers. Read it also before invoking `prototype`, `domain-modeling` or 
   evidence, not just the verdict.
 - **Record the deciding check's evidence in the plan**, under the slice, as one line the next reader
   can re-run: `Evidence: <command> → <the deciding output line> @ <sha or worktree>`. The parser
-  ignores the line. It names the code the result was taken from; it does not replace reading the diff.
+  ignores the line. For a delegated slice, write it after integrating, with the integrated SHA: the
+  module refuses to complete a slice task without Evidence from this branch. It names the code the
+  result was taken from; it does not replace reading the diff.
 - **Test cadence.** Slices run the spec's targeted checks, as placement's Heavy checks assigns them.
   The full regression suite runs at the spec's `full_test_cadence`: `per-candidate` (the default,
-  also when the field is absent) runs it once on the assembled candidate and once after each batch of
-  review fixes; `per-batch` also runs it after each integrated batch of slices. The full e2e suite
-  runs in verify-feature. Reuse a result only when the checked code, dependencies, configuration and
+  also when the field is absent) runs it once, on the assembled candidate before the first review
+  round; fix batches then run the focused checks of what they touched and CI checks every push. With
+  `ci: none` it runs once more after the approval, before merge. `per-batch` also runs it after each
+  integrated batch of slices. The full e2e suite runs in verify-feature. Reuse a result only when the checked code, dependencies, configuration and
   environment are unchanged, and name the source result. Re-run affected checks when those inputs
   change or the evidence is missing or unreliable, and whenever a fresh run is explicitly required.
   A new commit alone does not require another identical local build; review and CI still bind the
@@ -200,6 +210,12 @@ check, record your own observations in the DoD or have the verifier produce a fr
 `NOT PROVED` line. Resolve human-only criteria with the user, a proved machine replacement or a dated
 waiver. A later change needs fresh evidence when it affects what the record covered.
 
+## Owner feedback on a candidate
+
+A change the owner asks for on a candidate is a review finding: fix it, run its focused check, and
+for UI open the changed screen through the browser MCP and walk the scenario before answering. The
+full `verify-feature` runs again before the next review handoff.
+
 ## Delivery
 
 For `--local-only`, finish the local handoff after verification. Review the complete worktree
@@ -213,7 +229,8 @@ again on resuming delivery. Follow its route through review, verdict, DoD and th
 
 Before every final answer — after the merge, at the handoff before it, or on a block — stop what this
 run started, as [runtime-cleanup.md](references/runtime-cleanup.md) says: TaskStop each background task, close the browser
-pages it opened, remove each container it created. What the user asked to keep running stays, and so
+pages it opened, remove each container it created. Call `peers_release` with key `run` once the run is
+merged, handed over or blocked, so the barriers stop. What the user asked to keep running stays, and so
 does a task the guard refuses to stop. The answer then carries one line:
 
 ```text
