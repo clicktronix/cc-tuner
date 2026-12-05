@@ -644,13 +644,14 @@ test('heavy: a step in another checkout than the plan is denied by its own list,
   expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other && make check' })).deny, 'heavy-the-list-is-the-step-checkout-s').toBeUndefined()
 })
 
-test('heavy: the ACK key names the checkout the step resolves to, so one checkout\'s key does not let another\'s command through', async ($, on) => {
+test('heavy: the ACK key names the checkout and the directory the step resolves to, so a key given in one does not let the command through in another', async ($, on) => {
   const { m } = running(on)
   m.repo('/w/other')
   m.put('/w/other/.claude/cc-tuner/heavy-commands', HEAVY)
   await claimRun($)
   const key = /CC_TUNER_ACK=([0-9a-f]{8})/.exec((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny ?? '')![1]!
-  expect((await $.tool.call({ tool: 'Bash', command: `cd . && CC_TUNER_ACK=${key} make check` })).deny, 'heavy-key-same-checkout-another-spelling').toBeUndefined()
+  expect((await $.tool.call({ tool: 'Bash', command: `cd . && CC_TUNER_ACK=${key} make check` })).deny, 'heavy-key-same-directory-another-spelling').toBeUndefined()
+  expect((await $.tool.call({ tool: 'Bash', command: `cd sub && CC_TUNER_ACK=${key} make check` })).deny, 'heavy-key-of-another-directory-of-the-checkout').toContain('CC_TUNER_ACK=')
   sessionCwd = '/w/other'
   expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} make check` })).deny, 'heavy-key-of-another-checkout').toContain('CC_TUNER_ACK=')
 })

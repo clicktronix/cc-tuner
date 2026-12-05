@@ -579,7 +579,8 @@ test('heavy: the denial names target_test, the heavy.sh form and the key of exac
   expect(deny).toContain('`bash t.sh`')
   expect(deny).toContain('`bash /cc/scripts/heavy.sh --weight 1 --label "<repo>: <what>" -- make check -j4`')
   const key = /CC_TUNER_ACK=([0-9a-f]{8})\.$/.exec(deny)![1]!
-  expect(heavyDenial([step('make check -j4', 'x')], [LIST], ['/w/r'], 'bash t.sh', [key], '/cc/scripts/heavy.sh'), 'heavy-the-key-passes-in-its-checkout').toBeUndefined()
+  expect(heavyDenial([step('make check -j4')], [LIST], ['/w/r'], 'bash t.sh', [key], '/cc/scripts/heavy.sh'), 'heavy-the-key-passes-where-it-was-given').toBeUndefined()
+  expect(heavyDenial([step('make check -j4', '/w/r/x')], [LIST], ['/w/r'], 'bash t.sh', [key], '/cc/scripts/heavy.sh'), 'heavy-the-key-is-the-directory-s-too').toContain('CC_TUNER_ACK=')
   expect(heavyDenial([step('make check -j4')], [LIST], ['/w/other'], 'bash t.sh', [key], '/cc/scripts/heavy.sh'), 'heavy-the-key-is-the-checkout-s').toContain('CC_TUNER_ACK=')
   expect(heavyDenial([step('make check')], [LIST], ['/w/r'], undefined, [], '/h.sh'), 'heavy-without-target-test').toContain('name the test file, node id or VAR=value')
 })

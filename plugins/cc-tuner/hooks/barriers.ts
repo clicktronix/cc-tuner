@@ -42,16 +42,17 @@ export function specOf(plan: string): string | undefined {
 
 export const heavySteps = (steps: readonly Step[], lists: readonly (string | undefined)[]) => steps.filter((s, i) => heavy(s, lists[i]))
 
-// Why the command may not run while this session holds a run record, or undefined. `lists` holds the list text of each
-// step's checkout (undefined when there is none or it could not be read) and `tops` that checkout; `targetTest` the
-// focused check of the plan in the heavy steps' checkout; `acks` the keys the command was prefixed with. The key covers
-// the heavy steps, each with the checkout it resolves to, so it lets exactly this command through there and nowhere else.
+// Why the command may not run while this session holds a run record, or undefined. Each step's `dir` is the directory it
+// runs in, resolved; `lists` holds the list text of each step's checkout (undefined when there is none or it could not be
+// read) and `tops` that checkout; `targetTest` the focused check of the plan in the heavy steps' checkout; `acks` the keys
+// the command was prefixed with. The key covers the heavy steps, each with its checkout and the directory it runs in, so it
+// lets exactly this command through there and nowhere else.
 export function heavyDenial(steps: readonly Step[], lists: readonly (string | undefined)[], tops: readonly (string | undefined)[],
   targetTest: string | undefined, acks: readonly string[], heavySh: string): string | undefined {
   const at = steps.flatMap((s, i) => (heavy(s, lists[i]) ? [i] : []))
   if (at.length === 0) return undefined
   const found = at.map(i => steps[i]!)
-  const key = crc32(['heavy', ...at.map(i => [tops[i] ?? steps[i]!.dir, ...steps[i]!.words].join('\0'))].join('\n'))
+  const key = crc32(['heavy', ...at.map(i => [tops[i] ?? '', steps[i]!.dir, ...steps[i]!.words].join('\0'))].join('\n'))
   if (acks.includes(key)) return undefined
   const command = found[0]!.words.join(' ')
   const focused = targetTest === undefined

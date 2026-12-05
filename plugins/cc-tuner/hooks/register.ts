@@ -629,7 +629,8 @@ async function heavyBarrier($: EngineInterface, parsed: Step[], given: string[])
   const plans = await p.runRecord()
   if (plans.length === 0) return undefined
   const cwd = await $.session.cwd()
-  const tops = await Promise.all(parsed.map(s => (s.dir === UNKNOWN ? undefined : p.where(join(cwd, s.dir)).then(w => w?.[0]))))
+  const placed = parsed.map(s => (s.dir === UNKNOWN ? s : { ...s, dir: join(cwd, s.dir) }))
+  const tops = await Promise.all(placed.map(s => (s.dir === UNKNOWN ? undefined : p.where(s.dir).then(w => w?.[0]))))
   const read = (path: string) => $.fs.read(path).catch(() => undefined)
   const lists = new Map<string, Promise<string | undefined>>()
   const texts = await Promise.all(tops.map(top => {
@@ -643,7 +644,7 @@ async function heavyBarrier($: EngineInterface, parsed: Step[], given: string[])
   const configs = top.size === 1 ? await Promise.all(plans.map(plan => planConfig($, plan))) : []
   const target = configs.find(c => c !== undefined && top.has(c.top))?.get('target_test')
   const root = (() => { try { return $.plugin.root } catch { return undefined } })()
-  return heavyDenial(parsed, texts, tops, target, given, `${root ?? '${CLAUDE_PLUGIN_ROOT}'}/scripts/heavy.sh`)
+  return heavyDenial(placed, texts, tops, target, given, `${root ?? '${CLAUDE_PLUGIN_ROOT}'}/scripts/heavy.sh`)
 }
 
 // While this session runs a plan, a slice task completes only on Evidence from this branch: the decision is barriers.ts's,
