@@ -78,7 +78,9 @@ Owned paths: plugins/cc-tuner/README.md
 Deciding check: bash tests/run.sh
 Delivers: a user learns what the barriers refuse, how to write .claude/cc-tuner/heavy-commands, the ACK way on and the new cadence
 
-- [ ] README describes the run record, both barriers, the list format and the visual: value
+- [x] README describes the run record, both barriers, the list format and the visual: value
+
+Evidence: bash tests/run.sh → every file PASS except test_peers.sh (a date-dependent ps start-time check, failing on days 1-9; fixed, rerun peers=0 210 PASS) @ dc9c7a1
 
 ## Verify
 - [ ] verify-feature record for the candidate
