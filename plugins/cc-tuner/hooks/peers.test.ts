@@ -669,7 +669,7 @@ test('close: a slice task without Evidence, or with a SHA off this branch, does 
   expect((await complete($, 't1')).deny, 'close-sha-off-branch').toContain('merge-base')
 })
 
-test('close: Evidence from this branch, another task, a failed TaskGet and an older plan complete', async ($, on) => {
+test('close: Evidence from this branch, another task and a failed TaskGet complete; a plan without any Evidence does not', async ($, on) => {
   const m = closing(on, EV_PLAN('\nEvidence: t → ok @ fff0000'), { t1: 'Slice 1 — A', t2: 'Verify the feature' })
   await claimRun($)
   expect((await complete($, 't1')).deny, 'close-evidence-on-branch').toBeUndefined()
@@ -677,7 +677,7 @@ test('close: Evidence from this branch, another task, a failed TaskGet and an ol
   expect((await complete($, 'gone')).deny, 'close-taskget-fails').toBeUndefined()
   expect((await $.tool.call({ tool: 'TaskUpdate', taskId: 't1', status: 'in_progress' })).deny, 'close-only-on-completed').toBeUndefined()
   m.put('/w/r/plan.md', '**Spec:** docs/spec.md\n\n## Slice 1 — A\nOwned paths: lib/\n- [x] a\n')
-  expect((await complete($, 't1')).deny, 'close-older-plan-without-evidence').toBeUndefined()
+  expect((await complete($, 't1')).deny, 'close-first-slice-of-a-plan-without-evidence').toContain('no Evidence line')
 })
 
 test('close: a worktree in place of a SHA counts only for an untracked, local-only plan; no run record lets it complete', async ($, on) => {

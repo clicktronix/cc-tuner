@@ -46,7 +46,7 @@ Deciding check: bash plugins/cc-tuner/tests/flow/test_mod.sh
 Delivers: TaskUpdate completed on "Slice <n> — " is denied until slice n has Evidence with a SHA in merge-base..HEAD; older plans without Evidence, other tasks and a failed TaskGet pass
 
 - [x] Missing Evidence and a SHA outside merge-base..HEAD are denied; a SHA inside passes
-- [x] A plan without Evidence lines, a non-slice task and a failed TaskGet pass; @ worktree passes only for an untracked (--local-only) plan
+- [x] A non-slice task and a failed TaskGet pass; a plan without any Evidence line is denied (found in verification); @ worktree passes only for an untracked (--local-only) plan
 
 Evidence: bash plugins/cc-tuner/tests/flow/test_mod.sh → mod=0, 211 module tests pass (2 close-denial tests FAIL before) @ 44a104c
 

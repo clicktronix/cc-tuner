@@ -69,11 +69,10 @@ export function evidenceOf(plan: string, n: number): string[] | undefined {
 const SHA = /^[0-9a-f]{7,40}$/
 
 // Why the task may not complete, or undefined. `branch`: the commits of merge-base(HEAD, target)..HEAD in the plan's
-// checkout; `local`: the plan is not tracked (a --local-only run), where Evidence names a worktree. A plan written
-// without any Evidence line comes from an older run and is let through.
+// checkout; `local`: the plan is not tracked (a --local-only run), where Evidence names a worktree.
 export function closeDenial(subject: string, plan: string, branch: readonly string[], local: boolean): string | undefined {
   const n = sliceOf(subject)
-  if (n === undefined || !/^Evidence:/m.test(plan)) return undefined
+  if (n === undefined) return undefined
   const at = evidenceOf(plan, n)
   if (at === undefined) return undefined
   if (at.length === 0) {
