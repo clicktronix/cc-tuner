@@ -94,6 +94,8 @@ Fixes: round 5 (Codex required round 4, REQUEST_CHANGES on c42cc61) → b5b70ce,
 
 Fixes: round 6 (Codex required round 5, REQUEST_CHANGES on 19c1f29) → 421f0bf, 82f269c, and the two cherry-picked fix commits — the barrier's scope narrowed to the run's checkouts (directory lists dropped), the ACK bound to the command text, one heading matcher for completion and progress, per-part coverage inside shell wrappers
 
+Fixes: round 7 (Codex required round 6, REQUEST_CHANGES on 6f0ed72) → da449a6, de36cf6, b114c99 and the test fix after them — ACK key on the exact command text, plan count from the run record with one unique-match rule, substitution bodies read by the per-part rule; a bash 3.2 case pattern inside $( ) had silently skipped the case table's shape check
+
 ## Verify
 - [ ] verify-feature record for the candidate
 
