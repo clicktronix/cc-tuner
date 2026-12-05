@@ -567,11 +567,10 @@ test('a step heavy.sh starts is marked heavy, through a shell and a wrapper too;
 })
 
 const LIST = '# entry points\nmake check\nuv run pytest  # the suite\n\n'
-const step = (command: string, dir = '') => ({ ...steps(command)[0]!, dir })
 
 test('heavy: an entry of the list plus only flags is heavy; a positional argument, a node id or VAR=value makes the step focused', () => {
   expect(heavyEntries(LIST)).toEqual([['make', 'check'], ['uv', 'run', 'pytest']])
-  const denied = (command: string, list?: string) => heavyDenial(steps(command), steps(command).map(() => list), steps(command).map(() => '/w/r'), 'bash t.sh', [], '/cc/scripts/heavy.sh')
+  const denied = (command: string, list?: string) => heavyDenial(command, steps(command), list, ['/w/r'], 'bash t.sh', [], '/cc/scripts/heavy.sh')
   for (const command of ['make check', 'make check -j4 --keep-going', 'uv run pytest -q', 'FOO=1 uv run pytest -q 2>&1', 'echo x | make check', 'timeout 60 make check']) {
     expect(denied(command, LIST), command).toContain('CC_TUNER_ACK=')
   }
@@ -590,20 +589,28 @@ test('heavy: the barrier denies exactly the rows of the shared case table marked
   expect(rows.length, 'heavy-cases-read').toBeGreaterThan(20)
   for (const [command, listed, denied] of rows) {
     const parsed = steps(command)
-    expect(heavySteps(parsed, parsed.map(() => list)).length > 0 ? 'yes' : 'no', command).toBe(denied)
+    expect(heavySteps(parsed, list).length > 0 ? 'yes' : 'no', command).toBe(denied)
     expect(denied === 'no' || listed === 'heavy', `a-denied-row-is-heavy: ${command}`).toBe(true)
   }
 })
 
-test('heavy: the denial names target_test, the heavy.sh form and the key of exactly this command, which lets it through', () => {
-  const deny = heavyDenial([step('make check -j4')], [LIST], ['/w/r'], 'bash t.sh', [], '/cc/scripts/heavy.sh')!
+test('heavy: the denial names target_test, the heavy.sh form and the key of exactly this command text and these checkouts, which lets it through', () => {
+  const denial = (command: string, checkouts: string[], acks: string[] = [], target: string | null = 'bash t.sh') =>
+    heavyDenial(command, steps(command), LIST, checkouts, target ?? undefined, acks, '/cc/scripts/heavy.sh')
+  const deny = denial('make check -j4', ['/w/r'])!
   expect(deny).toContain('`bash t.sh`')
   expect(deny).toContain('`bash /cc/scripts/heavy.sh --weight 1 --label "<repo>: <what>" -- make check -j4`')
   const key = /CC_TUNER_ACK=([0-9a-f]{8})\.$/.exec(deny)![1]!
-  expect(heavyDenial([step('make check -j4')], [LIST], ['/w/r'], 'bash t.sh', [key], '/cc/scripts/heavy.sh'), 'heavy-the-key-passes-where-it-was-given').toBeUndefined()
-  expect(heavyDenial([step('make check -j4', '/w/r/x')], [LIST], ['/w/r'], 'bash t.sh', [key], '/cc/scripts/heavy.sh'), 'heavy-the-key-is-the-directory-s-too').toContain('CC_TUNER_ACK=')
-  expect(heavyDenial([step('make check -j4')], [LIST], ['/w/other'], 'bash t.sh', [key], '/cc/scripts/heavy.sh'), 'heavy-the-key-is-the-checkout-s').toContain('CC_TUNER_ACK=')
-  expect(heavyDenial([step('make check')], [LIST], ['/w/r'], undefined, [], '/h.sh'), 'heavy-without-target-test').toContain('name the test file, node id or VAR=value')
+  expect(denial('make check -j4', ['/w/r'], [key]), 'heavy-the-key-passes-where-it-was-given').toBeUndefined()
+  expect(denial(`CC_TUNER_ACK=${key}   make  check -j4 `, ['/w/r'], [key]), 'heavy-the-key-ignores-ack-prefixes-and-whitespace').toBeUndefined()
+  expect(denial('true; make check -j4', ['/w/r'], [key]), 'heavy-the-key-is-the-command-text-s').toContain('CC_TUNER_ACK=')
+  expect(denial('make check -j4', ['/w/other'], [key]), 'heavy-the-key-is-the-checkouts-s').toContain('CC_TUNER_ACK=')
+  const flow = (command: string) => /CC_TUNER_ACK=([0-9a-f]{8})\.$/.exec(denial(command, ['/w/r'])!)![1]
+  expect(flow('false; make check'), 'heavy-the-key-of-another-control-flow').not.toBe(flow('false || make check'))
+  expect(denial('make check', ['/w/r'], [], null), 'heavy-without-target-test').toContain('name the test file, node id or VAR=value')
+  for (const command of ["bash -c 'cd /first || cd /fallback; make check'", 'cd /first || cd /fallback; make check']) {
+    expect(denial(command, ['/w/r']), `heavy-a-cd-inside-or-outside-bash-c-decides-alike: ${command}`).toContain('CC_TUNER_ACK=')
+  }
 })
 
 test('heavy: target_test is read from the Run config section only, and the plan names its spec', () => {
@@ -634,22 +641,23 @@ test('progress: ticked over total slices, and the slice tasks in progress', () =
   expect(progressOf([api, web], shared), 'progress-a-shared-task-names-its-repo').toBe('plan 0/2 · 2 in progress')
 })
 
-test('a slice task names its plan by the checkout\'s directory name, or by being the only plan with the slice', () => {
+test('a slice task names its plan by a slice heading, number and title, with [<repo>] leading the title in a run of several plans', () => {
   const api = { name: 'api', text: '## Slice 1 — A\n- [ ] a\n\n## Slice 2 — B\n- [ ] b\n' }
   const web = { name: 'web', text: '## Slice 1 — W\n- [ ] w\n' }
   const plans = [api, web]
-  expect(planOf('Slice 1 — [web] W', plans), 'plan-of-the-qualifier').toBe(web)
-  expect(planOf('Slice 1 — [api] A: details', plans), 'plan-of-the-qualifier-with-a-colon-in-the-title').toBe(api)
-  expect(planOf('Slice 1 — A', plans), 'plan-ambiguous-without-a-qualifier').toBeUndefined()
+  expect(planOf('Slice 1 — [web] W', plans), 'plan-of-the-heading-with-its-repo').toBe(web)
+  expect(planOf('Slice 2 - [api] B', plans), 'plan-any-separator').toBe(api)
+  expect(planOf('Slice 1 — A', plans), 'plan-several-plans-need-the-repo').toBeUndefined()
+  expect(planOf('Slice 2 — B', plans), 'plan-the-only-plan-with-the-slice-still-needs-the-repo').toBeUndefined()
   expect(planOf('Slice 1 — W, then [web]', plans), 'plan-a-bracket-inside-the-title-names-nothing').toBeUndefined()
-  expect(planOf('Slice 1 — [mobile] W', plans), 'plan-a-qualifier-naming-no-plan').toBeUndefined()
-  expect(planOf('Slice 2 — [web] B', plans), 'plan-the-named-plan-has-no-such-slice').toBeUndefined()
-  expect(planOf('Slice 2 — B', plans), 'plan-the-only-plan-with-the-slice').toBe(api)
+  expect(planOf('Slice 1 — [mobile] W', plans), 'plan-a-repo-naming-no-plan').toBeUndefined()
+  expect(planOf('Slice 2 — [web] B', plans), 'plan-the-named-plan-has-no-such-heading').toBeUndefined()
+  expect(planOf('Slice 1 — [api] A: details', plans), 'plan-another-title').toBeUndefined()
   expect(planOf('Slice 1 — A', [api]), 'plan-the-only-plan').toBe(api)
+  expect(planOf('Slice 1 — An obsolete title', [api]), 'plan-an-obsolete-title-names-nothing').toBeUndefined()
   expect(planOf('Verify the feature', plans), 'plan-no-slice-task').toBeUndefined()
-  expect(planOf('Slice 1 — [web] W', [web, { name: 'web', text: web.text }]), 'plan-a-qualifier-naming-two-checkouts').toBeUndefined()
+  expect(planOf('Slice 1 — [web] W', [web, { name: 'web', text: web.text }]), 'plan-a-heading-of-two-checkouts').toBeUndefined()
   expect(planOf('Slice 1 — web: W', plans), 'plan-a-colon-names-no-plan').toBeUndefined()
-  expect(planOf('Slice 2 — web: B', plans), 'plan-a-colon-is-part-of-the-title').toBe(api)
 })
 
 test('slices are read by plan-lint\'s rules: any separator it accepts, fenced blocks skipped, indented checkboxes counted', () => {
@@ -673,13 +681,11 @@ test('the spec header is read whole, as plan-lint reads it, and not from a fence
   expect(specOf('**Spec:**   \n')).toBeUndefined()
 })
 
-test('planOf: a colon is part of the title; a bracketed qualifier is read only in a run of several plans', () => {
-  const plan = (name: string) => ({ name, text: '## Slice 1 — A\nOwned paths: a\n- [ ] x\n' })
-  expect(planOf('Slice 1 — Fix: thing', [plan('api')])?.name, 'one-plan-reads-the-colon-as-title').toBe('api')
-  expect(planOf('Slice 1 — [web] thing', [plan('api')])?.name, 'one-plan-a-bracket-is-part-of-the-title').toBe('api')
-  expect(planOf('Slice 1 — [API] Wire route', [plan('api')])?.name, 'one-plan-reads-the-bracket-as-title').toBe('api')
-  expect(planOf('Slice 1 — [api] thing', [plan('api')])?.name, 'one-plan-matched-qualifier').toBe('api')
-  expect(planOf('Slice 1 — [web] thing', [plan('api'), plan('web')])?.name, 'several-plans-matched-qualifier').toBe('web')
+test('planOf: in a run of one plan the whole text after the separator is the title, a colon or a bracket included', () => {
+  const plan = (title: string) => ({ name: 'api', text: `## Slice 1 — ${title}\nOwned paths: a\n- [ ] x\n` })
+  expect(planOf('Slice 1 — Fix: thing', [plan('Fix: thing')])?.name, 'one-plan-a-colon-is-title').toBe('api')
+  expect(planOf('Slice 1 — [API] Wire route', [plan('[API] Wire route')])?.name, 'one-plan-a-bracketed-title-matches-its-heading').toBe('api')
+  expect(planOf('Slice 1 — [api] Wire route', [plan('Wire route')]), 'one-plan-a-bracket-is-no-repo').toBeUndefined()
 })
 
 test('close: a location in place of a SHA counts only in an untracked plan, and only as the plan\'s checkout or one of its worktrees', () => {

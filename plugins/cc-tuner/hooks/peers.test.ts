@@ -636,45 +636,53 @@ test('heavy: no run record, no list or an unreadable list lets the command run',
   expect(ran).toEqual(['make check', 'make check', 'make check'])
 })
 
-test('heavy: a step in another checkout than the plan is denied by its own list, without the plan\'s target_test', async ($, on) => {
+test('heavy: a step in another checkout is checked against the run\'s lists, never that checkout\'s own, and without the plan\'s target_test', async ($, on) => {
   const { m } = running(on)
   m.repo('/w/other')
   m.put('/w/other/.claude/cc-tuner/heavy-commands', 'npm test\n')
   await claimRun($)
-  const { deny } = await $.tool.call({ tool: 'Bash', command: 'cd /w/other && npm test' })
-  expect(deny).toContain('CC_TUNER_ACK=')
+  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other && npm test' })).deny, 'heavy-a-list-outside-the-run-does-not-concern-the-barrier').toBeUndefined()
+  const { deny } = await $.tool.call({ tool: 'Bash', command: 'cd /w/other && make check' })
+  expect(deny, 'heavy-the-plan-checkout-s-list-follows-the-step').toContain('CC_TUNER_ACK=')
   expect(deny).not.toContain('bash tests/focused.sh')
-  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other && make check' })).deny, 'heavy-the-session-checkout-s-list-counts-too').toContain('CC_TUNER_ACK=')
   expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other && yarn test' })).deny, 'heavy-listed-nowhere-runs').toBeUndefined()
 })
 
-test('heavy: a step is checked against the lists of the session checkout, its own checkout and every plan checkout, so a cd that may fail changes nothing', async ($, on) => {
+test('heavy: the lists consulted are the session checkout\'s and every plan checkout\'s, so where a cd leaves the shell, at the top or inside bash -c, does not matter', async ($, on) => {
   const { m } = running(on)
   for (const [repo, listed] of [['/w/first', 'npm test'], ['/w/fallback', 'yarn test'], ['/w/away', 'cargo test']] as const) {
     m.repo(repo)
     m.put(`${repo}/.claude/cc-tuner/heavy-commands`, `${listed}\n`)
   }
   await claimRun($)
-  for (const command of ['cd /w/first || cd /w/fallback; make check', 'cd /w/first || cd /w/fallback; npm test', 'cd /w/fallback || cd /w/first; npm test',
-    'cd /w/first || cd /w/fallback && yarn test', 'cd /other/missing || make check', 'cd /other/missing || true; make check', 'cd /w/away && make check']) {
+  for (const [inner, denied] of [['make check', true], ['npm test', false], ['yarn test', false]] as const) {
+    for (const command of [`cd /w/first || cd /w/fallback; ${inner}`, `bash -c 'cd /w/first || cd /w/fallback; ${inner}'`]) {
+      const { deny } = await $.tool.call({ tool: 'Bash', command })
+      if (denied) expect(deny, command).toContain('CC_TUNER_ACK=')
+      else expect(deny, command).toBeUndefined()
+    }
+  }
+  for (const command of ['cd /other/missing || make check', 'cd /other/missing || true; make check', 'cd /w/away && make check']) {
     expect((await $.tool.call({ tool: 'Bash', command })).deny, command).toContain('CC_TUNER_ACK=')
   }
-  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/first || cd /w/fallback; pnpm test' })).deny, 'heavy-listed-nowhere').toBeUndefined()
+  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/away && cargo test' })).deny, 'heavy-the-list-of-a-checkout-the-run-only-visits').toBeUndefined()
   sessionCwd = '/w/away'
   expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'heavy-the-plan-checkout-s-list-outside-it').toContain('CC_TUNER_ACK=')
   expect((await $.tool.call({ tool: 'Bash', command: 'cargo test' })).deny, 'heavy-the-session-checkout-s-list').toContain('CC_TUNER_ACK=')
 })
 
-test('heavy: the ACK key names the checkout and the directory the step resolves to, so a key given in one does not let the command through in another', async ($, on) => {
+test('heavy: the ACK key is the command text, its ACK prefixes stripped and whitespace normalized, with the consulted checkouts', async ($, on) => {
   const { m } = running(on)
   m.repo('/w/other')
   m.put('/w/other/.claude/cc-tuner/heavy-commands', HEAVY)
   await claimRun($)
-  const key = /CC_TUNER_ACK=([0-9a-f]{8})/.exec((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny ?? '')![1]!
-  expect((await $.tool.call({ tool: 'Bash', command: `cd . && CC_TUNER_ACK=${key} make check` })).deny, 'heavy-key-same-directory-another-spelling').toBeUndefined()
-  expect((await $.tool.call({ tool: 'Bash', command: `cd sub && CC_TUNER_ACK=${key} make check` })).deny, 'heavy-key-of-another-directory-of-the-checkout').toContain('CC_TUNER_ACK=')
+  const key = /CC_TUNER_ACK=([0-9a-f]{8})/.exec((await $.tool.call({ tool: 'Bash', command: 'false; make check' })).deny ?? '')![1]!
+  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key}  false;   make check` })).deny, 'heavy-key-whitespace-normalized').toBeUndefined()
+  expect((await $.tool.call({ tool: 'Bash', command: `false; CC_TUNER_ACK=${key} make check` })).deny, 'heavy-key-a-prefix-on-a-later-step').toBeUndefined()
+  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} false || make check` })).deny, 'heavy-key-another-control-flow').toContain('CC_TUNER_ACK=')
+  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} make check` })).deny, 'heavy-key-another-command').toContain('CC_TUNER_ACK=')
   sessionCwd = '/w/other'
-  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} make check` })).deny, 'heavy-key-of-another-checkout').toContain('CC_TUNER_ACK=')
+  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} false; make check` })).deny, 'heavy-key-of-other-consulted-checkouts').toContain('CC_TUNER_ACK=')
 })
 
 // --- the slice-close barrier: a slice task completes on Evidence from this branch ------------------------------
@@ -699,9 +707,12 @@ const complete = ($: { tool: { call(e: { tool: 'TaskUpdate'; taskId: string; sta
   $.tool.call({ tool: 'TaskUpdate', taskId, status: 'completed' })
 
 test('close: a slice task without Evidence, or with a SHA off this branch, does not complete', async ($, on) => {
-  const m = closing(on, EV_PLAN(''), { t1: 'Slice 1 — A' })
+  const m = closing(on, EV_PLAN(''), { t1: 'Slice 1 — A', t2: 'Slice 1 — An obsolete title', t3: 'Slice 1 — [API] Wire route' })
   await claimRun($)
   expect((await complete($, 't1')).deny, 'close-no-evidence').toContain('Evidence')
+  expect((await complete($, 't2')).deny, 'close-a-task-named-after-no-slice-heading-fails-open').toBeUndefined()
+  m.put('/w/r/plan.md', EV_PLAN('').replace('Slice 1 — A', 'Slice 1 — [API] Wire route'))
+  expect((await complete($, 't3')).deny, 'close-one-plan-a-bracketed-title-matches-its-heading').toContain('no Evidence line')
   m.put('/w/r/plan.md', EV_PLAN('\nEvidence: t → ok @ 9999999'))
   expect((await complete($, 't1')).deny, 'close-sha-off-branch').toContain('merge-base')
 })
@@ -776,7 +787,7 @@ function sharedRun(on: On) {
 
 test('run record: a shared task keeps every plan it claimed; each barrier reads the plan of its own checkout', async ($, on) => {
   const { m } = sharedRun(on)
-  const subjects: Record<string, string> = { t1: 'Slice 1 — [web] W', t2: 'Slice 1 — [api] A', t3: 'Slice 1 — A', t4: 'Slice 2 — B', t5: 'Slice 1 — W, then [web]', t6: 'Slice 1 — [mobile] W', t7: 'Slice 2 — [web] B', t8: 'Slice 1 — web: W', t9: 'Slice 2 — web: B' }
+  const subjects: Record<string, string> = { t1: 'Slice 1 — [web] W', t2: 'Slice 1 — [api] A', t3: 'Slice 1 — A', t4: 'Slice 2 — B', t5: 'Slice 1 — W, then [web]', t6: 'Slice 1 — [mobile] W', t7: 'Slice 2 — [web] B', t8: 'Slice 1 — web: W', t9: 'Slice 2 — web: B', t10: 'Slice 2 — [api] B' }
   on('tool.call', { tool: 'TaskGet' }, (_, e) => ({ result: { task: { id: String(e.taskId), subject: subjects[String(e.taskId)]!, description: '', status: 'in_progress' as const, blocks: [], blockedBy: [] } } }))
   on('tool.call', { tool: 'TaskUpdate' }, (_, e) => ({ result: { success: true, taskId: String(e.taskId), updatedFields: ['status'] } }))
   const lines: (string | undefined)[] = []
@@ -793,12 +804,13 @@ test('run record: a shared task keeps every plan it claimed; each barrier reads 
   expect((await complete($, 't1')).deny, 'shared-close-the-checkout-named-in-the-subject').toContain('no Evidence line')
   expect((await complete($, 't2')).deny, 'shared-close-the-named-plan-s-evidence').toBeUndefined()
   expect((await complete($, 't3')).deny, 'shared-close-ambiguous-fails-open').toBeUndefined()
-  expect((await complete($, 't4')).deny, 'shared-close-the-only-plan-with-the-slice').toContain('no Evidence line')
+  expect((await complete($, 't4')).deny, 'shared-close-without-the-repo-names-no-heading-fails-open').toBeUndefined()
   expect((await complete($, 't5')).deny, 'shared-close-a-bracket-inside-the-title-is-no-qualifier').toBeUndefined()
   expect((await complete($, 't6')).deny, 'shared-close-a-qualifier-naming-no-plan-fails-open').toBeUndefined()
   expect((await complete($, 't7')).deny, 'shared-close-the-named-plan-without-the-slice-fails-open').toBeUndefined()
   expect((await complete($, 't8')).deny, 'shared-close-a-colon-names-no-plan').toBeUndefined()
-  expect((await complete($, 't9')).deny, 'shared-close-a-colon-is-part-of-the-title').toContain('no Evidence line')
+  expect((await complete($, 't9')).deny, 'shared-close-a-colon-is-part-of-the-title-so-names-no-heading').toBeUndefined()
+  expect((await complete($, 't10')).deny, 'shared-close-the-heading-with-its-repo').toContain('no Evidence line')
   expect((await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })).result, 'shared-release-names-every-plan').toContain('/w/web/plan.md')
   expect(m.rec('e1').runs, 'shared-release-clears-all').toBeUndefined()
   expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'shared-released-lets-it-run').toBeUndefined()

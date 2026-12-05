@@ -631,36 +631,32 @@ async function planConfig($: EngineInterface, plan: string) {
 }
 
 // While this session runs a plan (its run record), a heavy check that heavy.sh does not start is refused, for the main
-// loop and every subagent alike: the decision is barriers.ts's, from the target_test of the run's plan in the heavy steps'
-// checkout and the union of the lists of every checkout the command may touch: the session's, each plan's, and that of
-// every directory a command of it runs in (`dirs`, a `cd` included), so a `cd` that may fail cannot move a step out
-// from under a list. A list or a plan that cannot be read lets the call run; a record that cannot be read is a failure of
-// the guard's.
-async function heavyBarrier($: EngineInterface, parsed: Step[], dirs: string[], given: string[]): Promise<string | undefined> {
+// loop and every subagent alike: the decision is barriers.ts's. The barrier protects this run's heavy checks, so the lists
+// it consults are those of the session's checkout and of every plan's checkout, wherever the command goes; target_test is
+// that of the run's plan in the heavy steps' checkout. A list or a plan that cannot be read lets the call run; a record
+// that cannot be read is a failure of the guard's.
+async function heavyBarrier($: EngineInterface, command: string, parsed: Step[], given: string[]): Promise<string | undefined> {
   const p = peersOf($)
   const plans = await p.runRecord()
   if (plans.length === 0) return undefined
   const cwd = await $.session.cwd()
-  const placed = parsed.map(s => (s.dir === UNKNOWN ? s : { ...s, dir: join(cwd, s.dir) }))
-  const topOf = (dir: string) => (dir === UNKNOWN ? undefined : p.where(join(cwd, dir)).then(w => w?.[0]))
-  const tops = await Promise.all(placed.map(s => topOf(s.dir)))
-  const others = await Promise.all([cwd, ...plans.map(dirOf), ...dirs].map(topOf))
-  const checkouts = [...new Set([...tops, ...others].filter(t => t !== undefined))].sort()
+  const topOf = (dir: string) => p.where(join(cwd, dir)).then(w => w?.[0])
+  const checkouts = [...new Set((await Promise.all([cwd, ...plans.map(dirOf)].map(topOf))).filter(t => t !== undefined))].sort()
   const texts = (await Promise.all(checkouts.map(top => $.fs.read(`${top}/${HEAVY_LIST}`).catch(() => undefined)))).filter(t => t !== undefined)
   const list = texts.length === 0 ? undefined : texts.join('\n')
-  const found = heavySteps(placed, placed.map(() => list))
+  const found = heavySteps(parsed, list)
   if (found.length === 0) return undefined
-  const top = new Set(found.map(s => tops[placed.indexOf(s)]))
+  const top = new Set(await Promise.all(found.map(s => (s.dir === UNKNOWN ? undefined : topOf(s.dir)))))
   const configs = top.size === 1 ? await Promise.all(plans.map(plan => planConfig($, plan))) : []
   const target = configs.find(c => c !== undefined && top.has(c.top))?.get('target_test')
   const root = (() => { try { return $.plugin.root } catch { return undefined } })()
-  return heavyDenial(placed, placed.map(() => list), placed.map(() => checkouts.join('\n')), target, given, `${root ?? '${CLAUDE_PLUGIN_ROOT}'}/scripts/heavy.sh`)
+  return heavyDenial(command, parsed, list, checkouts, target, given, `${root ?? '${CLAUDE_PLUGIN_ROOT}'}/scripts/heavy.sh`)
 }
 
 // While this session runs a plan, a slice task completes only on Evidence from this branch: the decision is barriers.ts's,
 // from the task's subject (TaskGet, or the subject the same call sets), the plan, and the branch's commits. Of a shared
-// task's plans the one planOf picks is checked. A task that cannot be read, or a slice no single plan answers for, lets
-// the call run.
+// task's plans the one planOf picks, by the slice heading the task is named after, is checked. A task that cannot be read,
+// or one named after no single plan's slice heading, lets the call run.
 async function closeBarrier($: EngineInterface, taskId: string, subject: string | undefined): Promise<string | undefined> {
   const p = peersOf($)
   const plans = await p.runRecord()
@@ -740,7 +736,7 @@ export const register: Register = on => {
     const parsed = steps(command, home)
     // The barrier reads the session's record first, so a failure there is the guard's: said once, then left alone.
     let faulted: Verdict | undefined
-    const heavy = resting() ? undefined : await heavyBarrier($, parsed, commands(command, '', '', 0, home).map(s => s.dir), acks(e.command)).catch(async (err: unknown) => { faulted = await fault($, err, true); return undefined })
+    const heavy = resting() ? undefined : await heavyBarrier($, e.command, parsed, acks(e.command)).catch(async (err: unknown) => { faulted = await fault($, err, true); return undefined })
     if (heavy !== undefined) return { deny: heavy }
     const before = faulted ?? await guard($, { phase: 'before', tool: 'Bash', steps: parsed, acks: acks(e.command) })
     if (before?.decision === 'stop') return { deny: before.reason ?? 'cc-tuner: stopped' }

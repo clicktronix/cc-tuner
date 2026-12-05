@@ -10,7 +10,7 @@ export function heavyEntries(text: string): string[][] {
   return text.split('\n').map(line => line.replace(/#.*/, '').trim().split(/\s+/).filter(Boolean)).filter(words => words.length > 0)
 }
 
-// A step is heavy when it is an entry of its checkout's list plus only flags (redirects and pipes are not words of a
+// A step is heavy when it is an entry of the run's lists plus only flags (redirects and pipes are not words of a
 // step): a positional argument, a node id or a VAR=value names what to run and makes it focused. A step heavy.sh
 // starts already runs in a slot.
 // A number after a flag is the flag's value (`-n 4`, `--maxfail 1`), not a selection.
@@ -40,27 +40,28 @@ export function specOf(plan: string): string | undefined {
   return line?.slice('**Spec:**'.length).trim().replace(/^(\.\/)+/, '') || undefined
 }
 
-export const heavySteps = (steps: readonly Step[], lists: readonly (string | undefined)[]) => steps.filter((s, i) => heavy(s, lists[i]))
+export const heavySteps = (steps: readonly Step[], list: string | undefined) => steps.filter(s => heavy(s, list))
 
-// Why the command may not run while this session holds a run record, or undefined. Each step's `dir` is the directory it
-// runs in, resolved; `lists` holds the list text of each step's checkout (undefined when there is none or it could not be
-// read) and `tops` that checkout; `targetTest` the focused check of the plan in the heavy steps' checkout; `acks` the keys
-// the command was prefixed with. The key covers the heavy steps, each with its checkout and the directory it runs in, so it
-// lets exactly this command through there and nowhere else.
-export function heavyDenial(steps: readonly Step[], lists: readonly (string | undefined)[], tops: readonly (string | undefined)[],
+// The command text an ACK key covers: its CC_TUNER_ACK prefixes stripped, its whitespace normalized.
+const acked = (command: string) => command.replace(/(^|\s)CC_TUNER_ACK=[0-9a-f]{8}(?=\s|$)/g, ' ').trim().split(/\s+/).join(' ')
+
+// Why the command may not run while this session holds a run record, or undefined. `list` holds the lists of the checkouts
+// the run consults (`checkouts`), joined, or undefined when none could be read; `targetTest` the focused check of the plan in
+// the heavy steps' checkout; `acks` the keys the command was prefixed with. The key covers the command text and the
+// consulted checkouts, so it lets exactly this command through in this run and nowhere else.
+export function heavyDenial(command: string, steps: readonly Step[], list: string | undefined, checkouts: readonly string[],
   targetTest: string | undefined, acks: readonly string[], heavySh: string): string | undefined {
-  const at = steps.flatMap((s, i) => (heavy(s, lists[i]) ? [i] : []))
-  if (at.length === 0) return undefined
-  const found = at.map(i => steps[i]!)
-  const key = crc32(['heavy', ...at.map(i => [tops[i] ?? '', steps[i]!.dir, ...steps[i]!.words].join('\0'))].join('\n'))
+  const found = heavySteps(steps, list)
+  if (found.length === 0) return undefined
+  const key = crc32(['heavy', acked(command), ...checkouts].join('\n'))
   if (acks.includes(key)) return undefined
-  const command = found[0]!.words.join(' ')
+  const heavyCommand = found[0]!.words.join(' ')
   const focused = targetTest === undefined
     ? 'Run a focused command instead: name the test file, node id or VAR=value it checks.'
     : `Run the plan's focused check instead: \`${targetTest}\`.`
-  return `cc-tuner: \`${command}\` is a heavy check (${HEAVY_LIST}), and this session is running a plan, where a heavy check runs ` +
+  return `cc-tuner: \`${heavyCommand}\` is a heavy check (${HEAVY_LIST}), and this session is running a plan, where a heavy check runs ` +
     `once per candidate through the machine's slots. ${focused} When the heavy check is due, run it as ` +
-    `\`bash ${heavySh} --weight 1 --label "<repo>: <what>" -- ${command}\`. If it must run as written now, rerun it prefixed CC_TUNER_ACK=${key}.`
+    `\`bash ${heavySh} --weight 1 --label "<repo>: <what>" -- ${heavyCommand}\`. If it must run as written now, rerun it prefixed CC_TUNER_ACK=${key}.`
 }
 
 // The slice a task stands for: run names each slice task `Slice <n> — <title>`, with any separator plan-lint accepts in a
@@ -68,20 +69,17 @@ export function heavyDenial(steps: readonly Step[], lists: readonly (string | un
 const SLICE_TASK = /^Slice[ \t]+(\d+)[ \t]+(?:-|—|–|:)[ \t]*(\S.*)$/
 export const sliceOf = (subject: string) => { const n = SLICE_TASK.exec(subject)?.[1]; return n === undefined ? undefined : Number(n) }
 
-// The `[<repo>]` that leads a slice task's title, read only in a run of several plans: with one plan the whole text after
-// the separator is the title.
-const qualifier = (subject: string, plans: number) => (plans > 1 ? /^\[([^\]]+)\]/.exec(SLICE_TASK.exec(subject)?.[2] ?? '')?.[1] : undefined)
+// Whether a slice task is named after a slice heading of the plan, number and title; in a run of several plans the title
+// leads with `[<repo>]`, the plan's checkout directory name.
+const named = (subject: string, plan: { name: string; text: string }, several: boolean) => {
+  const m = SLICE_TASK.exec(subject)
+  return m !== null && planSlices(plan.text).some(s => `${s.n}` === m[1] && `${several ? `[${plan.name}] ` : ''}${s.title}` === m[2]!.trim())
+}
 
-// Of the plans a run works, each with its checkout's directory name, the one a slice task answers to: the plan its
-// bracketed qualifier names, else the only plan with that slice. A qualifier that names no plan or several, a named plan
-// without the slice, or a slice several plans have and no qualifier picks none: another plan's evidence never decides.
+// Of the plans a run works, each with its checkout's directory name, the one a slice task answers to: the only plan with a
+// slice heading the task is named after. None or several pick none: another plan's evidence never decides.
 export function planOf<T extends { name: string; text: string }>(subject: string, plans: readonly T[]): T | undefined {
-  const n = sliceOf(subject)
-  if (n === undefined) return undefined
-  const repo = qualifier(subject, plans.length)
-  const named = repo === undefined ? plans : plans.filter(p => p.name === repo)
-  if (repo !== undefined && named.length !== 1) return undefined
-  const found = named.filter(p => evidenceOf(p.text, n) !== undefined)
+  const found = plans.filter(p => named(subject, p, plans.length > 1))
   return found.length === 1 ? found[0] : undefined
 }
 
@@ -125,8 +123,6 @@ export function progressOf(plans: readonly { name: string; text: string }[], tas
   const slices = plans.flatMap(p => planSlices(p.text))
   if (slices.length === 0) return ''
   const ticked = slices.filter(s => s.total > 0 && s.done === s.total).length
-  const names = new Set(plans.flatMap(p => planSlices(p.text).map(s => `${s.n}\0${plans.length > 1 ? `[${p.name}] ` : ''}${s.title}`)))
-  const named = (subject: string) => { const m = SLICE_TASK.exec(subject); return m !== null && names.has(`${m[1]}\0${m[2]!.trim()}`) }
-  const running = tasks?.filter(t => t.status === 'in_progress' && named(t.subject)).length ?? 0
+  const running = tasks?.filter(t => t.status === 'in_progress' && plans.some(p => named(t.subject, p, plans.length > 1))).length ?? 0
   return `plan ${ticked}/${slices.length}${running > 0 ? ` · ${running} in progress` : ''}`
 }
