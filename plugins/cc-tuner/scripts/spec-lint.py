@@ -295,14 +295,14 @@ def lead(words):
     return at
 
 
-def steps(words):
-    """The commands one stage runs, as the barrier unwraps them: a cd runs none; env, timeout, nice, nohup and xargs run
-    the command after them; bash -c runs its text; heavy.sh runs the command after --."""
+def unwrap(words):
+    """The command one stage runs, as the barrier unwraps it: ("run", words), ("shell", text) for bash -c, or None for a
+    cd or nothing. env, timeout, nice, nohup and xargs run the command after them; heavy.sh runs the command after --."""
     words = words[lead(words):]
     while words:
         name, args = os.path.basename(words[0]), words[1:]
         if name == "cd":
-            return []
+            return None
         if name == "env":
             at = 0
             while at < len(args) and (args[at].startswith("-") or ASSIGNMENT.match(args[at])):
@@ -331,20 +331,33 @@ def steps(words):
             flag = next((at for at, arg in enumerate(args) if re.fullmatch(r"-[a-z]*c[a-z]*", arg)), None)
             if flag is None or flag + 1 >= len(args):
                 break
-            return [inner for _, stages in command_parts(args[flag + 1]) for stage in stages for inner in steps(stage)]
+            return ("shell", args[flag + 1])
         else:
             break
         words = words[lead(words):]
-    return [words] if words else []
+    return ("run", words) if words else None
 
 
-def is_heavy(stages, entries):
-    """Whether a step of the part runs a heavy command: an entry plus only flags. heavy.sh starting it changes when it
-    runs, not what it covers, so a step in a slot counts too; whether the barrier lets it run is the barrier's question."""
-    return any(
-        any(words[:len(entry)] == entry and flags_only(words[len(entry):]) for entry in entries)
-        for stage in stages for words in steps(stage)
-    )
+def is_heavy(stages, entries, whole=False):
+    """Whether a stage of the part runs a heavy command: an entry plus only flags. heavy.sh starting it changes when it
+    runs, not what it covers, so a step in a slot counts too; whether the barrier lets it run is the barrier's question.
+    With whole (full_test's question), a shell wrapper counts only when its text covers by the top level's rule."""
+    for stage in stages:
+        found = unwrap(stage)
+        if found is None:
+            continue
+        kind, value = found
+        if kind == "shell" and (covers(value, entries) if whole else any(is_heavy(s, entries) for _, s in command_parts(value))):
+            return True
+        if kind == "run" and any(value[:len(entry)] == entry and flags_only(value[len(entry):]) for entry in entries):
+            return True
+    return False
+
+
+def covers(text, entries):
+    """Whether the shell text covers full_test: every part that runs a command runs a heavy one, and one does."""
+    parts = [stages for _, stages in command_parts(text) if runs_something(stages)]
+    return bool(parts) and all(is_heavy(stages, entries, True) for stages in parts)
 
 
 def flags_only(words):
@@ -369,7 +382,7 @@ def run_config_value(lines, key):
 
 def runs_something(stages):
     """Whether the part runs a command: a part that only changes directory picks it for the next one."""
-    return any(steps(stage) for stage in stages)
+    return any(unwrap(stage) is not None for stage in stages)
 
 
 def check_run_config(text):
@@ -388,9 +401,9 @@ def check_run_config(text):
     full_test, target_test = run_config_value(config, "full_test"), run_config_value(config, "target_test")
     full_parts = command_parts(full_test)
     for part, stages in full_parts:
-        if runs_something(stages) and not is_heavy(stages, entries):
+        if runs_something(stages) and not is_heavy(stages, entries, True):
             errors.append(f"full_test is not covered by {HEAVY_LIST}: {part}")
-    if full_test and not any(is_heavy(stages, entries) for _, stages in full_parts):
+    if full_test and not any(is_heavy(stages, entries, True) for _, stages in full_parts):
         errors.append(f"full_test runs no heavy command of {HEAVY_LIST}: {full_test}")
     for part, stages in command_parts(target_test):
         if is_heavy(stages, entries):

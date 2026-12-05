@@ -226,6 +226,15 @@ check "a-code-span-around-full-test-is-dropped" "rc=0" "$(lint "$(cfg ok9 '`make
 # A full_test that only changes directory runs nothing heavy.
 refused "a-cd-alone-is-no-full-test" "full_test runs no heavy command of .claude/cc-tuner/heavy-commands: cd ." \
   "$(lint "$(cfg bad13 'cd .' 'bash tests/flow/test_x.sh')")"
+# A heavy command reached only after || covers no full_test, at the top level or inside a shell wrapper: the wrapper's
+# text is read by the same per-part rule, a cd part skipped.
+refused "a-heavy-command-after-or-covers-nothing" "full_test is not covered by .claude/cc-tuner/heavy-commands: true" \
+  "$(lint "$(cfg bad14 'true || make check' 'bash tests/flow/test_x.sh')")"
+refused "a-wrapper-heavy-command-after-or-covers-nothing" "full_test is not covered by .claude/cc-tuner/heavy-commands: bash -c 'true || make check'" \
+  "$(lint "$(cfg bad15 "bash -c 'true || make check'" 'bash tests/flow/test_x.sh')")"
+check "a-wrapper-cd-part-is-skipped" "rc=0" "$(lint "$(cfg ok10 "bash -c 'cd /other/missing || make check'" 'bash tests/flow/test_x.sh')")"
+refused "a-wrapper-heavy-after-or-is-still-heavy-as-target" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: bash -c 'true || make check'" \
+  "$(lint "$(cfg bad16 'make check' "bash -c 'true || make check'")")"
 
 # The case table hooks/register.test.ts drives the barrier through: its second column is what the command runs, the
 # lint's question, so the lint and the barrier cannot drift apart. A heavy row is refused as target_test and covers
