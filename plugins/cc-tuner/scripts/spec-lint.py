@@ -17,7 +17,7 @@ call this, so a spec written before the section existed still runs.
     Research: <path>[, <path>...] | not needed — <reason>
     Glossary: <path to a GLOSSARY.md> | unchanged — <reason>
     ADR: <path under an adr/ directory>[, <path>...] | none — <reason>
-    Prototype: prototype/<name> | not needed — <reason>
+    Prototype: prototype/<name> | visual: <path>.html | not needed — <reason>
     Seams: <where the acceptance tests drive the change>
     Modules: <modules added or whose interface moves> | unchanged — <reason>
 
@@ -132,6 +132,13 @@ def check_branch(value):
         errors.append(f"Prototype: there is no branch named {name}")
 
 
+def check_visual(path, changed):
+    if not path.endswith(".html"):
+        errors.append(f"Prototype: a visual spec is one .html page the owner opens: {path}")
+        return
+    check_paths("Prototype", path, changed)
+
+
 def heavy_entries():
     if not os.path.isfile(HEAVY_LIST):
         return None
@@ -240,6 +247,8 @@ def main(argv):
             continue
         if kind == "paths":
             check_paths(field, value, changed)
+        elif kind == "branch" and value.startswith("visual:"):
+            check_visual(value[len("visual:"):].strip(), changed)
         elif kind == "branch":
             check_branch(value)
 

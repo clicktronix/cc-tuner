@@ -68,6 +68,8 @@ fi
 need "run-names-slice-tasks"              'Slice <n> — <title>' "$RUN"
 need "run-releases-the-run-record"        '`peers_release` with key `run`' "$RUN"
 # Fix batches have no slice; their line keeps the finding classes the converging-review rule compares.
+# spec-lint.py reads the visual value; the template is where /spec learns it exists.
+need "spec-template-offers-a-visual"      'Prototype: prototype/<name> | visual: <path>.html | not needed — <reason>' "$SPEC_TEMPLATE"
 need "delivery-records-fix-batches"       'Fixes: round <n> → <commits> — <finding classes>' "$DELIVERY"
 # merge.sh reads these tags (tests/flow/test_merge.sh); the producer has to keep writing them, and the
 # publisher has to post what the producer wrote rather than a record of its own.
