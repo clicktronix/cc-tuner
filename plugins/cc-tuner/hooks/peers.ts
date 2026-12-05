@@ -42,10 +42,11 @@ export const UNKNOWN = '\0'
 // op joins a step to the one before it: `&&`, `||`, `;` or `|`, empty for the first.
 // config: git configuration the step gives itself; place: what points its git at another repository or index.
 // assumed: `dir` holds only if a `cd` the step does not wait on succeeded; outputs: the files its redirections write,
-// named from the cwd; heavy: heavy.sh starts it, in one of the machine's slots.
+// named from the cwd; heavy: heavy.sh starts it, in one of the machine's slots; from: the other directories it may run in,
+// where the shell stays if a `cd` the step does not wait on failed.
 export interface Step {
   words: string[]; dir: string; op: string; writes: boolean; scope?: number; config?: string[]; place?: string[]
-  assumed?: boolean; outputs?: string[]; heavy?: boolean
+  assumed?: boolean; outputs?: string[]; heavy?: boolean; from?: string[]
 }
 export interface Event {
   session_id?: string; phase: 'before' | 'after' | 'start'; tool?: string; cwd: string

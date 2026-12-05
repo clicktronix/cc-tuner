@@ -695,3 +695,18 @@ test('close: a location in place of a SHA counts only in an untracked plan, and 
   }
   expect(closeDenial('Slice 1 — A', plan('/w/wt 1'), [], undefined), 'close-a-worktree-in-a-tracked-plan').toContain('merge-base')
 })
+
+test('a cd the later steps do not wait on leaves them in either directory: the step keeps where the shell may be instead', () => {
+  const where = (command: string) => { const s = steps(command, '/home/u').at(-1)!; return [s.dir, [...s.from ?? []].sort()] }
+  for (const [command, dir, from] of [
+    ['cd /other/missing || true; make check', '/other/missing', ['']], ['cd x; make check', 'x', ['']], ['cd x\nmake check', 'x', ['']],
+    ['cd x && git status; make check', 'x', ['']], ['cd x && git status || make check', 'x', ['']], ['cd x || true && make check', 'x', ['']],
+    ['cd a; cd b; make check', 'a/b', ['', 'a', 'b']], ['cd a && cd b; make check', 'a/b', ['', 'a']], ['cd a && cd x || make check', 'a', ['']],
+    ['cd "$X"; make check', UNKNOWN, ['']], ["bash -c 'cd x; make check'", 'x', ['']], ['cd x; git -C y status', 'x/y', ['y']],
+    ['cd x; echo "$(make check)"', 'x', ['']], ['cd x; echo `make check`', 'x', ['']],
+  ] as const) expect(where(command), command).toEqual([dir, [...from]])
+  for (const command of ['make check', 'cd x && make check', 'cd /abs && make check', 'cd a; cd /abs && make check', '(cd x; git status); make check',
+    'cd x | make check', 'cd x || make check', 'cd x && cd y && make check']) {
+    expect(steps(command).at(-1)!.from, `only-one-directory: ${command}`).toBeUndefined()
+  }
+})

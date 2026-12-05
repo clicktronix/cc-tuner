@@ -646,6 +646,12 @@ test('heavy: a step in another checkout than the plan is denied by its own list,
   expect(deny).not.toContain('bash tests/focused.sh')
   expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other && make check' })).deny, 'heavy-the-list-is-the-step-checkout-s').toBeUndefined()
   expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other || make check' })).deny, 'heavy-the-or-branch-of-a-cd-runs-where-it-started').toContain('bash tests/focused.sh')
+  const either = await $.tool.call({ tool: 'Bash', command: 'cd /w/other || true; make check' })
+  expect(either.deny, 'heavy-after-a-cd-it-does-not-wait-on-the-step-is-checked-in-both-checkouts').toContain('bash tests/focused.sh')
+  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other; make check' })).deny, 'heavy-after-a-cd-joined-by-a-semicolon').toContain('CC_TUNER_ACK=')
+  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other; npm test' })).deny, 'heavy-under-the-other-checkout-s-list').toContain('CC_TUNER_ACK=')
+  const key = /CC_TUNER_ACK=([0-9a-f]{8})/.exec(either.deny ?? '')![1]!
+  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} cd /w/other || true; make check` })).deny, 'heavy-the-key-lets-the-command-through').toBeUndefined()
 })
 
 test('heavy: the ACK key names the checkout and the directory the step resolves to, so a key given in one does not let the command through in another', async ($, on) => {
