@@ -10,9 +10,9 @@ in command hooks: its `tool.call` input carries `agentId` inside a subagent and 
 the model as an error, the effect of exit 2 (research notes). Pure decisions go to a new module
 `hooks/barriers.ts`; `register.ts` only adapts engine events to it, as it does for `peers.ts`.
 
-- *Run record.* `peers.ts` keeps `run: <absolute plan path>` in this session's record on disk: set
-  by `peers_claim` of a plan and kept when the plan has no open Owned paths left (the claim itself
-  still goes), cleared by `peers_release run` at Ending the run and by a session end that starts a new
+- *Run record.* `peers.ts` keeps every plan this session claimed (`runs`, one per checkout in a
+  shared task) in its record on disk: added by `peers_claim` of a plan and kept when the plan has no open Owned paths left (the claim itself
+  still goes), cleared by `peers_release {run: true}` at Ending the run and by a session end that starts a new
   conversation (`/clear`, `/resume`, logout); an exit leaves it for the resume to adopt. It
   survives a module reload and a resume, so verify, review rounds, fix batches and chat fixes stay
   covered.
@@ -22,7 +22,7 @@ the model as an error, the effect of exit 2 (research notes). Pure decisions go 
   `VAR=value` makes the step focused and lets it run. A step that is a `heavy.sh … --` call runs:
   `unwrap` marks such steps on `Step` instead of erasing the wrapper. The deny names the plan's
   `target_test` (from the plan of the same checkout; otherwise none), the `heavy.sh` form and a
-  `CC_TUNER_ACK=<key>` prefix that lets that exact command (its heavy steps and their directories)
+  `CC_TUNER_ACK=<key>` prefix that lets that exact command (its heavy steps and their checkouts)
   through, as the peers guard's keys do. No run record, no list, or an unreadable list → the call runs (fail
   open, as the peers guard fails).
 - *Heavy-command list.* `.claude/cc-tuner/heavy-commands` in the target repository, committed, one
@@ -96,12 +96,12 @@ Modules: hooks/barriers.ts added behind register.ts (heavyDenial(steps, list, ta
 ## Acceptance criteria
 - [ ] [machine] With a run record and a list naming `make check` and `uv run pytest`, a subagent `cd x && make check 2>&1 | tail` and `uv run pytest -q` are denied with the target_test and an ACK key in the reason; `uv run pytest tests/x.py` and `make test TEST_PATH=y` run — checked by: bash plugins/cc-tuner/tests/flow/test_mod.sh
 - [ ] [machine] The same commands from the main loop behave the same; `bash …/heavy.sh --weight 1 --label l -- make check` and the ACK-prefixed command run; no run record or no list → runs — checked by: bash plugins/cc-tuner/tests/flow/test_mod.sh
-- [ ] [machine] The run record is set by peers_claim, survives the plan's last tick and a new Peers instance, and is cleared by peers_release run and session end — checked by: bash plugins/cc-tuner/tests/flow/test_mod.sh
+- [ ] [machine] The run record is set by peers_claim, survives the plan's last tick and a new Peers instance, and is cleared by peers_release {run: true} and session end — checked by: bash plugins/cc-tuner/tests/flow/test_mod.sh
 - [ ] [machine] TaskUpdate completed on `Slice 2 — x` is denied without Evidence and with a SHA outside merge-base..HEAD, allowed with one inside it, for a non-slice task and a failed TaskGet; a plan without any Evidence line is denied too — checked by: bash plugins/cc-tuner/tests/flow/test_mod.sh
 - [ ] [machine] doctor.sh prints WARN for a repository without .claude/cc-tuner/heavy-commands and ok with it — checked by: bash plugins/cc-tuner/tests/setup/test_doctor.sh
 - [ ] [machine] spec-lint.py design refuses full_test not covered and target_test covered by an existing list, accepts `visual: <changed html>`, refuses an unchanged or missing one — checked by: bash plugins/cc-tuner/tests/flow/test_spec_lint.sh
 - [ ] [machine] The statusline renders `plan 3/7 · 2 in progress` from the module's progress file and drops it when the run record is cleared — checked by: bash plugins/cc-tuner/tests/flow/test_statusline.sh
-- [ ] [machine] run/SKILL.md no longer says "once after each batch of review fixes"; the slice task subject `Slice <n> — `, `peers_release run`, the `Fixes: round` line and the `visual:` value are pinned — checked by: bash plugins/cc-tuner/tests/contract/test_contract.sh
+- [ ] [machine] run/SKILL.md no longer says "once after each batch of review fixes"; the slice task subject `Slice <n> — `, `peers_release` with `run: true`, the `Fixes: round` line and the `visual:` value are pinned — checked by: bash plugins/cc-tuner/tests/contract/test_contract.sh
 
 ## Test plan
 - Regression test: new cases in hooks/register.test.ts and tests/flow/test_spec_lint.sh, test_doctor.sh, test_statusline.sh, test_contract.sh
