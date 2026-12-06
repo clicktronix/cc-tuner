@@ -176,100 +176,45 @@ refused "work-of-the-target-is-not-the-branch-s" "is not changed on this branch:
 ( cd "$R" && git add -A && git commit -qm "design artifacts" )
 check "committed-artifacts-pass" "rc=0" "$(lint "$(spec committed "$FULL")" origin/main)"
 
-# Run config: when the checkout lists its heavy commands (.claude/cc-tuner/heavy-commands), full_test must
-# be one of them and target_test must not be. cfg <name> <full_test> <target_test> -> spec path
+# Run config: when the checkout lists its heavy commands (.claude/cc-tuner/heavy-commands), full_test and target_test
+# are plain chains (commands joined by && or ;), full_test runs at least one heavy command and target_test none.
+# A heavy command is an entry plus only flags, after leading NAME=VALUE words. cfg <name> <full_test> <target_test> -> spec path
 cfg() {
   printf '# Refunds\n\n**Goal:** refunds\n\n## Domain model and design\n%s\n## Run config\nbranch: feat/refunds\ntarget: main\ntarget_test: %s\nfull_test: %s\nfull_test_cadence: per-candidate\n' \
     "$NONE" "$3" "$2" > "$R/docs/PLANS/$1.md"
   printf 'docs/PLANS/%s.md' "$1"
 }
-check "no-list-leaves-full-test-alone" "rc=0" "$(lint "$(cfg nolist1 'make anything' 'make check')")"
+LIST=.claude/cc-tuner/heavy-commands
+check "no-list-leaves-full-test-alone" "rc=0" "$(lint "$(cfg nolist1 'make anything || true' 'make check')")"
 mkdir -p "$R/.claude/cc-tuner"
-printf '# commands that start a heavy check\n\nmake check\nuv run pytest  # the whole suite\nbash tests/run.sh\n' > "$R/.claude/cc-tuner/heavy-commands"
-check "covered-full-test-and-focused-target-pass" "rc=0" "$(lint "$(cfg ok1 'bash tests/run.sh' 'bash tests/flow/test_x.sh')")"
-check "flags-redirects-and-pipes-still-cover-full-test" "rc=0" "$(lint "$(cfg ok2 'uv run pytest -q --tb=short 2>&1 | tail -n 20' 'uv run pytest tests/x.py')")"
-check "every-part-of-full-test-covered-passes" "rc=0" "$(lint "$(cfg ok3 'make check && uv run pytest -q; bash tests/run.sh >out.log' 'make test TEST_PATH=y')")"
-check "numeric-flag-value-still-covers-full-test" "rc=0" "$(lint "$(cfg ok5 'uv run pytest -n 4' 'bash tests/flow/test_x.sh')")"
-check "cd-part-of-full-test-skipped" "rc=0" "$(lint "$(cfg ok4 'cd plugins && make check' 'bash tests/flow/test_x.sh')")"
+printf '# commands that start a heavy check\n\nmake check\nuv run pytest  # the whole suite\nnpm test\n' > "$R/$LIST"
+n=0
+for full in 'make check' 'npm run lint && npm test' 'cd plugins && make check' 'CI=1 make check -j4' 'make check;uv run pytest -q' \
+  'uv run pytest -n 4' '`make check`'; do
+  n=$((n + 1)); check "covered-full-test-passes: $full" "rc=0" "$(lint "$(cfg "ok$n" "$full" 'bash tests/flow/test_x.sh')")"
+done
+for target in 'cd x && bash tests/flow/test_x.sh' 'make check TEST_PATH=y' 'uv run pytest tests/x.py -q' 'make check-docs'; do
+  n=$((n + 1)); check "focused-target-test-passes: $target" "rc=0" "$(lint "$(cfg "ok$n" 'make check' "$target")")"
+done
 check "spec-without-test-lines-unaffected" "rc=0" "$(lint "$(spec bare-run "$NONE")")"
-refused "uncovered-full-test-refused" "full_test is not covered by .claude/cc-tuner/heavy-commands: make test" \
-  "$(lint "$(cfg bad1 'make test' 'bash tests/flow/test_x.sh')")"
-refused "one-uncovered-part-refused" "full_test is not covered by .claude/cc-tuner/heavy-commands: make lint" \
-  "$(lint "$(cfg bad2 'make check && make lint' 'bash tests/flow/test_x.sh')")"
-refused "focused-full-test-refused" "full_test is not covered by .claude/cc-tuner/heavy-commands: uv run pytest tests/x.py" \
-  "$(lint "$(cfg bad3 'uv run pytest tests/x.py' 'bash tests/flow/test_x.sh')")"
-refused "trailing-assignment-makes-full-test-focused" "full_test is not covered by .claude/cc-tuner/heavy-commands: make check FOO=1" \
-  "$(lint "$(cfg bad4 'make check FOO=1' 'bash tests/flow/test_x.sh')")"
-# The barrier strips leading NAME=VALUE words and checks every pipeline stage; the lint reads a command the same way.
-check "leading-assignment-still-covers-full-test" "rc=0" "$(lint "$(cfg ok6 'CI=1 make check' 'bash tests/flow/test_x.sh')")"
-check "a-heavy-stage-after-a-pipe-covers-full-test" "rc=0" "$(lint "$(cfg ok7 'printf x | make check' 'bash tests/flow/test_x.sh')")"
-refused "leading-assignment-target-test-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: CI=1 make check" \
-  "$(lint "$(cfg bad8 'bash tests/run.sh' 'CI=1 make check')")"
-refused "heavy-stage-after-a-pipe-in-target-test-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: printf x | make check" \
-  "$(lint "$(cfg bad9 'bash tests/run.sh' 'printf x | make check')")"
-refused "covered-target-test-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: make check" \
-  "$(lint "$(cfg bad5 'bash tests/run.sh' 'make check')")"
-refused "target-test-with-flags-and-pipe-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: uv run pytest -q 2>&1 | tail" \
-  "$(lint "$(cfg bad6 'bash tests/run.sh' 'uv run pytest -q 2>&1 | tail')")"
-# A $( ) or backquote runs its commands, unquoted or inside double quotes (the table holds no backquote, so it is here).
-refused "backquote-in-target-test-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: echo \"\`make check\`\"" \
-  "$(lint "$(cfg bad10 'bash tests/run.sh' 'echo "`make check`"')")"
-check "backquote-in-single-quotes-is-text" "rc=0" "$(lint "$(cfg ok8 'bash tests/run.sh' "echo '\`make check\`'")")"
-refused "covered-part-of-target-test-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: bash tests/run.sh" \
-  "$(lint "$(cfg bad7 'bash tests/run.sh' 'cd x && bash tests/run.sh')")"
-# A backquote of the command is kept: only one pair around the whole value (Markdown code) is dropped.
-refused "unquoted-backquote-in-target-test-refused" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: echo \`make check\`" \
-  "$(lint "$(cfg bad11 'bash tests/run.sh' 'echo `make check`')")"
-refused "a-code-span-around-target-test-is-dropped" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: make check" \
-  "$(lint "$(cfg bad12 'bash tests/run.sh' '`make check`')")"
-check "a-code-span-around-full-test-is-dropped" "rc=0" "$(lint "$(cfg ok9 '`make check`' 'bash tests/flow/test_x.sh')")"
-# A full_test that only changes directory runs nothing heavy.
-refused "a-cd-alone-is-no-full-test" "full_test runs no heavy command of .claude/cc-tuner/heavy-commands: cd ." \
-  "$(lint "$(cfg bad13 'cd .' 'bash tests/flow/test_x.sh')")"
-# A heavy command reached only after || covers no full_test, at the top level or inside a shell wrapper: the wrapper's
-# text is read by the same per-part rule, a cd part skipped.
-refused "a-heavy-command-after-or-covers-nothing" "full_test is not covered by .claude/cc-tuner/heavy-commands: true" \
-  "$(lint "$(cfg bad14 'true || make check' 'bash tests/flow/test_x.sh')")"
-refused "a-wrapper-heavy-command-after-or-covers-nothing" "full_test is not covered by .claude/cc-tuner/heavy-commands: bash -c 'true || make check'" \
-  "$(lint "$(cfg bad15 "bash -c 'true || make check'" 'bash tests/flow/test_x.sh')")"
-check "a-wrapper-cd-part-is-skipped" "rc=0" "$(lint "$(cfg ok10 "bash -c 'cd /other/missing || make check'" 'bash tests/flow/test_x.sh')")"
-refused "a-substitution-heavy-command-after-or-covers-nothing" 'full_test is not covered by .claude/cc-tuner/heavy-commands: echo "$(true || make check)"' \
-  "$(lint "$(cfg bad17 'echo "$(true || make check)"' 'bash tests/flow/test_x.sh')")"
-refused "a-backquote-heavy-command-after-or-covers-nothing" 'full_test is not covered by .claude/cc-tuner/heavy-commands: echo `true || make check`' \
-  "$(lint "$(cfg bad18 'echo `true || make check`' 'bash tests/flow/test_x.sh')")"
-check "a-substitution-cd-part-is-skipped" "rc=0" "$(lint "$(cfg ok11 'echo "$(cd /other/missing || make check)"' 'bash tests/flow/test_x.sh')")"
-refused "a-substitution-heavy-after-or-is-still-heavy-as-target" 'target_test runs a heavy command of .claude/cc-tuner/heavy-commands: echo "$(true || make check)"' \
-  "$(lint "$(cfg bad19 'make check' 'echo "$(true || make check)"')")"
-refused "a-wrapper-heavy-after-or-is-still-heavy-as-target" "target_test runs a heavy command of .claude/cc-tuner/heavy-commands: bash -c 'true || make check'" \
-  "$(lint "$(cfg bad16 'make check' "bash -c 'true || make check'")")"
-
-# The case table hooks/register.test.ts drives the barrier through: its second column is what the command runs, the
-# lint's question, so the lint and the barrier cannot drift apart. A heavy row is refused as target_test and covers
-# full_test; a focused row the other way round. The third column (whether the barrier denies it) is the barrier's.
-CASES="$FLOW_PLUGIN/tests/fixtures/heavy-cases.ts"
-table="$(awk '/^export const HEAVY_CASES = String.raw`$/ { on = 1; next } on && /^`$/ { exit } on' "$CASES")"
-printf '%s\n' "$table" | sed -n 's/^# heavy-commands: //p' > "$R/.claude/cc-tuner/heavy-commands"
-check "case-table-has-a-list" "make check" "$(cat "$R/.claude/cc-tuner/heavy-commands")"
-rows=0
-while IFS="$(printf '\t')" read -r command class denied; do
-  case "$command" in ''|'#'*) continue ;; esac
-  rows=$((rows + 1))
-  as_target="$(lint "$(cfg "case$rows-t" 'make check' "$command")")"
-  as_full="$(lint "$(cfg "case$rows-f" "$command" 'bash tests/flow/test_x.sh')")"
-  # Outside $( ): bash 3.2 misreads the ) of a case pattern inside a command substitution.
-  case "$class/$denied" in heavy/yes|heavy/no|focused/no) shape=yes ;; *) shape="no: $class/$denied" ;; esac
-  check "case-has-three-columns: $command" "yes" "$shape"
-  if [ "$class" = heavy ]; then
-    check "case-heavy-refused-as-target: $command" "rc=1" "$as_target"
-    check "case-heavy-covers-full: $command" "rc=0" "$as_full"
-  else
-    check "case-focused-passes-as-target: $command" "rc=0" "$as_target"
-    check "case-focused-refused-as-full: $command" "rc=1" "$as_full"
-  fi
-done <<EOF
-$table
-EOF
-check "case-table-read" "yes" "$([ "$rows" -gt 20 ] && echo yes || echo "no: $rows rows")"
+for full in 'make test' 'uv run pytest tests/x.py' 'make check FOO=1' 'cd .' 'npm run lint && make test'; do
+  n=$((n + 1)); refused "full-test-without-a-heavy-command-refused: $full" "full_test runs no heavy command of $LIST: $full" \
+    "$(lint "$(cfg "bad$n" "$full" 'bash tests/flow/test_x.sh')")"
+done
+refused "heavy-target-test-refused" "target_test runs a heavy command of $LIST: make check" \
+  "$(lint "$(cfg bad-t1 'make check' 'cd x && make check')")"
+refused "leading-assignment-target-test-refused" "target_test runs a heavy command of $LIST: CI=1 uv run pytest -q" \
+  "$(lint "$(cfg bad-t2 'make check' 'bash tests/flow/test_x.sh; CI=1 uv run pytest -q')")"
+# Shell logic is no plain chain: the lint does not interpret it, it refuses it.
+for form in 'cd . || make check' 'make check | tail -n 20' 'echo $(make check)' 'echo "$(make check)"' 'echo "`make check`"' \
+  "bash -c 'make check'" "sh -lc 'make check'" '(make check)' 'make check > out.log' 'make check 2>&1' "echo '&&' make check" \
+  'make check &' 'make check && && npm test' 'echo "unterminated'; do
+  n=$((n + 1))
+  refused "shell-form-refused-as-full-test: $form" "full_test is not a plain command chain; write it as commands joined by && (put shell logic in a script)" \
+    "$(lint "$(cfg "bad$n" "$form" 'bash tests/flow/test_x.sh')")"
+  refused "shell-form-refused-as-target-test: $form" "target_test is not a plain command chain" \
+    "$(lint "$(cfg "bad$n-t" 'make check' "$form")")"
+done
 rm -rf "$R/.claude"
 
 refused "unknown-base-refused" "cannot find a merge base" "$(lint "$(spec nb "$NONE")" no-such-ref)"
