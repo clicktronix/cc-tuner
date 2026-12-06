@@ -189,7 +189,7 @@ for pat in '/cc-tuner:execute-task' '/cc-tuner:delegate' 'assets/delegate' 'skil
            'skills/statusline/' 'cc-tuner:statusline' 'skills/claude-md-writer/' 'claude-md-writer' \
            'skills/verify-feature/' 'verify-feature'; do
   for f in $(grep -rlF "$pat" "$PLUGIN" "$ROOT/README.md" 2>/dev/null || true); do
-    if grep -F "$pat" "$f" | grep -vE 'cc-tuner:task-flow \\?\(?v' | grep -qvE 'replace|removed|old |superseded|predates|no longer'; then
+    if grep -F "$pat" "$f" | sed -E 's/cc-tuner:task-flow (v[0-9][0-9.]*|v`|\\\(v)//g' | grep -F "$pat" | grep -qvE 'replace|removed|old |superseded|predates|no longer'; then
       bad "${f#$ROOT/} still instructs the use of '$pat' (removed)"
       removed_hits=$((removed_hits + 1))
     fi
