@@ -98,6 +98,8 @@ Fixes: round 7 (Codex required round 6, REQUEST_CHANGES on 6f0ed72) → da449a6,
 
 Fixes: round 8 (Codex required round 7, REQUEST_CHANGES on b4c9763; review cap reached, no further round without the owner) → d503ccd — an ACK-looking text inside another word was stripped (RED proved), completion and progress read plans through two loaders (now one; the vanished-checkout case was not reproduced red, the shared loader removes the divergence by construction)
 
+Fixes: round 9 (external review of 9613b0c, docs/plans/2026-12-06-cc-tuner-pr94-audit.md in personal-os) → 210bcb0, d6856ab — no full suite after fixes when CI does not run full_test, a heavy.sh hint that dropped cd/env and fixed weight 1, the claim tool silent about the barriers; spec-lint's shell interpreter replaced by a plain-chain format (spec-lint.py 475 → 290 lines), so lint && test passes and shell logic is refused; the barrier's word-matching limit stated
+
 ## Verify
 - [ ] verify-feature record for the candidate
 
