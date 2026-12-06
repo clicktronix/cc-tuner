@@ -152,10 +152,10 @@ A changed block reaches Codex only in a fresh Codex session: say so.
 
 Read the repository's `AGENTS.md`, `CLAUDE.md` and `.claude/rules/*.md` and its stated policy.
 Leave healthy instructions alone. When the files contradict each other, duplicate a rule the linter
-already enforces, or bury an always-on rule under prose that belongs in a skill, invoke
-`cc-tuner:claude-md-writer` in audit mode and let it produce the rebuilt files. Tell it the
-`agent-rules` block from node 1 is the Codex bridge: it stays first, byte for byte, with no
-per-repository skill or pointer table beside it.
+already enforces, or bury an always-on rule under prose that belongs in a skill, follow
+[instruction-audit.md](references/instruction-audit.md) and produce the rebuilt files, writing them
+by `mattpocock-skills:writing-for-agents`. The `agent-rules` block from node 1 is the Codex bridge: it
+stays first, byte for byte, with no per-repository skill or pointer table beside it.
 
 **This node rewrites canonical instructions, so the install rule above does not cover it.** Always
 show the full diff. Ask for confirmation only when the user's request did not already authorise a

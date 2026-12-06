@@ -11,7 +11,7 @@
 set -u
 . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
 
-SCRIPT="$FLOW_PLUGIN/skills/statusline/statusline.sh"
+SCRIPT="$FLOW_PLUGIN/assets/statusline/statusline.sh"
 [ -f "$SCRIPT" ] || { printf 'FATAL: %s does not exist\n' "$SCRIPT"; exit 1; }
 
 # strip_ansi -> stdin with `\033[...m` color codes removed, so assertions match on
