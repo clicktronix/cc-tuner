@@ -32,10 +32,10 @@ Evidence: bash plugins/cc-tuner/tests/flow/test_mod.sh → mod=0, module tests p
 Blocked by: none
 Owned paths: plugins/cc-tuner/skills/setup/SKILL.md, plugins/cc-tuner/scripts/setup/doctor.sh, plugins/cc-tuner/tests/setup/test_doctor.sh, plugins/cc-tuner/scripts/spec-lint.py, plugins/cc-tuner/tests/flow/test_spec_lint.sh
 Deciding check: bash plugins/cc-tuner/tests/setup/test_doctor.sh && bash plugins/cc-tuner/tests/flow/test_spec_lint.sh
-Delivers: setup proposes .claude/cc-tuner/heavy-commands for the owner's approval, doctor warns without it, spec-lint refuses an uncovered full_test or a covered target_test
+Delivers: setup proposes .claude/cc-tuner/heavy-commands for the owner's approval, doctor warns without it (the spec-lint check of full_test/target_test delivered here was removed in round 12)
 
 - [x] doctor.sh prints WARN without the list and ok with it
-- [x] spec-lint.py design refuses full_test not covered and target_test covered; a repository without the list is unaffected
+- [x] spec-lint.py design refuses full_test not covered and target_test covered; a repository without the list is unaffected (removed in round 12: spec-lint no longer lints the Run config)
 
 Evidence: bash plugins/cc-tuner/tests/setup/test_doctor.sh && bash plugins/cc-tuner/tests/flow/test_spec_lint.sh → doctor rc=0 225 PASS, spec-lint rc=0 117 PASS @ 059fb41
 
