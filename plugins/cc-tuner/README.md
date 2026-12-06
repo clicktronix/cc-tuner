@@ -13,8 +13,9 @@ are references of the skill that reads them, the statusline script an asset setu
 ### Rule loading
 
 `/cc-tuner:setup install agent-rules` adds a short loading instruction at the top of the root AGENTS.md
-(or AGENTS.override.md): read the repository's applicable rules before a review or change. Every agent,
-Codex included, loads it; `check` is read-only. Placement rules: the root README.
+(or AGENTS.override.md): read the repository's applicable rules before a review or change. Codex loads
+it; Claude Code loads it from AGENTS.md when the repository has no CLAUDE.md, otherwise through an
+`@AGENTS.md` import, which `check` reports when missing. `check` is read-only. Placement rules: the root README.
 
 ### Instruction audit
 

@@ -27,6 +27,22 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(p.returncode, code, p.stdout + p.stderr)
         return p.stdout
 
+    def test_claude_md_without_import_is_noted(self):
+        (self.repo / "CLAUDE.md").write_text("# Claude rules\n")
+        out = self.run_setup()
+        self.assertIn("NOTE Claude Code will not load", out)
+        (self.repo / "CLAUDE.md").write_text("@AGENTS.md\n")
+        self.assertNotIn("NOTE", self.run_setup("check"))
+
+    def test_agents_md_alone_needs_no_import(self):
+        self.assertNotIn("NOTE", self.run_setup())
+
+    def test_override_without_claude_md_is_noted(self):
+        (self.repo / "AGENTS.override.md").write_text("# Override\n")
+        out = self.run_setup()
+        self.assertIn("NOTE Claude Code will not load the block from AGENTS.override.md", out)
+        self.assertIn("import AGENTS.md there too", out)
+
     def test_check_does_not_create_file(self):
         self.run_setup("check", code=1)
         self.assertFalse(self.target.exists())

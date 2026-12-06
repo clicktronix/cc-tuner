@@ -146,7 +146,9 @@ or claim success. In install mode the last line reads `INSTALLED`, `MOVED` or `U
 honours a non-empty root `AGENTS.override.md` and preserves existing prose and every rule file. It
 needs Python 3; if node 0 reported none, report this node as unavailable.
 
-A changed block reaches Codex only in a fresh Codex session: say so.
+A changed block reaches Codex only in a fresh Codex session: say so. A `NOTE` line means Claude Code
+will not load the block (a root CLAUDE.md without the import, or an override Claude does not read):
+report it; the import line edits CLAUDE.md, so it goes through node 2's confirmation.
 
 ### 2. Instruction cleanup
 
@@ -154,7 +156,8 @@ Read the repository's `AGENTS.md`, `CLAUDE.md` and `.claude/rules/*.md` and its 
 Leave healthy instructions alone. When the files contradict each other, duplicate a rule the linter
 already enforces, or bury an always-on rule under prose that belongs in a skill, follow
 [instruction-audit.md](references/instruction-audit.md) and produce the rebuilt files, writing them
-by `mattpocock-skills:writing-for-agents`. The `agent-rules` block from node 1 is the Codex bridge: it
+by `mattpocock-skills:writing-for-agents` when this session lists it; otherwise by the audit alone, and
+say the companion was missing. The `agent-rules` block from node 1 is the Codex bridge: it
 stays first, byte for byte, with no per-repository skill or pointer table beside it.
 
 **This node rewrites canonical instructions, so the install rule above does not cover it.** Always
