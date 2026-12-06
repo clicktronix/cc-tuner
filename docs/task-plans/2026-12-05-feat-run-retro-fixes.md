@@ -100,6 +100,8 @@ Fixes: round 8 (Codex required round 7, REQUEST_CHANGES on b4c9763; review cap r
 
 Fixes: round 9 (external review of 9613b0c, docs/plans/2026-12-06-cc-tuner-pr94-audit.md in personal-os) → 210bcb0, d6856ab — no full suite after fixes when CI does not run full_test, a heavy.sh hint that dropped cd/env and fixed weight 1, the claim tool silent about the barriers; spec-lint's shell interpreter replaced by a plain-chain format (spec-lint.py 475 → 290 lines), so lint && test passes and shell logic is refused; the barrier's word-matching limit stated
 
+Fixes: round 10 (Codex renewed round 1, REQUEST_CHANGES on 138535b) → 9f56734 — ACK stripping guessed word boundaries (now only the leading prefix the denial asks for), launch wrappers and control builtins accepted by spec-lint, the final-suite exemption without a passing CI full_test
+
 ## Verify
 - [ ] verify-feature record for the candidate
 
