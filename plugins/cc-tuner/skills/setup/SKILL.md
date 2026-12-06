@@ -105,10 +105,12 @@ When no runbook exists, report the gaps and go on: this node never creates a tes
 repository lists those commands in `.claude/cc-tuner/heavy-commands`, committed: one command prefix per
 line, with its target or script (`make check`, `uv run pytest`, `bash tests/run.sh`), `#` comments. A
 step that starts with an entry and has only flags after it is heavy; any other word after it (a path, a
-test id, `TEST_PATH=y`, a flag's value) makes it focused. The match reads words, not meaning, so
+test id, `TEST_PATH=y`, a flag's non-numeric value) makes it focused; a number after a flag
+(`pytest -n 4`) is the flag's value and keeps it heavy. The match reads words, not meaning, so
 `make -j4 check` slips past and `pytest -k=x` is refused: a guard against forgetting, with
-`CC_TUNER_ACK` as the way past a wrong refusal. `spec-lint.py design` reads the same file: at least one
-command of `full_test` must be on it, none of `target_test`.
+`CC_TUNER_ACK` as the way past a wrong refusal. `spec-lint.py design` reads the same file and wants
+`full_test` and `target_test` as plain commands joined by `&&`: at least one command of `full_test` on
+the list, none of `target_test`.
 
 In `check` mode report **list present (N entries)** or **list missing**, and name suggested entries it
 lacks.

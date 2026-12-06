@@ -160,7 +160,7 @@ return triggers. Read it also before invoking `prototype`, `domain-modeling` or 
 - **Test cadence.** Slices and fix batches run their focused checks, as placement's Heavy checks
   assigns them. The full suite runs at the spec's `full_test_cadence`: `per-candidate` (the default)
   runs it once on the assembled candidate before the first review round, and once more after the
-  approval unless CI ran `full_test` on that SHA. `per-batch` also runs it after
+  approval unless a CI job that runs `full_test` passed on that SHA. `per-batch` also runs it after
   each integrated batch of slices. The e2e suite runs in verify-feature, and again after owner
   feedback (below).
 - **Reuse.** Reuse a result only when the checked code, dependencies, configuration and environment

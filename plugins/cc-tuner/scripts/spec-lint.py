@@ -143,6 +143,9 @@ def check_visual(path, changed):
 ASSIGNMENT = re.compile(r"^[A-Za-z_]\w*=")
 OPERATOR_CHARS = set("();<>|&")
 SHELLS = {"bash", "sh", "zsh", "dash"}
+# Commands that run another command or end the shell: the chain would not say what it runs.
+LAUNCHERS = {"env", "exec", "eval", "command", "builtin", "nohup", "nice", "timeout", "xargs", "sudo", "doas", "time",
+             "source", ".", "exit", "return"}
 
 
 def heavy_entries():
@@ -196,7 +199,8 @@ def plain_chain(value):
         return None
     for command in commands:
         rest = past_assignments(command)
-        if rest and os.path.basename(rest[0]) in SHELLS and any(re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", word) for word in rest[1:]):
+        name = os.path.basename(rest[0]) if rest else ""
+        if name in LAUNCHERS or (name in SHELLS and any(re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", word) for word in rest[1:])):
             return None
     return commands
 

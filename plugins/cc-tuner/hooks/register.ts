@@ -575,16 +575,10 @@ const acks = (command: string) => commands(command).flatMap(s => s.words.slice(0
 
 // The command text an ACK key covers: the text as written, less each CC_TUNER_ACK=<key> assignment acks() reads and the
 // one space after it. An occurrence is removed only when acks() then reads one key fewer, so quoted text and arguments stay.
-export function unacked(command: string): string {
-  // Only a whole word: an ACK-looking text inside another word or value (TRACE=CC_TUNER_ACK=…) is the command's own.
-  const token = /(?<=^|[\s;&|(])CC_TUNER_ACK=[0-9a-f]{8}(?: |$)/g
-  let text = command
-  for (let hit = token.exec(text); hit !== null; hit = token.exec(text)) {
-    const without = text.slice(0, hit.index) + text.slice(hit.index + hit[0].length)
-    if (acks(without).length === acks(text).length - 1) [text, token.lastIndex] = [without, hit.index]
-  }
-  return text
-}
+// The command less its leading CC_TUNER_ACK prefix, which the denial asks for ("rerun it prefixed"); an ACK anywhere else
+// is the command's own text.
+export const unacked = (command: string) => command.replace(ACK, '')
+export const leadAcks = (command: string) => (ACK.exec(command)?.[0] ?? '').split(/\s+/).flatMap(w => ACK_WORD.exec(w)?.[1] ?? [])
 
 const noted = <T extends { deny?: string; context?: readonly string[] }>(ran: T, verdict?: Verdict): T =>
   verdict?.decision === 'note' && ran.deny === undefined ? { ...ran, context: [...(ran.context ?? []), verdict.reason ?? ''] } : ran
@@ -756,7 +750,7 @@ export const register: Register = on => {
     const parsed = steps(command, home)
     // The barrier reads the session's record first, so a failure there is the guard's: said once, then left alone.
     let faulted: Verdict | undefined
-    const heavy = resting() ? undefined : await heavyBarrier($, unacked(e.command), parsed, acks(e.command)).catch(async (err: unknown) => { faulted = await fault($, err, true); return undefined })
+    const heavy = resting() ? undefined : await heavyBarrier($, unacked(e.command), parsed, leadAcks(e.command)).catch(async (err: unknown) => { faulted = await fault($, err, true); return undefined })
     if (heavy !== undefined) return { deny: heavy }
     const before = faulted ?? await guard($, { phase: 'before', tool: 'Bash', steps: parsed, acks: acks(e.command) })
     if (before?.decision === 'stop') return { deny: before.reason ?? 'cc-tuner: stopped' }

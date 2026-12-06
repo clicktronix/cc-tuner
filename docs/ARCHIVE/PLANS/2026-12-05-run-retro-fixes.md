@@ -46,7 +46,7 @@ attributed to → allowed. It runs no command from
   the plan.
 - *Cadence (`run/SKILL.md` Test cadence).* `per-candidate`: the full suite runs once on the
   assembled candidate before the first review round; review-fix rounds run the focused checks of
-  what they touched; after APPROVE it runs once more unless CI ran `full_test` on that SHA. `per-batch` keeps its after-each-batch run of slices.
+  what they touched; after APPROVE it runs once more unless a CI job running `full_test` passed on that SHA. `per-batch` keeps its after-each-batch run of slices.
 - *Fix batch.* The findings of a round grouped by cause; the orchestrator fixes a small one itself,
   a larger one goes to `slice-unit` with a fix brief (findings, owned paths, focused check). The
   plan gets one line `Fixes: round <n> → <commits> — <finding classes>`, written into the next round's

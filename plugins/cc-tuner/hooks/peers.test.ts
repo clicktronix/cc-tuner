@@ -682,7 +682,7 @@ test('heavy: the ACK key is the exact command text less its ACK assignments, wit
   expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key}  false;   make check` })).deny, 'heavy-key-whitespace-is-text').toContain('CC_TUNER_ACK=')
   const once = await keyOf('make check # then make check')
   expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${once} make check # then\nmake check` })).deny, 'heavy-key-a-newline-runs-another-command').toContain('CC_TUNER_ACK=')
-  expect((await $.tool.call({ tool: 'Bash', command: `false; CC_TUNER_ACK=${key} make check` })).deny, 'heavy-key-a-prefix-on-a-later-step').toBeUndefined()
+  expect((await $.tool.call({ tool: 'Bash', command: `false; CC_TUNER_ACK=${key} make check` })).deny, 'heavy-key-only-a-leading-prefix-counts').toContain('CC_TUNER_ACK=')
   expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} false || make check` })).deny, 'heavy-key-another-control-flow').toContain('CC_TUNER_ACK=')
   expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} make check` })).deny, 'heavy-key-another-command').toContain('CC_TUNER_ACK=')
   sessionCwd = '/w/other'

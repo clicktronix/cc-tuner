@@ -2,7 +2,7 @@ import type { AgentSpawnInput, AgentStatus, On, Settings } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import { closeDenial, evidenceOf, heavyDenial, heavyEntries, heavySteps, planOf, progressOf, runConfig, sliceOf, specOf } from './barriers'
 import { UNKNOWN } from './peers'
-import { steps, unacked } from './register'
+import { leadAcks, steps, unacked } from './register'
 import { HEAVY_CASES } from '../tests/fixtures/heavy-cases'
 
 const END = { sessionId: 's1', resume: { id: 's1' } }
@@ -616,8 +616,9 @@ test('heavy: the denial names target_test, the heavy.sh form and the key of exac
 test('heavy: unacked removes only the CC_TUNER_ACK assignments a step leads with, each with the one space after it', () => {
   expect(unacked('CC_TUNER_ACK=0123abcd make check')).toBe('make check')
   expect(unacked('CC_TUNER_ACK=0123abcd CC_TUNER_ACK=89abcdef  make check')).toBe(' make check')
-  expect(unacked('false; CC_TUNER_ACK=0123abcd make check')).toBe('false; make check')
-  expect(unacked('make check # then\nCC_TUNER_ACK=0123abcd make check')).toBe('make check # then\nmake check')
+  expect(unacked('false; CC_TUNER_ACK=0123abcd make check'), 'unacked-only-a-leading-prefix').toBe('false; CC_TUNER_ACK=0123abcd make check')
+  expect(unacked('TRACE=x\\ CC_TUNER_ACK=deadbeef make check'), 'unacked-an-escaped-space-is-no-boundary').toBe('TRACE=x\\ CC_TUNER_ACK=deadbeef make check')
+  expect(leadAcks('CC_TUNER_ACK=0123abcd TRACE=x\\ CC_TUNER_ACK=deadbeef make check'), 'lead-acks-only-the-prefix').toEqual(['0123abcd'])
   expect(unacked('echo "a CC_TUNER_ACK=0123abcd x"; make check'), 'unacked-quoted-text-is-kept').toBe('echo "a CC_TUNER_ACK=0123abcd x"; make check')
   expect(unacked('echo CC_TUNER_ACK=0123abcd; make check'), 'unacked-an-argument-is-kept').toBe('echo CC_TUNER_ACK=0123abcd; make check')
   expect(unacked('CC_TUNER_ACK=0123abcdef make check'), 'unacked-not-eight-hex-is-kept').toBe('CC_TUNER_ACK=0123abcdef make check')
@@ -732,5 +733,5 @@ test('a long chain of cds stays cheap to read: every step keeps one directory', 
 })
 
 test('unacked: an ACK-looking text inside another word stays; the real assignment goes', () => {
-  expect(unacked('TRACE=CC_TUNER_ACK=deadbeef CC_TUNER_ACK=0123abcd make check')).toBe('TRACE=CC_TUNER_ACK=deadbeef make check')
+  expect(unacked('CC_TUNER_ACK=0123abcd TRACE=CC_TUNER_ACK=deadbeef make check')).toBe('TRACE=CC_TUNER_ACK=deadbeef make check')
 })

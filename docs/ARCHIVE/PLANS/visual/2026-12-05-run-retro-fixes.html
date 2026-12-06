@@ -71,7 +71,7 @@ table{border-collapse:collapse;width:100%;font-size:13.5px}th,td{border:1px soli
   <div class="step heavy"><b>Candidate</b><small>full suite once, via heavy.sh</small></div>
   <div class="step heavy"><b>verify-feature</b><small>e2e once, via heavy.sh</small></div>
   <div class="step focus"><b>Review rounds</b><small>fix batch: focused checks; CI checks each push</small></div>
-  <div class="step focus"><b>APPROVE</b><small>with <code>ci: none</code>: full suite once more</small></div>
+  <div class="step heavy"><b>APPROVE</b><small>full suite once more, unless a CI job running full_test passed on this SHA</small></div>
   <div class="step"><b>Merge</b><small>CI green on the exact SHA</small></div>
 </div>
 <p class="legend">Before: the full suite ran after every batch of review fixes — ten times on 2026-12-02/03.</p>
