@@ -12,11 +12,10 @@ RUN="$ROOT/plugins/cc-tuner/skills/run/SKILL.md"
 DEEP_REVIEW="$ROOT/plugins/cc-tuner/skills/deep-review/SKILL.md"
 PLACEMENT="$ROOT/plugins/cc-tuner/skills/run/references/placement.md"
 SETUP="$ROOT/plugins/cc-tuner/skills/setup/SKILL.md"
-TASK_FLOW="$ROOT/plugins/cc-tuner/skills/task-flow/SKILL.md"
-BOARD="$ROOT/plugins/cc-tuner/skills/task-flow/references/board.md"
+TASK_FLOW="$ROOT/plugins/cc-tuner/skills/run/references/task-flow.md"
+BOARD="$ROOT/plugins/cc-tuner/skills/run/references/board.md"
 RUNTIME_CLEANUP="$ROOT/plugins/cc-tuner/skills/run/references/runtime-cleanup.md"
-CLAUDE_MD_WRITER="$ROOT/plugins/cc-tuner/skills/claude-md-writer/SKILL.md"
-CLAUDE_MD_AUDIT="$ROOT/plugins/cc-tuner/skills/claude-md-writer/audit.md"
+CLAUDE_MD_AUDIT="$ROOT/plugins/cc-tuner/skills/setup/references/instruction-audit.md"
 RULE_TEMPLATE="$ROOT/plugins/cc-tuner/assets/task-flow/rule.template.md"
 ROUTE_GITLAB="$ROOT/plugins/cc-tuner/skills/run/references/route-gitlab.md"
 ROUTE_LOCAL="$ROOT/plugins/cc-tuner/skills/run/references/route-local.md"
@@ -137,7 +136,7 @@ else
 fi
 # Work done outside /spec and /run left cards where they were (stokli, marqa); the always-on rule is
 # what such work reads.
-if tr -s ' \n' ' ' < "$RULE_TEMPLATE" | grep -qF "which move the card themselves, move it by the Card lifecycle in \`cc-tuner:task-flow\`'s board reference"; then
+if tr -s ' \n' ' ' < "$RULE_TEMPLATE" | grep -qF "which move the card themselves, move it: In Progress when work starts"; then
   echo "PASS rule-template-moves-cards-outside-commands"
 else
   echo "FAIL rule-template-moves-cards-outside-commands"
@@ -224,11 +223,8 @@ fi
 # The audit is conditional detail: ordinary authoring should not load its long procedure. The budget
 # sentence is pinned because an earlier revision subtracted the global AGENTS.md even though Codex
 # accounts user instructions outside project_doc_max_bytes.
-need "claude-md-writer-links-audit" '[audit.md](audit.md)' "$CLAUDE_MD_WRITER"
-need "claude-md-writer-uses-real-prompt" 'codex debug prompt-input' "$CLAUDE_MD_WRITER"
 need "claude-md-audit-checks-old-pointers" "rg -nF -- '<old heading or path>'" "$CLAUDE_MD_AUDIT"
-if grep -qF 'The `How to fix` section is mandatory' "$CLAUDE_MD_WRITER" \
-  || grep -qF 'head -c 32768' "$CLAUDE_MD_WRITER" "$CLAUDE_MD_AUDIT"; then
+if grep -qF 'head -c 32768' "$CLAUDE_MD_AUDIT"; then
   echo "FAIL claude-md-writer-restored-removed-universal-oracle"
   fails=1
 else
@@ -308,7 +304,6 @@ fi
 need "spec-codebase-design-trigger"       '`mattpocock-skills:codebase-design`' "$SPEC"
 need "spec-prototype-qualified"           '`mattpocock-skills:prototype`' "$SPEC"
 need "placement-diagnosing-bugs-trigger"  '`mattpocock-skills:diagnosing-bugs`' "$PLACEMENT"
-need "claude-md-writer-defers-wording"    '`mattpocock-skills:writing-for-agents`' "$CLAUDE_MD_WRITER"
 # Field sessions (stokli, marqa) merged 21 PRs with 2 card moves: the lifecycle lived only in task-flow,
 # which /run never loads. The moments live in spec and run; the recovery from a missing card or stale
 # IDs lives in the recipes they send the agent to.
@@ -522,7 +517,7 @@ need "spec-template-tracker-field"         'tracker: gh|glab|local|other|none â€
 need "spec-offers-matt-pocock-setup"       '`/setup-matt-pocock-skills` now (a user-only command' "$SPEC"
 need "spec-tracker-comes-from-the-file"    '`tracker:` from `docs/agents/issue-tracker.md`' "$SPEC"
 need "spec-glab-issue-create"              '`glab issue create` / `glab issue note`' "$SPEC"
-need "spec-local-issue-file" '[local-issues.md](../task-flow/references/local-issues.md)' "$SPEC"
+need "spec-local-issue-file" '[local-issues.md](../run/references/local-issues.md)' "$SPEC"
 need "spec-groom-glab-member-check"        'glab api projects/:id/members/all/<user id>' "$GROOM"
 tracker_ask_line="$(grep -nF 'is absent, ask once with `AskUserQuestion`' "$SPEC" | head -1 | cut -d: -f1)"
 host_detect_line="$(grep -nF 'Detect the host once the tracker is settled' "$SPEC" | head -1 | cut -d: -f1)"
@@ -587,11 +582,11 @@ if [ -n "$run_host_line" ] && [ -n "$run_first_ref" ] && [ -n "$run_loop_line" ]
 else
   echo "FAIL run-sends-all-hosts-to-hosts-md-before-the-loop-and-at-delivery (host=$run_host_line first=$run_first_ref loop=$run_loop_line delivery=$run_delivery_line ref=$run_delivery_ref entry=$delivery_host_ref step1=$delivery_first_step)"; fails=1
 fi
-LOCAL_ISSUES="$ROOT/plugins/cc-tuner/skills/task-flow/references/local-issues.md"
+LOCAL_ISSUES="$ROOT/plugins/cc-tuner/skills/run/references/local-issues.md"
 need "local-issues-resolve-persistent-checkout" "git worktree list --porcelain | sed -n '1s/^worktree //p'" "$LOCAL_ISSUES"
 need "task-flow-local-writes-use-shared-location" '[Local issue files](#local-issue-files)' "$TASK_FLOW"
-if grep -qF '[local-issues.md](../task-flow/references/local-issues.md)' "$SPEC" \
-   && grep -qF '[local-issues.md](../../task-flow/references/local-issues.md)' "$GROOM"; then
+if grep -qF '[local-issues.md](../run/references/local-issues.md)' "$SPEC" \
+   && grep -qF '[local-issues.md](../../run/references/local-issues.md)' "$GROOM"; then
   echo "PASS spec-and-groom-share-local-issue-location"
 else
   echo "FAIL spec-and-groom-share-local-issue-location"; fails=1
@@ -601,7 +596,7 @@ SHARED_TASK="$ROOT/plugins/cc-tuner/skills/run/references/shared-task.md"
 need "task-flow-gitlab-merged-check"       'glab mr view <iid> --repo' "$TASK_FLOW"
 need "task-flow-local-merged-check"        '`git rev-parse refs/heads/<target>`' "$TASK_FLOW"
 need "task-flow-boards-are-github-only"    'Boards are GitHub-only' "$BOARD"
-need "task-flow-points-at-the-board"      '[board.md](references/board.md)' "$TASK_FLOW"
+need "task-flow-points-at-the-board"      '[board.md](board.md)' "$TASK_FLOW"
 README_ROOT="$ROOT/README.md"
 for readme in "$README_ROOT" "$README_PLUGIN"; do
   rn="${readme#$ROOT/}"
@@ -692,6 +687,6 @@ need "setup-names-the-machine-resources-file"    '~/.config/cc-tuner/resources.j
 need "readme-documents-the-ack"             'CC_TUNER_ACK=<key>' "$README_PLUGIN"
 need "readme-documents-the-repository-resources-file" '.claude/cc-tuner-resources.json' "$README_PLUGIN"
 need "readme-documents-the-machine-resources-file"    '~/.config/cc-tuner/resources.json' "$README_PLUGIN"
-need "rule-template-marker-bumped"          'cc-tuner:task-flow v0.24.1' "$RULE_TEMPLATE"
+need "rule-template-marker-bumped"          'cc-tuner:task-flow v0.29.0' "$RULE_TEMPLATE"
 
 exit "$fails"

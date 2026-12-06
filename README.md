@@ -13,13 +13,13 @@ Commands:
 
 Skills the agent loads when they apply:
 
-- **`task-flow`** — branch, commit, PR, board and cleanup procedures; setup writes the always-on
-  `.claude/rules/task-flow.md` from a versioned template, since plugins can't ship rules files.
-- **`verify-feature`** — picks the instrument each acceptance criterion needs, runs it and records what was observed.
+- **`verify`** — picks the instrument each acceptance criterion needs, runs it and records what was observed.
 - **`deep-review`** — read-only review lenses for large, cross-boundary or sensitive candidates.
-- **`agent-rules`** — loads the repository's applicable rules before a review or change.
-- **`claude-md-writer`** — creates, refactors and audits `CLAUDE.md` / `AGENTS.md` / `.claude/rules/`.
-- **`statusline`** — a usage statusline (rate-limit windows, context %, git, model, duration).
+
+`/cc-tuner:setup` installs the rest: the always-on `.claude/rules/task-flow.md` (plugins can't ship
+rules files), the AGENTS.md rule-loading block, the usage statusline (rate-limit windows, context %,
+git, model, duration), and an instruction audit for `CLAUDE.md` / `AGENTS.md`. These were skills
+until 0.29; the old name `verify-feature` no longer exists.
 
 The hooks run throughout a loaded Claude Code session, including outside `/run`. They coordinate
 peer edits and shared resources, catch common secret dumps into the transcript and clean up Bash

@@ -5,22 +5,23 @@ request. One install, no per-project copies to drift.
 
 ## Skills
 
-### `agent-rules`
+Five skills: `spec` and `run` (below), `deep-review`, `verify` and `setup`. Since 0.29 these are no
+longer skills: `task-flow`, `agent-rules`, `statusline`, `claude-md-writer` (removed; their procedures
+are references of the skill that reads them); `verify-feature` was renamed and no longer exists.
 
-Reads the applicable repository rules and linked contracts before a review or change, checking the
-actual rule inventory so an outdated index cannot hide a rule. `/cc-tuner:setup install agent-rules`
-adds a short loading instruction at the top of the root AGENTS.md (or AGENTS.override.md); `check` is
-read-only. Placement rules: the root README.
+### Rule loading
 
-### `claude-md-writer`
+`/cc-tuner:setup install agent-rules` adds a short loading instruction at the top of the root AGENTS.md
+(or AGENTS.override.md): read the repository's applicable rules before a review or change. Every agent,
+Codex included, loads it; `check` is read-only. Placement rules: the root README.
 
-Create, refactor, and audit **CLAUDE.md**, **AGENTS.md** and **`.claude/rules/`** instruction files,
-following the official memory docs (<https://code.claude.com/docs/en/memory>) and the AGENTS.md open
-format. Triggers when you create, trim or split a CLAUDE.md or AGENTS.md, organize instructions into
-`.claude/rules/`, or decide what belongs in CLAUDE.md vs rules vs `CLAUDE.local.md` vs tool config. Load order, size targets, imports, auto memory, path-scoped rules
-and the verified source list are in the skill's `reference.md`.
+### Instruction audit
 
-### `statusline`
+Setup's instruction-cleanup node audits `CLAUDE.md`, `AGENTS.md` and `.claude/rules/` with
+`skills/setup/references/instruction-audit.md` when they contradict each other or bury always-on rules,
+and writes the rebuilt files by `mattpocock-skills:writing-for-agents`.
+
+### Statusline
 
 A two-line usage statusline. Plugins can't register a statusline, so the statusline node of
 `/cc-tuner:setup` copies the script to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/cc-tuner-statusline.sh`
@@ -76,18 +77,15 @@ cache TTL is `USAGE_CACHE_TTL` (300 s), and each segment function (`git_info`, `
 install after a plugin upgrade refreshes the copy and overwrites local edits, so keep customizations
 in a fork of the script.
 
-### `task-flow`
+### Task flow
 
-Repository chores around a task — branch and commit conventions, the pre-PR checklist, cleanup
-after a merge, stacked-PR merges, the spec lifecycle (`wiki/PLANS/` → `ARCHIVE`, `docs/` fallback)
-and case studies of the incidents behind its rules. GitHub Projects board recipes (create-on-board,
-field-ID caching, card lifecycle) and epics live in `references/board.md`, read only when a board or
-an epic is involved.
-
-The always-on core installs per repo via the task-flow node of `/cc-tuner:setup` (plugins
-can't ship `.claude/rules/*`): a versioned template, repo-specific deltas in
-`task-flow.local.md`, and a diff-and-ask for a hand-maintained copy. Setup manages the local file's delivery block, review opt-out and cached board IDs;
-it preserves other content.
+The always-on rules (never force-push the target, stage by path, branch and commit format, PR
+linking) install per repo via the task-flow node of `/cc-tuner:setup`, since plugins can't ship
+`.claude/rules/*`: a versioned template, repo-specific deltas in `task-flow.local.md`, and a
+diff-and-ask for a hand-maintained copy. The procedures — pre-PR checklist, cleanup after a merge,
+stacked-PR merges, the spec lifecycle, board recipes and the case studies behind the rules — are
+`/run`'s references (`skills/run/references/task-flow.md`, `board.md`, `local-issues.md`,
+`case-studies.md`), read when `/spec` or `/run` reaches that step.
 
 Previews, dedicated MCP servers and test containers run as Bash background tasks, which Claude Code
 stops when the session exits. A `/clear` does not stop them, so the plugin's hooks module
@@ -116,7 +114,7 @@ the user whether to run them all, cut to the limit, or re-shard. The
 before dispatch — lens count by model and effort.
 
 
-### `verify-feature`
+### `verify`
 
 A stage of `/cc-tuner:run`, and a skill you can invoke on its own. It reads the spec's acceptance
 criteria and the diff, finds what the repository already provides (test commands, fixtures, runbooks, a
@@ -124,7 +122,7 @@ dev server, a database, a browser tool), picks the instrument each behaviour nee
 records **what was observed**, each line tagged with its instrument (`[browser]`, `[api]`, `[test]`,
 `[cli]`) or marked `NOT PROVED`. Evidence must directly decide the criterion; unproved criteria return
 to `/run`, which runs this stage in a subagent and takes back only the record. Steps:
-`skills/verify-feature/SKILL.md`.
+`skills/verify/SKILL.md`.
 
 ## /spec and /run
 
@@ -314,8 +312,8 @@ Nothing installs it: pick it in `/config` → Output style, then `/clear`. The p
 
 Then run `/reload-plugins` and `/cc-tuner:setup install`.
 
-The `claude-md-writer`, `task-flow`, `deep-review` and `verify-feature` skills are model-invoked when
-their descriptions match; `deep-review` and `verify-feature` are also available directly. The
+The `deep-review` and `verify` skills are model-invoked when their descriptions match and are also
+available directly. The
 agent may also start `/cc-tuner:spec` and `/cc-tuner:run` itself when the user asks for a task to be
 planned or implemented; `--auto` stays the user's request. `/cc-tuner:setup` remains an explicit
 user command: it writes user-global settings.

@@ -2,8 +2,8 @@
 
 # Task flow — invariants
 
-Procedures — board recipes, epics, cleanup after a merge, merge strategies — are part of
-`/cc-tuner:spec` and `/cc-tuner:run`. Where `task-flow.local.md` conflicts with this file, the local file wins.
+Procedures belong to `/cc-tuner:spec` and `/cc-tuner:run`. Where `task-flow.local.md` conflicts with this
+file, the local file wins.
 
 ## Never
 
@@ -46,8 +46,8 @@ Breaking change: `!` after type/scope plus a `BREAKING CHANGE:` footer carrying 
 
 One commit = one logical change. A WIP chain during work is fine — squash-on-merge collapses it.
 
-**Attribution trailers:** the first of `task-flow.local.md`, `AGENTS.md`/`CLAUDE.md`/`CONTRIBUTING.md` or recent
-history that answers decides; where all are silent, ask the user once and record it in `task-flow.local.md`.
+**Attribution trailers:** as the repository says; if it is silent, ask once and record it in
+`task-flow.local.md`.
 
 ## Pull requests
 
@@ -62,9 +62,8 @@ history that answers decides; where all are silent, ask the user once and record
   pause the run or require a new confirmation for work already authorised.
 - **Use the configured board for tracked work.** Add new issues when creating them and confirm reused
   issues are on it. Outside `/cc-tuner:spec` and `/cc-tuner:run`, which move the card themselves, move
-  it: on the board when planned, In Progress when work starts, In review when the PR opens, Done
-  after the merge that fully completes the issue. With `board: none`, use issues
-  without project commands or project permissions.
+  it: In Progress when work starts, In review when the PR opens, Done when the merge completes it.
+  With `board: none`, use issues without project commands.
 - **Verification is a link, not a transcript.** Point at the green CI run; command output stays in
   the logs, where it does not bury the part a human has to read.
 - Match the body's length to the change. Say what changed, why, and what is still open. A one-file
