@@ -55,6 +55,8 @@ Delivers: contract pins follow the moved files, README lists five skills and nam
 
 Evidence: bash tests/run.sh → every check green except one 5c hit on a test label, renamed; contract rc=0 and the 5c guard "ok no references to removed commands or skills" re-run @ b26bec2
 
+Fixes: round 1 (Codex required round 1, REQUEST_CHANGES on 5cf4c1d) → 24535af — the agent-rules block still named the removed skill, reviews read only AGENTS.md, the installed rule lost Todo and the partial-merge return, a plain-text path in setup, a guard that missed unquoted mentions — pointer class: a moved name left behind in installed or prose text
+
 ## Verify
 - [ ] verify record for the candidate
 
