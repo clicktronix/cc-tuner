@@ -28,7 +28,7 @@ cc-tuner-local-ci: <full sha> <command and result>
 cc-tuner-accepted: <head sha> <who>: <what>
 ```
 
-A `cc-tuner-verified` note continues with verify-feature's criterion lines, one per criterion, tagged
+A `cc-tuner-verified` note continues with verify's criterion lines, one per criterion, tagged
 `[browser]`, `[api]`, `[test]` or `[cli]`, or marked `NOT PROVED`. `cc-tuner-accepted` is the user's
 decision to merge without an approval, published only after they gave it in this session, and counts only
 under `review: none:<reason>`.

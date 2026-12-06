@@ -131,7 +131,7 @@ also covers the complete repository/SHA set defined in [shared-task.md](shared-t
    command to the user. `--check-only` requires everything a merge does; it only skips the final
    merge action. Keep deliver pending until the merge is observed.
 
-   The script rechecks required review, public verdict, the verify-feature record, the selected CI
+   The script rechecks required review, public verdict, the verify record, the selected CI
    checks and PR head. Fix any refusal; do not substitute raw CLI/web/API merge or direct push.
 7. **Reconcile after merge.** Sync targets and clean up task branches/worktrees through
    [task-flow.md](task-flow.md#after-the-merge). If tracker writes are authorized, use the tracker named by

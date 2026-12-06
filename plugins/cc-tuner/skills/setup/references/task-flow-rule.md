@@ -55,7 +55,7 @@ The template carries no substitution tokens; it installs verbatim.
 2. **Existing file, content identical to `$RENDERED`** → report "up to date" and **skip only the
    destination write** — still run steps 5–6 below (a clone that committed the canonical file but
    git-ignored the deltas file would otherwise never get `task-flow.local.md`).
-3. **Existing file with our marker** (first line contains `cc-tuner:task-flow`) but different
+3. **Existing file with our marker** (first line contains the `cc-tuner:task-flow v` marker) but different
    content → show `diff "$DEST" <(printf '%s\n' "$RENDERED")` to the user. Hand-edits would be lost
    — they belong in `task-flow.local.md`. Ask before overwriting (AskUserQuestion: overwrite /
    keep). On **overwrite**, write via the same guarded tmp+`mv` writer as branch 1 and suggest
@@ -86,7 +86,7 @@ The template carries no substitution tokens; it installs verbatim.
 
 ## Verification
 
-- [ ] `$DEST` starts with the `cc-tuner:task-flow` marker line and is byte-identical to the
+- [ ] `$DEST` starts with the `cc-tuner:task-flow v` marker line and is byte-identical to the
       template.
 - [ ] Re-running the node reports "up to date" and writes nothing to `$DEST` (it may still create
       a missing `$LOCAL` — that is by design, branch 2).

@@ -26,7 +26,7 @@ check: once, through the `heavy.sh` command the brief gives, as a background Bas
 wait for a machine-wide slot, and stopped before you return. Lines in its output that start with
 `heavy.sh: started under memory pressure`, `heavy.sh: memory pressure not measured` or
 `heavy.sh: started without a slot` go into your return. The full suite, the e2e suite, browser
-MCP sessions and dev servers belong to the orchestrator and verify-feature.
+MCP sessions and dev servers belong to the orchestrator and `cc-tuner:verify`.
 
 A container you start follows `${CLAUDE_PLUGIN_ROOT}/skills/run/references/runtime-cleanup.md`; read
 it before starting one. Your part of it:

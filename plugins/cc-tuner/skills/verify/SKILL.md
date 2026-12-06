@@ -1,10 +1,10 @@
 ---
-name: verify-feature
+name: verify
 description: Decides what would actually prove a change works, runs it, and records what was observed. Use when /cc-tuner:run reaches verification before a candidate goes to review, or on its own when asked to verify that a change actually works.
 allowed-tools: Bash, Read, Glob, Grep, Skill, WebFetch
 ---
 
-# Verify Feature
+# Verify
 
 Prove the agreed outcome with evidence that directly tests each acceptance criterion. Select checks
 from the behaviour and repository capabilities, not file extensions. Existing tests can prove a

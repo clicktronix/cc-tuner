@@ -161,7 +161,7 @@ return triggers. Read it also before invoking `prototype`, `domain-modeling` or 
   assigns them. The full suite runs at the spec's `full_test_cadence`: `per-candidate` (the default)
   runs it once on the assembled candidate before the first review round, and once more after the
   approval unless a CI job that runs `full_test` passed on that SHA. `per-batch` also runs it after
-  each integrated batch of slices. The e2e suite runs in verify-feature, and again after owner
+  each integrated batch of slices. The e2e suite runs in `cc-tuner:verify`, and again after owner
   feedback (below).
 - **Reuse.** Reuse a result only when the checked code, dependencies, configuration and environment
   are unchanged, and name the source result. Re-run a focused check when its inputs change or its
@@ -196,7 +196,7 @@ opening or merging it again.
 
 ## Verifying the feature
 
-After every slice is done and before offering a candidate for review, run `cc-tuner:verify-feature`
+After every slice is done and before offering a candidate for review, run `cc-tuner:verify`
 in a `general-purpose` subagent with `model: "sonnet"` and `effort: "high"`, or the model and effort
 [placement](references/placement.md#agent-selection) assigns to a complex verification. Create a
 private scratch directory outside the checkout (for example with `mktemp -d`). Pass the verifier an
@@ -213,7 +213,7 @@ waiver. A later change needs fresh evidence when it affects what the record cove
 ## Owner feedback on a candidate
 
 A change the owner asks for on a candidate is a review finding, fixed as a fix batch. For UI, open the
-changed screen through the browser MCP and walk the scenario before answering. Run `verify-feature`
+changed screen through the browser MCP and walk the scenario before answering. Run `verify`
 again before the candidate goes back to review.
 
 ## Delivery

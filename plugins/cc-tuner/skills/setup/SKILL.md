@@ -94,7 +94,7 @@ Find what the repository already says about verifying itself: test commands and 
 `package.json`, `Makefile`, `pyproject.toml`, `justfile`; a `TESTING.md`, `SMOKE.md`,
 `CONTRIBUTING.md` or `docs/`/`wiki/` page on exercising the project by hand; the services, fixtures
 and credentials a run needs. Compare that with what the runners define and what
-`cc-tuner:verify-feature` needs at run time: a command it cannot know, a service it cannot start, an
+`cc-tuner:verify` needs at run time: a command it cannot know, a service it cannot start, an
 environment limit it cannot guess.
 
 In `check` mode report **found: <files>** or **none found**, plus the gaps. In `install` mode append

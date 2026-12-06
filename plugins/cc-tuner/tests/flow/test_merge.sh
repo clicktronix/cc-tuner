@@ -84,7 +84,7 @@ world() {  # world <files-json> <reviews-json> <checks-json> [head-sha] [local-c
   local d; d="$(flow_workdir)"; gh_stub "$d"
   local comments='[]'
   [ -n "${5:-}" ] && comments="$(jq -nc --arg b "$5" '[{author:{login:"agent-bot"}, createdAt:"2026-01-01T00:00:00Z", body:$b}]')"
-  # Every in-scope merge needs verify-feature's record; NO_VERIFY drops it, VERIFIED names another SHA,
+  # Every in-scope merge needs verify's record; NO_VERIFY drops it, VERIFIED names another SHA,
   # VERIFY_LINES replaces its criterion lines (an empty value leaves the marker line alone).
   local vlines="${VERIFY_LINES-  retry stops after the budget  —  [test] bun test retry  →  3 attempts, then BudgetError}"
   [ -n "${NO_VERIFY:-}" ] || comments="$(printf '%s' "$comments" | jq -c --arg b "cc-tuner-verified: ${VERIFIED:-${4:-$SHA}}${vlines:+
@@ -605,7 +605,7 @@ check  "later-rejection-beats-earlier-decision" "is not an approval" "$OUT"
 absent "later-rejection-no-merge"               "MERGED"             "$OUT"
 OUTSIDER_VERIFY="$(jq -nc --arg b "cc-tuner-verified: $SHA" '[{author:{login:"untrusted-outsider"}, createdAt:"2026-01-01T00:00:00Z", body:$b}]')"
 D="$(NO_VERIFY=1 EXTRA_COMMENTS="$OUTSIDER_VERIFY" world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
-check  "outsider-verify-record-refused" "no verify-feature record" "$(run "$D" 42 squash "$SHA")"
+check  "outsider-verify-record-refused" "no verify record" "$(run "$D" 42 squash "$SHA")"
 OUTSIDER_LOCAL="$(jq -nc --arg b "cc-tuner-local-ci: $SHA bun run check — green" '[{author:{login:"untrusted-outsider"}, createdAt:"2026-01-01T00:00:00Z", body:$b}]')"
 D="$(EXTRA_COMMENTS="$OUTSIDER_LOCAL" world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"; : > "$D/checks-none-any"
 check  "outsider-local-ci-refused" "has to be on the record" "$(run_without_thread "$D" --ci 'none:no CI here' 42 squash "$SHA" review-default)"
@@ -615,17 +615,17 @@ OUT="$(run "$D" 42 squash "$SHA")"
 check  "decision-ignored-under-codex" "did not approve this worktree candidate"             "$OUT"
 absent "decision-under-codex-no-merge" "MERGED"                                             "$OUT"
 
-# --- verify-feature must have run on a commit the head contains ---------------------------------
+# --- verify must have run on a commit the head contains ---------------------------------
 D="$(NO_VERIFY=1 world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
 OUT="$(run "$D" 42 squash "$SHA")"
-check  "missing-verify-record-refused"  "no verify-feature record"                    "$OUT"
+check  "missing-verify-record-refused"  "no verify record"                    "$OUT"
 absent "missing-verify-record-no-merge" "MERGED"                                      "$OUT"
 D="$(VERIFIED="$ADVANCED" world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
 check  "foreign-verify-record-refused"  "does not contain"          "$(run "$D" 42 squash "$SHA")"
 # Verification of an ancestor still counts: a review-fix commit does not force a new run.
 D="$(VERIFIED="$BASE_SHA" world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
 check  "ancestor-verify-record-merges"  "MERGED"                    "$(run "$D" 42 squash "$SHA")"
-# A marker with nothing under it was how a record got posted without verify-feature running: the
+# A marker with nothing under it was how a record got posted without verify running: the
 # first line alone, or lines that name no instrument, are refused. The record that merges is the
 # default world's, so these refusals are attributable to the record's body and nothing else.
 D="$(VERIFY_LINES='' world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
@@ -643,7 +643,7 @@ UNPROVED="  dark theme keeps contrast  —  NOT PROVED: no browser tooling here;
   retry stops after the budget  —  [test] bun test retry  →  3 attempts, then BudgetError"
 D="$(VERIFY_LINES="$UNPROVED" world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
 OUT="$(run "$D" 42 squash "$SHA")"
-check  "not-proved-line-printed"  "verify-feature did not prove: dark theme keeps contrast  —  NOT PROVED: no browser tooling" "$OUT"
+check  "not-proved-line-printed"  "verify did not prove: dark theme keeps contrast  —  NOT PROVED: no browser tooling" "$OUT"
 check  "not-proved-still-merges"  "MERGED"                                                   "$OUT"
 absent "proved-line-not-reported-as-unproved" "did not prove: retry"                        "$OUT"
 D="$(VERIFY_LINES="$UNPROVED" world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"

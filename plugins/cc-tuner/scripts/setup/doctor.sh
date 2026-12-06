@@ -356,11 +356,11 @@ if [ -n "$REPO_ROOT" ]; then
   else
     warn "heavy-command list not written — /cc-tuner:setup install heavy-commands; without it a run cannot tell which commands start a heavy check"
   fi
-  # Verification is a stage of /run (cc-tuner:verify-feature), not a per-repo opt-in any more, so
+  # Verification is a stage of /run (cc-tuner:verify), not a per-repo opt-in any more, so
   # there is nothing to report here. What still helps is knowing whether anything can drive a browser,
   # because that is the instrument a UI criterion needs and its absence changes what a run can prove.
   [ -f "$REPO_ROOT/.claude/smoke-verify.cfg" ] \
-    && warn "leftover .claude/smoke-verify.cfg — the Stop-hook gate it opted into was removed; verification is now a stage of /run (cc-tuner:verify-feature). Delete the file and .claude/smoke-verify/"
+    && warn "leftover .claude/smoke-verify.cfg — the Stop-hook gate it opted into was removed; verification is now a stage of /run (cc-tuner:verify). Delete the file and .claude/smoke-verify/"
 else
   warn "not inside a git repository — repo-level checks skipped"
 fi
