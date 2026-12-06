@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.28.0](https://github.com/clicktronix/cc-tuner/compare/v0.27.0...v0.28.0) (2026-12-06)
+
+
+### Features
+
+* **run:** spend heavy checks once and keep executors on focused ones ([#93](https://github.com/clicktronix/cc-tuner/issues/93)) ([#94](https://github.com/clicktronix/cc-tuner/issues/94)) ([9720871](https://github.com/clicktronix/cc-tuner/commit/9720871129ccd72da6fb00493fae4119cfff2c84))
+
 ## [0.27.0](https://github.com/clicktronix/cc-tuner/compare/v0.26.0...v0.27.0) (2026-11-24)
 
 
