@@ -1,6 +1,6 @@
 # Thin plugin — plan
 
-**Spec:** docs/PLANS/2026-12-06-thin-plugin.md
+**Spec:** docs/ARCHIVE/PLANS/2026-12-06-thin-plugin.md
 **Branch:** feat/thin-plugin
 
 ## Slice 1 — The guard knows the removed surfaces
@@ -9,7 +9,9 @@ Owned paths: tests/run.sh
 Deciding check: bash tests/run.sh
 Delivers: 5c fails on every live reference to the removed skills and to verify-feature
 
-- [ ] 5c lists skills/task-flow/, skills/agent-rules/, skills/statusline/, skills/claude-md-writer/, skills/verify-feature/, cc-tuner:verify-feature, cc-tuner:agent-rules, cc-tuner:claude-md-writer, /cc-tuner:statusline and the cc-tuner:task-flow skill form, and fails before the moves
+- [x] 5c lists skills/task-flow/, skills/agent-rules/, skills/statusline/, skills/claude-md-writer/, skills/verify-feature/, cc-tuner:verify-feature, cc-tuner:agent-rules, cc-tuner:claude-md-writer, /cc-tuner:statusline and the cc-tuner:task-flow skill form, and fails before the moves
+
+Evidence: bash tests/run.sh → 47 "still instructs" FAIL lines before the moves (expected red); green with slice 5 @ 2013ab1
 
 ## Slice 2 — statusline and claude-md-writer live with setup
 Blocked by: 1
@@ -17,8 +19,10 @@ Owned paths: plugins/cc-tuner/skills/statusline, plugins/cc-tuner/assets/statusl
 Deciding check: bash plugins/cc-tuner/tests/flow/test_statusline.sh && bash plugins/cc-tuner/tests/flow/test_instruction_audit.sh
 Delivers: setup installs the statusline from assets/statusline and runs the instruction audit from its own reference
 
-- [ ] statusline.sh in assets/statusline; the skill gone; test_statusline green
-- [ ] instruction-audit.md under setup/references; claude-md-writer gone with its scenarios; test_instruction_audit green
+- [x] statusline.sh in assets/statusline; the skill gone; test_statusline green
+- [x] instruction-audit.md under setup/references; claude-md-writer gone with its scenarios; test_instruction_audit green
+
+Evidence: bash plugins/cc-tuner/tests/flow/test_statusline.sh && bash plugins/cc-tuner/tests/flow/test_instruction_audit.sh → stl=0, PASS=5 FAIL=0 @ d35763c
 
 ## Slice 3 — task-flow and agent-rules procedures live with run
 Blocked by: 2
@@ -26,8 +30,10 @@ Owned paths: plugins/cc-tuner/skills/task-flow, plugins/cc-tuner/skills/agent-ru
 Deciding check: bash plugins/cc-tuner/tests/flow/test_local_issues.sh
 Delivers: /run, /spec and the installed rule point at references that load; the two skills are gone
 
-- [ ] task-flow body and references under run/references; every pointer is a relative link; scenarios retargeted
-- [ ] rule template names no skill and its version is bumped; agent-rules skill gone, pointers name the AGENTS.md block
+- [x] task-flow body and references under run/references; every pointer is a relative link; scenarios retargeted
+- [x] rule template names no skill and its version is bumped; agent-rules skill gone, pointers name the AGENTS.md block
+
+Evidence: bash plugins/cc-tuner/tests/flow/test_local_issues.sh → li=0 @ 0276f02
 
 ## Slice 4 — verify-feature is verify
 Blocked by: 3
@@ -35,7 +41,9 @@ Owned paths: plugins/cc-tuner/skills/verify-feature, plugins/cc-tuner/skills/ver
 Deciding check: bash plugins/cc-tuner/tests/flow/test_merge.sh
 Delivers: the skill is cc-tuner:verify everywhere; merge.sh still reads cc-tuner-verified
 
-- [ ] every reference renamed; the marker unchanged
+- [x] every reference renamed; the marker unchanged
+
+Evidence: bash plugins/cc-tuner/tests/flow/test_merge.sh → rc=0 (with test_route, test_verify_record rc=0) @ 4c779b2
 
 ## Slice 5 — The contract, README and the full gate agree
 Blocked by: 4
@@ -43,7 +51,9 @@ Owned paths: plugins/cc-tuner/tests/contract/test_contract.sh, plugins/cc-tuner/
 Deciding check: bash tests/run.sh
 Delivers: contract pins follow the moved files, README lists five skills and names the breaking change
 
-- [ ] contract test and README updated; tests/run.sh green
+- [x] contract test and README updated; tests/run.sh green
+
+Evidence: bash tests/run.sh → every check green except one 5c hit on a test label, renamed; contract rc=0 and the 5c guard "ok no references to removed commands or skills" re-run @ b26bec2
 
 ## Verify
 - [ ] verify record for the candidate
