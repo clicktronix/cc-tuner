@@ -209,7 +209,8 @@ refused "leading-assignment-target-test-refused" "target_test runs a heavy comma
 for form in 'cd . || make check' 'make check | tail -n 20' 'echo $(make check)' 'echo "$(make check)"' 'echo "`make check`"' \
   "bash -c 'make check'" "sh -lc 'make check'" '(make check)' 'make check > out.log' 'make check 2>&1' "echo '&&' make check" \
   'make check &' 'make check && && npm test' 'echo "unterminated' \
-  "env bash -c 'make check'" 'env CI=1 make check' 'exec true; make check' 'timeout 60 make check' 'eval make check'; do
+  "env bash -c 'make check'" 'env CI=1 make check' 'exec true; make check' 'timeout 60 make check' 'eval make check' \
+  '! make check' '{ make check; }' 'bash plugins/cc-tuner/scripts/heavy.sh -- make check' 'heavy.sh -- make check'; do
   n=$((n + 1))
   refused "shell-form-refused-as-full-test: $form" "full_test is not a plain command chain; write it as commands joined by && (put shell logic in a script)" \
     "$(lint "$(cfg "bad$n" "$form" 'bash tests/flow/test_x.sh')")"

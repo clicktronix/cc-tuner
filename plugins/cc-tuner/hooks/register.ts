@@ -573,8 +573,6 @@ const ACK = /^(?:CC_TUNER_ACK=[0-9a-f]{8} )+/
 const ACK_WORD = /^CC_TUNER_ACK=([0-9a-f]{8})$/
 const acks = (command: string) => commands(command).flatMap(s => s.words.slice(0, lead(s.words)).flatMap(w => ACK_WORD.exec(w)?.[1] ?? []))
 
-// The command text an ACK key covers: the text as written, less each CC_TUNER_ACK=<key> assignment acks() reads and the
-// one space after it. An occurrence is removed only when acks() then reads one key fewer, so quoted text and arguments stay.
 // The command less its leading CC_TUNER_ACK prefix, which the denial asks for ("rerun it prefixed"); an ACK anywhere else
 // is the command's own text.
 export const unacked = (command: string) => command.replace(ACK, '')

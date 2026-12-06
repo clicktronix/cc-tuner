@@ -145,7 +145,7 @@ OPERATOR_CHARS = set("();<>|&")
 SHELLS = {"bash", "sh", "zsh", "dash"}
 # Commands that run another command or end the shell: the chain would not say what it runs.
 LAUNCHERS = {"env", "exec", "eval", "command", "builtin", "nohup", "nice", "timeout", "xargs", "sudo", "doas", "time",
-             "source", ".", "exit", "return"}
+             "source", ".", "exit", "return", "!", "{", "}"}
 
 
 def heavy_entries():
@@ -200,7 +200,7 @@ def plain_chain(value):
     for command in commands:
         rest = past_assignments(command)
         name = os.path.basename(rest[0]) if rest else ""
-        if name in LAUNCHERS or (name in SHELLS and any(re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", word) for word in rest[1:])):
+        if name in LAUNCHERS or any(os.path.basename(word) == "heavy.sh" for word in rest) or (name in SHELLS and any(re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", word) for word in rest[1:])):
             return None
     return commands
 
