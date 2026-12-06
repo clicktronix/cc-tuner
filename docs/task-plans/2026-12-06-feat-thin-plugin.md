@@ -69,6 +69,8 @@ Fixes: external follow-up (REQUEST_CHANGES on a3c7966) → 022bad1 — an ancest
 
 Fixes: round 7 (Codex required round 7, REQUEST_CHANGES on 1289c01, cap reached) → 593e607 — the bridge check missed sessions started in a subdirectory, counted ~/.claude/CLAUDE.md, and a proposed CLAUDE.md would drop AGENTS.md; third finding of the class, so on the owner's decision setup names Claude Code's loading rules and checks nothing
 
+Fixes: round 8 (renewed round, REQUEST_CHANGES on ece2059) → be04b38 — /run read rules only at review, after implementation, which the deleted skill had covered; it now follows the block before the first slice
+
 ## Verify
 - [ ] verify record for the candidate
 
