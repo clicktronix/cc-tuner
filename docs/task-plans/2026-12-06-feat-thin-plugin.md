@@ -59,6 +59,8 @@ Fixes: round 1 (Codex required round 1, REQUEST_CHANGES on 5cf4c1d) → 24535af 
 
 Fixes: round 2 (Codex required round 2, REQUEST_CHANGES on ab0a87e) → 357e670 — a probe fixture committed after a piped run cut its cleanup short; the marker exemption dropped whole lines
 
+Fixes: external review (REQUEST_CHANGES on 01a0aa1) → 5983220 — the block was called loaded by every agent while Claude Code skips AGENTS.md beside a CLAUDE.md and never reads AGENTS.override.md (setup now reports a missing import); node 2 required a companion it did not check; 5c exempted a whole line on a history word and a versioned name outside the marker
+
 ## Verify
 - [ ] verify record for the candidate
 
