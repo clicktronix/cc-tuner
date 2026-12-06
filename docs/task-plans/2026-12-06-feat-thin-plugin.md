@@ -57,6 +57,8 @@ Evidence: bash tests/run.sh → every check green except one 5c hit on a test la
 
 Fixes: round 1 (Codex required round 1, REQUEST_CHANGES on 5cf4c1d) → 24535af — the agent-rules block still named the removed skill, reviews read only AGENTS.md, the installed rule lost Todo and the partial-merge return, a plain-text path in setup, a guard that missed unquoted mentions — pointer class: a moved name left behind in installed or prose text
 
+Fixes: round 2 (Codex required round 2, REQUEST_CHANGES on ab0a87e) → 357e670 — a probe fixture committed after a piped run cut its cleanup short; the marker exemption dropped whole lines
+
 ## Verify
 - [ ] verify record for the candidate
 
