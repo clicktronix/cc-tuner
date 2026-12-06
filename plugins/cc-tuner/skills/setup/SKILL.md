@@ -1,6 +1,6 @@
 ---
 description: Check or configure cc-tuner for this repository; report changes and remaining setup steps.
-argument-hint: '[check|install|remove] [companions|agent-rules|task-flow|task-tools|statusline|board|delivery-route]'
+argument-hint: '[check|install|remove] [companions|agent-rules|task-flow|task-tools|heavy-commands|statusline|board|delivery-route]'
 allowed-tools: Bash, Read, Write, Edit, AskUserQuestion, Skill
 disable-model-invocation: true
 ---
@@ -55,7 +55,7 @@ nodes that depend on it; the rest still run and report.
 | # | node | depends on | writes |
 |---|---|---|---|
 | 0 | environment | — | nothing |
-| 0b | testing runbook | — | in install mode, missing commands/services/limits appended to an existing runbook; never a new document |
+| 0b | testing runbook | — | in install mode, missing commands/services/limits appended to an existing runbook, never a new document; after the owner approves it, `.claude/cc-tuner/heavy-commands` |
 | 0c | companions | 0, after 0b | in install mode, after one per-plugin confirmation: user-scope `claude plugin install` / `enable`, which write `enabledPlugins` in `$SETTINGS`; a declined `cc-codex-triage` adds one line to `task-flow.local.md` |
 | 1 | agent-rules discovery | 0 | one marked block in the root `AGENTS.md` (or a non-empty `AGENTS.override.md`) |
 | 2 | instruction cleanup | 1 | `AGENTS.md` / `CLAUDE.md` / `.claude/rules/*` — only on confirmation; keeps the block first |
@@ -100,6 +100,25 @@ environment limit it cannot guess.
 In `check` mode report **found: <files>** or **none found**, plus the gaps. In `install` mode append
 the missing commands, service requirements and environment limits to an existing runbook, as a diff.
 When no runbook exists, report the gaps and go on: this node never creates a testing document.
+
+**Heavy commands.** During a run the mod refuses a heavy check started without `heavy.sh`. The
+repository lists those commands in `.claude/cc-tuner/heavy-commands`, committed: one command prefix per
+line, with its target or script (`make check`, `uv run pytest`, `bash tests/run.sh`), `#` comments. A
+step that starts with an entry and has only flags after it is heavy; any other word after it (a path, a
+test id, `TEST_PATH=y`, a flag's non-numeric value) makes it focused; a number after a flag
+(`pytest -n 4`) is the flag's value and keeps it heavy. The match reads words, not meaning, so
+`make -j4 check` slips past and `pytest -k=x` is refused: a guard against forgetting, with
+`CC_TUNER_ACK` as the way past a wrong refusal.
+
+In `check` mode report **list present (N entries)** or **list missing**, and name suggested entries it
+lacks.
+
+In `install` mode propose the commands that run a whole suite or build, the e2e suite, and every
+container start (`docker compose up`, `make up`), from the targets of `Makefile` and `justfile`, the
+scripts of `package.json` and the runners of `pyproject.toml`, whatever a target is called. Lints and
+single-file checks stay off it. Keep every existing entry. Show the file as a diff and ask with
+`AskUserQuestion`: write as shown, write after the owner's edits, or leave it unwritten; write only on
+one of the first two. Verify with `doctor.sh`'s `heavy-command list` line.
 
 ### 0c. Companions
 

@@ -33,7 +33,7 @@ and wires it into the user's `settings.json` with a backup, offered rather than 
 
 ```
 ➜ my-project git:(main) S:2 M:1 U:4 | Opus 4.8 xhigh | 1h12m
- | 5h:66%[▓▓▓▓▓░░░]>23:30  7d:9%[▓░░░░░░░]>17:00 | ctx:8%[▓░░░░░░░░░] | subagents: 2 sonnet · 1 opus
+ | 5h:66%[▓▓▓▓▓░░░]>23:30  7d:9%[▓░░░░░░░]>17:00 | ctx:8%[▓░░░░░░░░░] | plan 3/7 · 2 in progress | subagents: 2 sonnet · 1 opus
 ```
 
 - **Line 1**: current directory, git branch with staged / modified / untracked counts (`✓` when
@@ -58,7 +58,12 @@ The token is read locally — macOS Keychain (`Claude Code-credentials`) or
 models to `<config dir>/cc-tuner/subagents/<session id>` and rewrites the file every 5 seconds while
 any runs. The script shows that text unless the file is empty or older than 30 seconds, which is how a
 crash or a reload clears the segment; `refreshInterval` in `settings.json` redraws the line while the
-session waits. Without this statusline the mod pins the same text under the prompt. Git change counts
+session waits. Without this statusline the mod pins the same text under the prompt.
+
+**Plan progress.** While a session runs a plan, the mod writes `plan <ticked>/<total> · <k> in progress`
+to `<config dir>/cc-tuner/progress/<session id>` on each claim and task update, and empties it when the
+run is released; the script shows it before the subagent models. Without this statusline it joins
+the same status entry. Git change counts
 are reused for 30 seconds per directory and branch, since the timer would otherwise repeat the scan;
 the branch name is read on every render.
 
@@ -126,7 +131,10 @@ to `/run`, which runs this stage in a subagent and takes back only the record. S
 The task loop has two commands. `/cc-tuner:spec <issue | description>` does the discovery, creates the
 task branch, resolves open decisions, has a read-only Opus agent look for Blind spots in the draft (its
 questions go to the user), and confirms the contract and slices once. It saves the approved spec
-and plan, commits when authorized, and projects the plan into native tasks when available.
+and plan, commits when authorized, and projects the plan into native tasks when available. The
+spec's `Prototype:` line shows the owner the feature before approval: a UI sketch on a
+`prototype/<name>` branch for a small feature with an interface, or `visual: <path>.html`, one page
+with the flow, module boundaries, data model and request sequence of a larger or code-only feature.
 `/cc-tuner:spec --groom <issue>` records decisions directly in the issue.
 
 `/cc-tuner:run [--auto | --local-only] <spec>` implements, verifies and reviews the task. It performs
@@ -175,6 +183,19 @@ next 600 s checks skip that wait. A check waits for a slot at most `CC_TUNER_HEA
 (default 1800), then starts without one, also with a warning. `CC_TUNER_HEAVY_SLOTS` overrides the
 slot count, in slots of weight; set it user-wide, since sessions with different values see different
 capacities. Who runs which check, and with what weight, is in `skills/run/references/placement.md`.
+When the full suite runs is `skills/run/SKILL.md`'s Test cadence.
+
+**The barriers.** Each `peers_claim` adds its plan to the session's run record, kept until
+`peers_release` with `run: true` or a `/clear`. While it is held, the mod refuses, for the orchestrator and every subagent:
+
+- a heavy command run without `heavy.sh`, as listed in the repository's
+  `.claude/cc-tuner/heavy-commands` (format and matching: `skills/setup/SKILL.md`, Heavy commands).
+  The refusal names the plan's `target_test` and a `CC_TUNER_ACK=<key>` prefix that lets the command
+  through;
+- completing a `Slice <n> — ` task whose slice has no `Evidence:` line naming a commit of the branch.
+
+Either lets the call run when it cannot read what it needs. The heavy-command match reads words, not
+meaning: a guard against forgetting, not a sandbox.
 
 ### Delivery routes and the tracker
 

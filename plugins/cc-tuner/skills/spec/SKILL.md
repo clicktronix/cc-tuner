@@ -105,11 +105,16 @@ consequence; a question with no discrete options stays text. Ask dependent quest
 prerequisites are answered. Record the glossary and ADR paths, or `unchanged —` / `none —` with the
 reason, in the spec's design section.
 
-**Prototype.** A design question that only running code can settle — whether a state model holds,
-what a UI should look like — goes to `mattpocock-skills:prototype` now, before Design, on a
-`prototype/<name>` branch; name that branch in `Prototype:` and let its answer feed the seams. A
-fact that needs the real subsystem built is a spike slice instead (below), and `Prototype:` says
-`not needed —` with that slice's number.
+**Prototype.** Show the owner the feature before they approve it, and let what it shows feed the seams.
+
+- A small feature with a UI, or a question only running code settles (does a state model hold):
+  `mattpocock-skills:prototype` on a `prototype/<name>` branch, written as `Prototype: prototype/<name>`.
+- A larger feature, or one in the backend, the database or code alone: a **visual spec**, one
+  self-contained HTML page at `<spec dir>/visual/<slug>.html`, committed on the task branch, with the
+  flow, module boundaries, data model and a request's sequence; written as `Prototype: visual: <path>`.
+  Render it and look at it yourself; in section 6's approval round, ask the owner to open it first.
+- A fact that needs the real subsystem built is a spike slice (below): `not needed —` with the slice's
+  number. A one-file change: `not needed —` with the reason.
 
 **Design.** Invoke `mattpocock-skills:codebase-design` and state, in its vocabulary, the seams the
 acceptance tests drive (the highest existing seam first, as few as possible) and the modules added

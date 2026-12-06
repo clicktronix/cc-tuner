@@ -1,7 +1,9 @@
 import type { AgentSpawnInput, AgentStatus, On, Settings } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
+import { closeDenial, evidenceOf, heavyDenial, heavyEntries, heavySteps, planOf, progressOf, runConfig, sliceOf, specOf } from './barriers'
 import { UNKNOWN } from './peers'
-import { steps } from './register'
+import { leadAcks, steps, unacked } from './register'
+import { HEAVY_CASES } from '../tests/fixtures/heavy-cases'
 
 const END = { sessionId: 's1', resume: { id: 's1' } }
 
@@ -342,6 +344,26 @@ test('an old copy of the script gets the status entry, since it cannot read the 
   expect(lines).toEqual(['subagents: 1 sonnet'])
 })
 
+test('a script refreshed mid-run to read the file gets the file, and the status entry it no longer needs is cleared', async ($, on) => {
+  const status = new Map<string, AgentStatus>([['a1', 'running']])
+  const lines = agents(on, status, INSTALLED)
+  let script = '#!/usr/bin/env bash\n# a script from before this release'
+  const writes: { path: string; text: string }[] = []
+  mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', HOME: '/home' })
+  on('session.id', () => ({ value: 's1' }))
+  on('fs.read', () => ({ value: script }))
+  on('fs.write', (_, e) => { writes.push({ path: e.path, text: e.text }); return { value: undefined } })
+  mock.clock(on)
+
+  await $.agent.spawn(spawn('slice one', 'claude-sonnet-5-5'))
+  expect(lines).toEqual(['subagents: 1 sonnet'])
+  script = 'cc-tuner/subagents'
+  status.set('a2', 'running')
+  await $.agent.spawn(spawn('slice two', 'opus'))
+  expect(lines, 'the-stale-entry-is-cleared').toEqual(['subagents: 1 sonnet', undefined])
+  expect(writes.at(-1), 'the-file-has-the-models').toEqual({ path: '/cfg/cc-tuner/subagents/s1', text: '1 sonnet · 1 opus' })
+})
+
 test('a fork of the script elsewhere gets the status entry, whatever the installed copy can do', async ($, on) => {
   const status = new Map<string, AgentStatus>([['a1', 'running']])
   const lines = agents(on, status, { statusLine: { type: 'command', command: 'bash ~/bin/cc-tuner-statusline.sh' } })
@@ -533,4 +555,183 @@ test('a cd whose steps are joined to it with && keeps its directory, and one in 
   expect(dirs('cd x | git reset --hard'), 'a pipeline stage moves nothing').toEqual([''])
   expect(dirs('cd x & git reset --hard')).toEqual([''])
   expect(dirs('git switch y && git reset --hard'), 'no cd, no change').toEqual(['', ''])
+})
+
+test('a step heavy.sh starts is marked heavy, through a shell and a wrapper too; any other step is not', () => {
+  const heavy = (command: string) => steps(command).map(s => s.heavy === true)
+  expect(heavy('bash "/p/scripts/heavy.sh" --weight 1 --label l -- make check')).toEqual([true])
+  expect(heavy("heavy.sh -- bash -c 'make check | tail'")).toEqual([true, true])
+  expect(heavy('CC_TUNER_ACK=ab12cd34 heavy.sh --label x -- env FOO=1 uv run pytest -q')).toEqual([true])
+  expect(heavy('make check; heavy.sh -- make check')).toEqual([false, true])
+  expect(heavy('heavy.sh status')).toEqual([false])
+})
+
+const LIST = '# entry points\nmake check\nuv run pytest  # the suite\n\n'
+
+test('heavy: an entry of the list plus only flags is heavy; a positional argument, a node id or VAR=value makes the step focused', () => {
+  expect(heavyEntries(LIST)).toEqual([['make', 'check'], ['uv', 'run', 'pytest']])
+  const denied = (command: string, list?: string) => heavyDenial(command, steps(command), list, ['/w/r'], 'bash t.sh', [], '/cc/scripts/heavy.sh')
+  for (const command of ['make check', 'make check -j4 --keep-going', 'uv run pytest -q', 'FOO=1 uv run pytest -q 2>&1', 'echo x | make check', 'timeout 60 make check']) {
+    expect(denied(command, LIST), command).toContain('CC_TUNER_ACK=')
+  }
+  for (const command of ['uv run pytest tests/x.py', 'uv run pytest tests/x.py::test_a -q', 'make check TEST_PATH=y', 'make check-docs', 'make',
+    'uv run', 'heavy.sh -- make check', 'echo make check']) {
+    expect(denied(command, LIST), command).toBeUndefined()
+  }
+  expect(denied('make check'), 'heavy-no-list-runs').toBeUndefined()
+  expect(denied('make check', '# nothing listed\n'), 'heavy-empty-list-runs').toBeUndefined()
+})
+
+test('heavy: the barrier denies exactly the rows of the shared case table marked denied', () => {
+  const lines = HEAVY_CASES.split('\n')
+  const list = lines.flatMap(l => (l.startsWith('# heavy-commands: ') ? [l.slice('# heavy-commands: '.length)] : [])).join('\n')
+  const rows = lines.filter(l => l !== '' && !l.startsWith('#')).map(l => l.split('\t') as [string, string])
+  expect(rows.length, 'heavy-cases-read').toBeGreaterThan(20)
+  for (const [command, denied] of rows) {
+    expect(heavySteps(steps(command), list).length > 0 ? 'yes' : 'no', command).toBe(denied)
+  }
+})
+
+test('heavy: the denial names target_test, the heavy.sh form and the key of exactly this command text and these checkouts, which lets it through', () => {
+  const denial = (command: string, checkouts: string[], acks: string[] = [], target: string | null = 'bash t.sh') =>
+    heavyDenial(command, steps(command), LIST, checkouts, target ?? undefined, acks, '/cc/scripts/heavy.sh')
+  const deny = denial('make check -j4', ['/w/r'])!
+  expect(deny).toContain('`bash t.sh`')
+  expect(deny).toContain('put `bash /cc/scripts/heavy.sh --weight <1, or 2 for an e2e suite> --label "<repo>: <what>" --` right before `make check -j4`')
+  expect(deny, 'the hint keeps the cd and environment').toContain('keeping its cd and environment')
+  const key = /CC_TUNER_ACK=([0-9a-f]{8})\.$/.exec(deny)![1]!
+  expect(denial('make check -j4', ['/w/r'], [key]), 'heavy-the-key-passes-where-it-was-given').toBeUndefined()
+  expect(denial(unacked(`CC_TUNER_ACK=${key} make check -j4`), ['/w/r'], [key]), 'heavy-the-key-drops-an-ack-prefix-and-its-space').toBeUndefined()
+  expect(denial(unacked(`CC_TUNER_ACK=${key}   make  check -j4 `), ['/w/r'], [key]), 'heavy-the-key-keeps-every-other-character').toContain('CC_TUNER_ACK=')
+  expect(denial('true; make check -j4', ['/w/r'], [key]), 'heavy-the-key-is-the-command-text-s').toContain('CC_TUNER_ACK=')
+  expect(denial('make check -j4', ['/w/other'], [key]), 'heavy-the-key-is-the-checkouts-s').toContain('CC_TUNER_ACK=')
+  const flow = (command: string) => /CC_TUNER_ACK=([0-9a-f]{8})\.$/.exec(denial(command, ['/w/r'])!)![1]
+  expect(flow('false; make check'), 'heavy-the-key-of-another-control-flow').not.toBe(flow('false || make check'))
+  expect(denial('make check', ['/w/r'], [], null), 'heavy-without-target-test').toContain('name the test file, node id or VAR=value')
+  for (const command of ["bash -c 'cd /first || cd /fallback; make check'", 'cd /first || cd /fallback; make check']) {
+    expect(denial(command, ['/w/r']), `heavy-a-cd-inside-or-outside-bash-c-decides-alike: ${command}`).toContain('CC_TUNER_ACK=')
+  }
+})
+
+test('heavy: unacked removes only the CC_TUNER_ACK assignments a step leads with, each with the one space after it', () => {
+  expect(unacked('CC_TUNER_ACK=0123abcd make check')).toBe('make check')
+  expect(unacked('CC_TUNER_ACK=0123abcd CC_TUNER_ACK=89abcdef  make check')).toBe(' make check')
+  expect(unacked('false; CC_TUNER_ACK=0123abcd make check'), 'unacked-only-a-leading-prefix').toBe('false; CC_TUNER_ACK=0123abcd make check')
+  expect(unacked('TRACE=x\\ CC_TUNER_ACK=deadbeef make check'), 'unacked-an-escaped-space-is-no-boundary').toBe('TRACE=x\\ CC_TUNER_ACK=deadbeef make check')
+  expect(leadAcks('CC_TUNER_ACK=0123abcd TRACE=x\\ CC_TUNER_ACK=deadbeef make check'), 'lead-acks-only-the-prefix').toEqual(['0123abcd'])
+  expect(unacked('echo "a CC_TUNER_ACK=0123abcd x"; make check'), 'unacked-quoted-text-is-kept').toBe('echo "a CC_TUNER_ACK=0123abcd x"; make check')
+  expect(unacked('echo CC_TUNER_ACK=0123abcd; make check'), 'unacked-an-argument-is-kept').toBe('echo CC_TUNER_ACK=0123abcd; make check')
+  expect(unacked('CC_TUNER_ACK=0123abcdef make check'), 'unacked-not-eight-hex-is-kept').toBe('CC_TUNER_ACK=0123abcdef make check')
+})
+
+test('heavy: target_test is read from the Run config section only, and the plan names its spec', () => {
+  const spec = '# S\n\ntarget_test: not this\n\n## Run config\nbranch: b\ntarget_test:  bash t.sh \nfull_test: make check\n\n## Later\ntarget_test: nor this\n'
+  expect(runConfig(spec, 'target_test')).toBe('bash t.sh')
+  expect(runConfig(spec, 'full_test')).toBe('make check')
+  expect(runConfig('## Run config\n\n## Next\ntarget_test: x\n', 'target_test')).toBeUndefined()
+  expect(runConfig('target_test: x\n', 'target_test')).toBeUndefined()
+  expect(specOf('# Plan\n**Spec:** docs/s.md\n')).toBe('docs/s.md')
+  expect(specOf('# Plan\n')).toBeUndefined()
+})
+
+test('progress: ticked over total slices, and the slice tasks in progress', () => {
+  const plan = '**Spec:** s\n\n## Slice 1 — A\n- [x] a\n- [x] b\n\n## Slice 2 — B\n- [x] c\n- [ ] d\n\n## Slice 3 — C\n- [ ] e\n\n## Verify\n- [ ] v\n'
+  const tasks = [{ subject: 'Slice 2 — B', status: 'in_progress' }, { subject: 'Slice 3 — C', status: 'in_progress' }, { subject: 'Verify the feature', status: 'in_progress' }]
+  expect(progressOf([{ name: 'r', text: plan }], tasks)).toBe('plan 1/3 · 2 in progress')
+  expect(progressOf([{ name: 'r', text: plan }], undefined), 'progress-without-a-task-list').toBe('plan 1/3')
+  expect(progressOf([{ name: 'r', text: '# no slices\n' }], []), 'progress-of-a-plan-without-slices').toBe('')
+  const ghost = [{ subject: 'Slice 9 — ghost', status: 'in_progress' }, { subject: 'Slice 2 — [other] B', status: 'in_progress' }]
+  expect(progressOf([{ name: 'r', text: plan }], ghost), 'progress-counts-only-tasks-of-a-slice-of-the-plan').toBe('plan 1/3')
+  expect(progressOf([{ name: 'r', text: plan }], [{ subject: 'Slice 2 — other: B', status: 'in_progress' }]), 'progress-a-colon-is-part-of-the-title').toBe('plan 1/3')
+  expect(progressOf([{ name: 'r', text: plan }], [{ subject: 'Slice 2 — An obsolete title', status: 'in_progress' }]), 'progress-an-obsolete-task-of-the-same-number').toBe('plan 1/3')
+  expect(progressOf([{ name: 'r', text: plan.replace('Slice 2 — B', 'Slice 2 - [API] Wire route') }], [{ subject: 'Slice 2 — [API] Wire route', status: 'in_progress' }]),
+    'progress-one-plan-a-bracket-is-title').toBe('plan 1/3 · 1 in progress')
+  const api = { name: 'api', text: '## Slice 1 — A\n- [ ] a\n' }
+  const web = { name: 'web', text: '## Slice 1 — W\n- [ ] w\n' }
+  const shared = ['Slice 1 — [api] A', 'Slice 1 — [web] W', 'Slice 1 — A', 'Slice 1 — [web] A'].map(subject => ({ subject, status: 'in_progress' }))
+  expect(progressOf([api, web], shared), 'progress-a-shared-task-names-its-repo').toBe('plan 0/2 · 2 in progress')
+})
+
+test('a slice task names its plan by a slice heading, number and title, with [<repo>] leading the title in a run of several plans', () => {
+  const api = { name: 'api', text: '## Slice 1 — A\n- [ ] a\n\n## Slice 2 — B\n- [ ] b\n' }
+  const web = { name: 'web', text: '## Slice 1 — W\n- [ ] w\n' }
+  const plans = [api, web]
+  expect(planOf('Slice 1 — [web] W', plans), 'plan-of-the-heading-with-its-repo').toBe(web)
+  expect(planOf('Slice 2 - [api] B', plans), 'plan-any-separator').toBe(api)
+  expect(planOf('Slice 1 — A', plans), 'plan-several-plans-need-the-repo').toBeUndefined()
+  expect(planOf('Slice 2 — B', plans), 'plan-the-only-plan-with-the-slice-still-needs-the-repo').toBeUndefined()
+  expect(planOf('Slice 1 — W, then [web]', plans), 'plan-a-bracket-inside-the-title-names-nothing').toBeUndefined()
+  expect(planOf('Slice 1 — [mobile] W', plans), 'plan-a-repo-naming-no-plan').toBeUndefined()
+  expect(planOf('Slice 2 — [web] B', plans), 'plan-the-named-plan-has-no-such-heading').toBeUndefined()
+  expect(planOf('Slice 1 — [api] A: details', plans), 'plan-another-title').toBeUndefined()
+  expect(planOf('Slice 1 — A', [api]), 'plan-the-only-plan').toBe(api)
+  expect(planOf('Slice 1 — An obsolete title', [api]), 'plan-an-obsolete-title-names-nothing').toBeUndefined()
+  expect(planOf('Verify the feature', plans), 'plan-no-slice-task').toBeUndefined()
+  expect(planOf('Slice 1 — [web] W', [web, { name: 'web', text: web.text }]), 'plan-a-heading-of-two-checkouts').toBeUndefined()
+  expect(planOf('Slice 1 — web: W', plans), 'plan-a-colon-names-no-plan').toBeUndefined()
+  const gone = { name: 'web', text: undefined }
+  expect(planOf('Slice 2 — [api] B', [api, gone]), 'plan-an-unreadable-companion-keeps-the-run-several').toBe(api)
+  expect(planOf('Slice 2 — B', [api, gone]), 'plan-an-unreadable-companion-still-needs-the-repo').toBeUndefined()
+  expect(planOf('Slice 1 — [web] W', [api, gone]), 'plan-a-task-of-an-unreadable-plan-fails-open').toBeUndefined()
+  expect(planOf('Slice 1 — [web] W', [web, api, gone]), 'plan-an-unreadable-plan-of-the-same-name-is-never-borrowed-from').toBeUndefined()
+  expect(planOf('Slice 1 — [web] W', [web, api, { name: undefined, text: undefined }]), 'plan-an-unreadable-plan-of-no-name-may-be-any').toBeUndefined()
+  expect(progressOf([web, { name: 'web', text: web.text }], [{ subject: 'Slice 1 — [web] W', status: 'in_progress' }]), 'progress-two-plans-of-one-name-resolve-none').toBe('plan 0/2')
+  expect(progressOf([api, gone], [{ subject: 'Slice 2 — B', status: 'in_progress' }]), 'progress-an-unreadable-companion-keeps-the-run-several').toBe('plan 0/2')
+})
+
+test('slices are read by plan-lint\'s rules: any separator it accepts, fenced blocks skipped, indented checkboxes counted', () => {
+  const fence = '```md\n## Slice 9 — Example\n- [ ] example\nEvidence: t → ok @ eee0000\n## Verify\n```\n'
+  const plan = `**Spec:** s\n\n## Slice 1 - A\n  - [x] a\n${fence}Evidence: t → ok @ abc1234\n\n## Slice 2 – B\n- [x] b\n  - [ ] c\n\n## Slice 3 : C\n * nothing\n- [X] d\n`
+  expect(progressOf([{ name: 'r', text: plan }], []), 'slices-progress').toBe('plan 2/3')
+  expect(evidenceOf(plan, 1), 'slices-evidence-past-a-fence').toEqual(['abc1234'])
+  expect(evidenceOf(plan, 9), 'slices-fenced-slice-is-no-slice').toBeUndefined()
+  expect(evidenceOf(plan, 3), 'slices-colon-separator').toEqual([])
+  const spaced = '## Slice 1 — A\n- [x] a\nEvidence: t → ok @ /Users/me/Project Worktree  \nEvidence: npm test -- a@b → 3 passed @ abc1234\n'
+  expect(evidenceOf(spaced, 1), 'evidence-a-location-with-spaces-is-read-whole').toEqual(['/Users/me/Project Worktree', 'abc1234'])
+  for (const [subject, n] of [['Slice 2 - B', 2], ['Slice 2 — B', 2], ['Slice 12 : x', 12], ['Slice 12: x', undefined], ['Slice 3 – y', 3], ['Slicer 1 — x', undefined], ['Slice 1', undefined], ['Verify', undefined]] as const) {
+    expect(sliceOf(subject), subject).toBe(n)
+  }
+})
+
+test('the spec header is read whole, as plan-lint reads it, and not from a fenced block', () => {
+  expect(specOf('# Plan\n**Spec:** docs/PLANS/Refund rules.md  \n')).toBe('docs/PLANS/Refund rules.md')
+  expect(specOf('**Spec:** ./docs/s.md\n')).toBe('docs/s.md')
+  expect(specOf('```\n**Spec:** docs/fenced.md\n```\n**Spec:** docs/real.md\n')).toBe('docs/real.md')
+  expect(specOf('**Spec:**   \n')).toBeUndefined()
+})
+
+test('planOf: in a run of one plan the whole text after the separator is the title, a colon or a bracket included', () => {
+  const plan = (title: string) => ({ name: 'api', text: `## Slice 1 — ${title}\nOwned paths: a\n- [ ] x\n` })
+  expect(planOf('Slice 1 — Fix: thing', [plan('Fix: thing')])?.name, 'one-plan-a-colon-is-title').toBe('api')
+  expect(planOf('Slice 1 — [API] Wire route', [plan('[API] Wire route')])?.name, 'one-plan-a-bracketed-title-matches-its-heading').toBe('api')
+  expect(planOf('Slice 1 — [api] Wire route', [plan('Wire route')]), 'one-plan-a-bracket-is-no-repo').toBeUndefined()
+})
+
+test('close: a location in place of a SHA counts only in an untracked plan, and only as the plan\'s checkout or one of its worktrees', () => {
+  const plan = (at: string) => `## Slice 1 — A\n- [x] a\nEvidence: t → ok @ ${at}\n`
+  const trees = ['/w/r', '/w/wt 1']
+  expect(closeDenial('Slice 1 — A', plan('/w/wt 1'), [], trees), 'close-a-worktree-with-a-space').toBeUndefined()
+  expect(closeDenial('Slice 1 — A', plan('/w/r/'), [], trees), 'close-the-checkout-with-a-trailing-slash').toBeUndefined()
+  for (const at of ['stale output', 'wt 1', '/w/other', '/w/wt 1/sub', '/w']) {
+    expect(closeDenial('Slice 1 — A', plan(at), [], trees), `close-not-a-worktree: ${at}`).toContain('one of its worktrees')
+  }
+  expect(closeDenial('Slice 1 — A', plan('/w/wt 1'), [], undefined), 'close-a-worktree-in-a-tracked-plan').toContain('merge-base')
+  const sha256 = 'ab'.repeat(32)
+  for (const at of [sha256, sha256.slice(0, 50), 'abababa']) expect(closeDenial('Slice 1 — A', plan(at), [sha256], undefined), `close-a-sha-256-prefix: ${at.length}`).toBeUndefined()
+  expect(closeDenial('Slice 1 — A', plan(`${sha256}a`), [sha256], undefined), 'close-longer-than-a-sha-256').toContain('merge-base')
+  expect(closeDenial('Slice 1 — A', plan('ababab'), [sha256], undefined), 'close-shorter-than-seven').toContain('merge-base')
+})
+
+test('a long chain of cds stays cheap to read: every step keeps one directory', () => {
+  const chain = Array.from({ length: 24 }, (_, k) => `cd d${k}`)
+  const t = Date.now()
+  const parsed = steps(`${chain.join('; ')}; make check`)
+  const either = steps(`${chain.join(' || ')}; make check`)
+  expect(Date.now() - t, 'cds-are-linear').toBeLessThan(1000)
+  expect(parsed.at(-1)!.dir).toBe(chain.map(c => c.slice(3)).join('/'))
+  expect(either.map(s => s.words)).toEqual([['make', 'check']])
+})
+
+test('unacked: an ACK-looking text inside another word stays; the real assignment goes', () => {
+  expect(unacked('CC_TUNER_ACK=0123abcd TRACE=CC_TUNER_ACK=deadbeef make check')).toBe('TRACE=CC_TUNER_ACK=deadbeef make check')
 })

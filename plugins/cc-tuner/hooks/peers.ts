@@ -10,10 +10,10 @@ import type { EngineInterface } from 'claude-code'
 // process that started it. A record whose process is gone, or is another process now, is a tombstone: no
 // longer a peer, its edited paths still on disk. A tombstone untouched for 24 h is removed; a resumed
 // session with the same session_id adopts it, also in a running process (`/resume`): what changed in a checkout while
-// it was gone is not its own, what its calls change from then on is. `/clear` drops acks and claims.
+// it was gone is not its own, what its calls change from then on is. `/clear` drops acks, claims and the run record.
 //
 //   {v: 1, session_id, pid, start, seen, claims: {<plan>: {repo, paths}}, acks: {<key>: <epoch>}, kept: [{id, key, top}],
-//    checkouts: {<toplevel>: {repo, expected, writer, paths}}, stashes: [<sha>]}
+//    checkouts: {<toplevel>: {repo, expected, writer, paths}}, stashes: [<sha>], runs: [<plan>]}
 //
 // kept are the shared-resource tasks this process started: /clear leaves them running, and so does a reload of the module.
 // repo is the git common directory, so worktrees of one repository share it. expected is the branch at
@@ -42,10 +42,10 @@ export const UNKNOWN = '\0'
 // op joins a step to the one before it: `&&`, `||`, `;` or `|`, empty for the first.
 // config: git configuration the step gives itself; place: what points its git at another repository or index.
 // assumed: `dir` holds only if a `cd` the step does not wait on succeeded; outputs: the files its redirections write,
-// named from the cwd.
+// named from the cwd; heavy: heavy.sh starts it, in one of the machine's slots.
 export interface Step {
   words: string[]; dir: string; op: string; writes: boolean; scope?: number; config?: string[]; place?: string[]
-  assumed?: boolean; outputs?: string[]
+  assumed?: boolean; outputs?: string[]; heavy?: boolean
 }
 export interface Event {
   session_id?: string; phase: 'before' | 'after' | 'start'; tool?: string; cwd: string
@@ -69,6 +69,11 @@ export interface Rec {
   calls?: [number, number][]
   // The stash entries this session's calls made, by commit, newest last.
   stashes?: string[]
+  // The plans this session runs (their real paths), one per checkout of a shared task: each added by peers_claim, kept
+  // when the plan has no open Owned paths left, all ended by peers_release {run: true} and a /clear. While one is set the
+  // run's barriers are on, for every agent of the session. `run` is the single plan a record from before the list kept.
+  runs?: string[]
+  run?: string
 }
 type Where = readonly [top: string, common: string]
 
@@ -354,7 +359,7 @@ const CRC = Array.from({ length: 256 }, (_, n) => {
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
   return c >>> 0
 })
-function crc32(text: string): string {
+export function crc32(text: string): string {
   let c = 0xffffffff
   for (const b of new TextEncoder().encode(text)) c = CRC[(c ^ b) & 0xff]! ^ (c >>> 8)
   return ((c ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0')
@@ -381,7 +386,7 @@ function valid(r: unknown): r is Rec {
       && (c.found === undefined || (strings(c.found) && typeof c.since === 'number')) && (c.mixed === undefined || typeof c.mixed === 'boolean')
       && (c.away === undefined || typeof c.away === 'boolean'))
     && (r.calls === undefined || (Array.isArray(r.calls) && r.calls.every(c => Array.isArray(c) && c.length === 2 && c.every(n => typeof n === 'number'))))
-    && (r.stashes === undefined || strings(r.stashes))
+    && (r.stashes === undefined || strings(r.stashes)) && (r.run === undefined || typeof r.run === 'string') && (r.runs === undefined || strings(r.runs))
 }
 
 function parseConfig(text: string): Config {
@@ -1002,6 +1007,8 @@ export class Peers {
       await this.touch(r, here)
       if (paths.length > 0) r.claims[key] = { repo: here[1], paths }
       else delete r.claims[key]
+      r.runs = [...new Set([...runsOf(r), key])]
+      delete r.run
       await this.save(name, r)
       return true
     })
@@ -1052,6 +1059,18 @@ export class Peers {
   // The ids of the shared tasks this session keeps.
   async kept(): Promise<string[]> {
     return this.known(async () => (await this.view()).me?.kept.map(k => k.id) ?? [], [])
+  }
+
+  // The plans this session runs, none also when ps could not be read, so the barriers they gate let the call run.
+  async runRecord(): Promise<string[]> {
+    return this.known(async () => { const me = (await this.view()).me; return me === undefined ? [] : runsOf(me) }, [])
+  }
+
+  // Ends this session's run record, every plan of it.
+  async endRun(): Promise<string> {
+    let ended: string[] = []
+    await this.update(undefined, r => { ended = runsOf(r); delete r.runs; delete r.run })
+    return ended.length === 0 ? 'cc-tuner: this session holds no run record.' : `cc-tuner: released the run record of ${ended.join(', ')}.`
   }
 
   async unkeep(id: string) { await this.update(undefined, r => { r.kept = r.kept.filter(k => k.id !== id) }) }
@@ -1360,6 +1379,8 @@ export class Peers {
   // gives its paths, expected branches and claims back, and goes.
   private async follow(recs: Map<string, Rec>, [name, r]: [string, Rec], sid: string | null) {
     Object.assign(r, { session_id: sid, acks: {}, claims: {} })
+    delete r.runs
+    delete r.run
     const same = [...recs].filter(([n, t]) => n !== name && sid !== null && t.session_id === sid)
     const live = await this.live(same.map(([, t]) => t))
     const tomb = same.find(([, t]) => !live.has(t))
@@ -1372,6 +1393,7 @@ export class Peers {
     }
     r.stashes = [...(tomb[1].stashes ?? []), ...(r.stashes ?? [])].slice(-STASHES)
     Object.assign(r.claims, tomb[1].claims)
+    if (runsOf(tomb[1]).length > 0) r.runs = runsOf(tomb[1])
     r.calls = [...(tomb[1].calls ?? []), ...(r.calls ?? [])].sort((x, y) => x[0] - y[0]).slice(-CALLS)
     await this.forget(recs, [tomb[0]])
   }
@@ -1412,12 +1434,12 @@ export class Peers {
   isDir = async (p: string) => (await this.w.stat(p))?.kind === 'dir'
 }
 
-// The open slices' Owned paths of a plan, in plan order: a slice is open while one of its criteria is not
-// ticked, or it has none.
-export function ownedOpen(text: string): string[] {
-  type Slice = { owned: string[]; total: number; done: number }
-  const slices: Slice[] = []
-  let cur: Slice | undefined
+// The plans of a run record, the single `run` of an older record included.
+const runsOf = (r: Rec) => r.runs ?? (r.run === undefined ? [] : [r.run])
+
+// The lines of a plan outside its fenced code blocks: a fence is an example, as plan-lint reads it.
+export function unfenced(text: string): string[] {
+  const lines: string[] = []
   let fence: string | undefined
   for (const line of text.split(/\r?\n/)) {
     const delimiter = /^[ \t]*(`{3,}|~{3,})(.*)$/.exec(line)
@@ -1429,19 +1451,47 @@ export function ownedOpen(text: string): string[] {
       fence = delimiter[1]
       continue
     }
-    if (/^##[ \t]+Slice[ \t]+\d+/.test(line)) {
-      cur = { owned: [], total: 0, done: 0 }
+    lines.push(line)
+  }
+  return lines
+}
+
+// The slices of a plan by plan-lint's rules: each from its `## Slice <n>` heading to the next `#` or `##` heading (or a
+// misspelled slice heading), with the heading's title (past the separator), its lines and its checkboxes (criteria),
+// indented ones included.
+export interface PlanSlice { n: number; title: string; lines: string[]; total: number; done: number }
+export function planSlices(text: string): PlanSlice[] {
+  const slices: PlanSlice[] = []
+  let cur: PlanSlice | undefined
+  for (const line of unfenced(text)) {
+    const heading = /^##[ \t]+Slice[ \t]+(\d+)(?:[ \t]*(?:-|—|–|:))?[ \t]*(.*)$/.exec(line)
+    if (heading !== null) {
+      cur = { n: Number(heading[1]), title: heading[2]!.trim(), lines: [], total: 0, done: 0 }
       slices.push(cur)
-    } else if (/^##?(?:[ \t]|$)|^#+[ \t]*slice[ \t]*#?\d/i.test(line)) cur = undefined
+      continue
+    }
+    if (/^##?(?:[ \t]|$)|^#+[ \t]*slice[ \t]*#?\d/i.test(line)) cur = undefined
     if (cur === undefined) continue
-    const owned = /^[ \t]*Owned paths[ \t]*:(.*)$/.exec(line)
-    // Invalid plans are rejected by plan-lint. Keep every claim while the author fixes them.
-    if (owned !== null) cur.owned.push(...owned[1]!.split(',').map(p => p.replace(/^[ \t]+|[ \t]+$/g, '')).filter(Boolean))
+    cur.lines.push(line)
     const box = /^[ \t]*-[ \t]*\[([ xX])\]/.exec(line)
     if (box !== null) { cur.total++; if (box[1] !== ' ') cur.done++ }
   }
+  return slices
+}
+
+// The open slices' Owned paths of a plan, in plan order: a slice is open while one of its criteria is not
+// ticked, or it has none.
+export function ownedOpen(text: string): string[] {
   const paths: string[] = []
-  for (const s of slices) if (s.total === 0 || s.done < s.total) for (const p of s.owned) if (!paths.includes(p)) paths.push(p)
+  for (const s of planSlices(text)) {
+    if (s.total > 0 && s.done === s.total) continue
+    for (const line of s.lines) {
+      const owned = /^[ \t]*Owned paths[ \t]*:(.*)$/.exec(line)
+      // Invalid plans are rejected by plan-lint. Keep every claim while the author fixes them.
+      if (owned === null) continue
+      for (const p of owned[1]!.split(',').map(p => p.replace(/^[ \t]+|[ \t]+$/g, '')).filter(Boolean)) if (!paths.includes(p)) paths.push(p)
+    }
+  }
   return paths.includes('.') ? ['.'] : paths
 }
 

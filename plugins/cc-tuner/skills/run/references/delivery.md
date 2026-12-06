@@ -47,8 +47,16 @@ also covers the complete repository/SHA set defined in [shared-task.md](shared-t
 
    Triage findings per `.claude/rules/task-flow.md`: validate them against the agreed outcome,
    repository rules and evidence; refute speculative extensions outside the spec or rules (style
-   notes with no violation do not move the candidate); fix the rest grouped by cause, update the
-   plan, then verify the affected findings and continue to required review. Record independent
+   notes with no violation do not move the candidate); fix the rest grouped by cause, then verify the
+   affected findings and continue to required review.
+
+   **Fix batches.** A fix batch is the findings of one round grouped by cause. It has no slice; who
+   fixes it follows `/run`'s Delegating a slice, and a unit gets a fix brief: the findings, the paths
+   it may change, its focused check. Record it under the slices with the next fix commit, or the
+   delivery commit: `Fixes: round <n> → <commits> — <finding classes>` (the parser ignores the line).
+   When a finding's class is already on a `Fixes:` line, the earlier fix covered one instance: sweep
+   the class with `mattpocock-skills:diagnosing-bugs`, fixing every site of the same cause before the
+   next round. Record independent
    future work through `cc-tuner:task-flow`.
 3. **Finish each required review round before acting on its findings.** Include the publication
    command below in the required-review brief, including rounds after fixes. The round ends with

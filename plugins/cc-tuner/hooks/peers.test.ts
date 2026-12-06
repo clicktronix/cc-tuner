@@ -16,6 +16,11 @@ class Machine {
   procs = new Map<number, { ppid: number; start: string; name: string; args: string }>()
   status = new Map<string, string[]>()
   shas = new Map<string, string>()
+  // What `git rev-list <base>..HEAD` lists in a checkout, and the plans it does not track.
+  branch = new Map<string, string[]>()
+  untracked = new Set<string>()
+  // The linked worktrees `git worktree list --porcelain` names in a checkout, after the checkout itself.
+  linked = new Map<string, string[]>()
   merges = new Map<string, string>()
   ports = new Map<number, number>()
   stopped: string[] = []
@@ -187,6 +192,10 @@ class Machine {
     }
     if (cmd === 'git' && a[2] === 'rev-parse' && a.includes('--verify')) return this.refs.has(a[a.length - 1]!) ? { stdout: `${this.revs.get(a[a.length - 1]!) ?? 'sha'}\n` } : { exitCode: 1, stdout: '' }
     if (cmd === 'git' && a[2] === 'rev-parse') return { stdout: `${this.shas.get(a[1]!) ?? ''}\n` }
+    if (cmd === 'git' && a[2] === 'merge-base') return { stdout: 'base\n' }
+    if (cmd === 'git' && a[2] === 'worktree' && a[3] === 'list') return { stdout: [a[1]!, ...this.linked.get(a[1]!) ?? []].map(t => `worktree ${t}\nHEAD abc\nbranch refs/heads/x\n\n`).join('') }
+    if (cmd === 'git' && a[2] === 'rev-list') return { stdout: (this.branch.get(a[1]!) ?? []).map(s => `${s}\n`).join('') }
+    if (cmd === 'git' && a[2] === 'ls-files' && a.includes('--error-unmatch')) return this.untracked.has(a[a.length - 1]!) ? { exitCode: 1, stdout: '' } : { stdout: `${a[a.length - 1]}\n` }
     if (cmd === 'git' && a[2] === 'symbolic-ref') return this.symbolic.has(a[1]!) ? { stdout: `${this.symbolic.get(a[1]!)}\n` } : { exitCode: 1, stdout: '' }
     // The lease scripts, as the shell runs them: one atomic step each, under the file lock `<lock>.lock`. A lock
     // another caller holds is an entry of `dirs` here: while it is there, every script exits 2.
@@ -288,19 +297,23 @@ const writes = (text: string): Partial<Step> => ({ ...step(text), writes: true }
 // The module reads and writes records with $.fs and runs `ps` and git with $.process.run; the test's hooks
 // stand for those, backed by the machine.
 let sessionId = 'e1'
+let sessionCwd = '/w/r'
 let peersDir: string | undefined = DIR
+let envMore: Record<string, string> = {}
 const logged: string[] = []
 function engine(on: On, m: Machine, pid: number, effect: (command: string) => void = () => {}, broken = () => false,
   task: (command: string) => string | undefined = () => undefined) {
   const w = m.world(pid)
   sessionId = 'e1'
+  sessionCwd = '/w/r'
   peersDir = DIR
+  envMore = {}
   logged.length = 0
   on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
   on('session.id', () => ({ value: sessionId }))
-  on('session.cwd', () => ({ value: '/w/r' }))
+  on('session.cwd', () => ({ value: sessionCwd }))
   on('ui.log', (_, e) => { logged.push(e.text); return { value: undefined } })
-  on('env.get', (_, e) => ({ value: e.name === 'CC_TUNER_PEERS_DIR' ? peersDir : e.name === 'CC_TUNER_PEERS_CONFIG' ? USER : undefined }))
+  on('env.get', (_, e) => ({ value: e.name === 'CC_TUNER_PEERS_DIR' ? peersDir : e.name === 'CC_TUNER_PEERS_CONFIG' ? USER : envMore[e.name] }))
   on('fs.read', async (_, e) => ({ value: await w.read(e.path) }))
   on('fs.write', async (_, e) => { await w.write(e.path, e.text); return { value: undefined } })
   on('fs.list', async (_, e) => ({ value: (await w.list(e.path ?? '.')).map(x => ({ ...x, kind: x.kind as 'file' | 'dir', isLink: false })) }))
@@ -567,6 +580,393 @@ test('peers_report, peers_claim and peers_release are tools the module answers',
   expect((await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', key: 'chrome' })).result).toBe('cc-tuner: chrome is not leased to this session.')
 })
 
+// --- the heavy-command barrier: a run spends heavy checks through heavy.sh ------------------------------------
+const HEAVY = '# heavy entry points\nmake check\nmake test\n\nuv run pytest  # the whole suite\n'
+const RUN_PLAN = '**Spec:** docs/spec.md\n\n## Slice 1 — A\nOwned paths: lib/\n- [ ] a\n'
+const RUN_SPEC = '# Spec\n\n## Run config\nbranch: b\ntarget_test: bash tests/focused.sh\nfull_test: make check\n'
+// A checkout with the heavy-command list, a plan whose spec names target_test, and a module over it.
+function running(on: On) {
+  const { m, session } = machine()
+  m.repo('/w/r')
+  m.put('/w/r/.claude/cc-tuner/heavy-commands', HEAVY)
+  m.put('/w/r/plan.md', RUN_PLAN)
+  m.put('/w/r/docs/spec.md', RUN_SPEC)
+  const pid = m.spawn()
+  return { m, session, pid, ran: engine(on, m, pid) }
+}
+const claimRun = ($: { tool: { call(e: { tool: 'mcp__cc-tuner__peers_claim'; plan: string }): Promise<unknown> } }) =>
+  $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: 'plan.md' })
+
+test('heavy: during a run a heavy check without heavy.sh is denied for a subagent and the main loop, naming target_test, heavy.sh and an ACK key', async ($, on) => {
+  const { ran } = running(on)
+  await claimRun($)
+  for (const agentId of ['a1', undefined]) {
+    for (const command of ['cd x && make check 2>&1 | tail', 'uv run pytest -q', 'uv run pytest -n 4 --maxfail 1', 'FOO=1 make check -j4 > out.log', "bash -c 'make test --keep-going'"]) {
+      const { deny } = await $.tool.call({ tool: 'Bash', command, ...(agentId === undefined ? {} : { agentId }) })
+      expect(deny, `${agentId ?? 'main'}: ${command}`).toContain('bash tests/focused.sh')
+      expect(deny, command).toMatch(/heavy\.sh --weight <1, or 2 for an e2e suite> --label .* --` right before/)
+      expect(deny, command).toMatch(/CC_TUNER_ACK=[0-9a-f]{8}/)
+    }
+  }
+  expect(ran).toEqual([])
+})
+
+test('heavy: a focused step, a heavy.sh call and the acked command run, and the ack is recorded', async ($, on) => {
+  const { m, ran } = running(on)
+  await claimRun($)
+  const focused = ['uv run pytest tests/x.py', 'uv run pytest tests/x.py::test_a -q', 'make test TEST_PATH=y', 'make check-docs', 'make',
+    'bash /p/scripts/heavy.sh --weight 1 --label l -- make check', 'heavy.sh -- uv run pytest -q', 'echo make check', 'git status']
+  for (const command of focused) expect((await $.tool.call({ tool: 'Bash', command, agentId: 'a1' })).deny, command).toBeUndefined()
+  const { deny } = await $.tool.call({ tool: 'Bash', command: 'make check' })
+  const key = /CC_TUNER_ACK=([0-9a-f]{8})/.exec(deny ?? '')![1]!
+  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} make check` })).deny).toBeUndefined()
+  expect(typeof m.rec('e1').acks[key], 'heavy-ack-is-recorded').toBe('number')
+  expect((await $.tool.call({ tool: 'Bash', command: 'CC_TUNER_ACK=00000000 make check' })).deny, 'heavy-a-wrong-key-is-no-ack').toContain('CC_TUNER_ACK=')
+  expect(ran).toEqual([...focused, 'make check'])
+})
+
+test('heavy: no run record, no list or an unreadable list lets the command run', async ($, on) => {
+  const { m, ran } = running(on)
+  expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'heavy-no-run-record').toBeUndefined()
+  await claimRun($)
+  m.files.delete('/w/r/.claude/cc-tuner/heavy-commands')
+  expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'heavy-no-list').toBeUndefined()
+  m.mkdir('/w/r/.claude/cc-tuner/heavy-commands')
+  expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'heavy-unreadable-list').toBeUndefined()
+  expect(ran).toEqual(['make check', 'make check', 'make check'])
+})
+
+test('heavy: a step in another checkout is checked against the run\'s lists, never that checkout\'s own, and without the plan\'s target_test', async ($, on) => {
+  const { m } = running(on)
+  m.repo('/w/other')
+  m.put('/w/other/.claude/cc-tuner/heavy-commands', 'npm test\n')
+  await claimRun($)
+  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other && npm test' })).deny, 'heavy-a-list-outside-the-run-does-not-concern-the-barrier').toBeUndefined()
+  const { deny } = await $.tool.call({ tool: 'Bash', command: 'cd /w/other && make check' })
+  expect(deny, 'heavy-the-plan-checkout-s-list-follows-the-step').toContain('CC_TUNER_ACK=')
+  expect(deny).not.toContain('bash tests/focused.sh')
+  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/other && yarn test' })).deny, 'heavy-listed-nowhere-runs').toBeUndefined()
+})
+
+test('heavy: the lists consulted are the session checkout\'s and every plan checkout\'s, so where a cd leaves the shell, at the top or inside bash -c, does not matter', async ($, on) => {
+  const { m } = running(on)
+  for (const [repo, listed] of [['/w/first', 'npm test'], ['/w/fallback', 'yarn test'], ['/w/away', 'cargo test']] as const) {
+    m.repo(repo)
+    m.put(`${repo}/.claude/cc-tuner/heavy-commands`, `${listed}\n`)
+  }
+  await claimRun($)
+  for (const [inner, denied] of [['make check', true], ['npm test', false], ['yarn test', false]] as const) {
+    for (const command of [`cd /w/first || cd /w/fallback; ${inner}`, `bash -c 'cd /w/first || cd /w/fallback; ${inner}'`]) {
+      const { deny } = await $.tool.call({ tool: 'Bash', command })
+      if (denied) expect(deny, command).toContain('CC_TUNER_ACK=')
+      else expect(deny, command).toBeUndefined()
+    }
+  }
+  for (const command of ['cd /other/missing || make check', 'cd /other/missing || true; make check', 'cd /w/away && make check']) {
+    expect((await $.tool.call({ tool: 'Bash', command })).deny, command).toContain('CC_TUNER_ACK=')
+  }
+  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/away && cargo test' })).deny, 'heavy-the-list-of-a-checkout-the-run-only-visits').toBeUndefined()
+  sessionCwd = '/w/away'
+  expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'heavy-the-plan-checkout-s-list-outside-it').toContain('CC_TUNER_ACK=')
+  expect((await $.tool.call({ tool: 'Bash', command: 'cargo test' })).deny, 'heavy-the-session-checkout-s-list').toContain('CC_TUNER_ACK=')
+})
+
+test('heavy: the ACK key is the exact command text less its ACK assignments, with the consulted checkouts', async ($, on) => {
+  const { m } = running(on)
+  m.repo('/w/other')
+  m.put('/w/other/.claude/cc-tuner/heavy-commands', HEAVY)
+  await claimRun($)
+  const keyOf = async (command: string) => /CC_TUNER_ACK=([0-9a-f]{8})/.exec((await $.tool.call({ tool: 'Bash', command })).deny ?? '')![1]!
+  const key = await keyOf('false; make check')
+  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} false; make check` })).deny, 'heavy-key-the-prefix-and-its-space-removed').toBeUndefined()
+  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key}  false;   make check` })).deny, 'heavy-key-whitespace-is-text').toContain('CC_TUNER_ACK=')
+  const once = await keyOf('make check # then make check')
+  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${once} make check # then\nmake check` })).deny, 'heavy-key-a-newline-runs-another-command').toContain('CC_TUNER_ACK=')
+  expect((await $.tool.call({ tool: 'Bash', command: `false; CC_TUNER_ACK=${key} make check` })).deny, 'heavy-key-only-a-leading-prefix-counts').toContain('CC_TUNER_ACK=')
+  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} false || make check` })).deny, 'heavy-key-another-control-flow').toContain('CC_TUNER_ACK=')
+  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} make check` })).deny, 'heavy-key-another-command').toContain('CC_TUNER_ACK=')
+  sessionCwd = '/w/other'
+  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} false; make check` })).deny, 'heavy-key-of-other-consulted-checkouts').toContain('CC_TUNER_ACK=')
+})
+
+// --- the slice-close barrier: a slice task completes on Evidence from this branch ------------------------------
+const EV_PLAN = (evidence: string) => `**Spec:** docs/spec.md\n\n## Slice 1 — A\nOwned paths: lib/\n- [x] a\n${evidence}\n## Slice 2 — B\nOwned paths: src/\n- [x] b\n\nEvidence: t → ok @ abc1234\n`
+const EV_SPEC = '# Spec\n\n## Run config\nbranch: b\ntarget: main\ntarget_test: bash tests/focused.sh\n'
+function closing(on: On, plan: string, subjects: Record<string, string | null>) {
+  const { m } = machine()
+  m.repo('/w/r')
+  m.put('/w/r/plan.md', plan)
+  m.put('/w/r/docs/spec.md', EV_SPEC)
+  m.branch.set('/w/r', ['abc1234aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'fff0000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'])
+  engine(on, m, m.spawn())
+  on('tool.call', { tool: 'TaskGet' }, (_, e) => {
+    const subject = subjects[String(e.taskId)]
+    if (subject === undefined) throw new Error('no such task')
+    return { result: { task: subject === null ? null : { id: String(e.taskId), subject, description: '', status: 'in_progress' as const, blocks: [], blockedBy: [] } } }
+  })
+  on('tool.call', { tool: 'TaskUpdate' }, (_, e) => ({ result: { success: true, taskId: String(e.taskId), updatedFields: ['status'] } }))
+  return m
+}
+const complete = ($: { tool: { call(e: { tool: 'TaskUpdate'; taskId: string; status: 'completed' }): Promise<{ deny?: string }> } }, taskId: string) =>
+  $.tool.call({ tool: 'TaskUpdate', taskId, status: 'completed' })
+
+test('close: a slice task without Evidence, or with a SHA off this branch, does not complete', async ($, on) => {
+  const m = closing(on, EV_PLAN(''), { t1: 'Slice 1 — A', t2: 'Slice 1 — An obsolete title', t3: 'Slice 1 — [API] Wire route' })
+  await claimRun($)
+  expect((await complete($, 't1')).deny, 'close-no-evidence').toContain('Evidence')
+  expect((await complete($, 't2')).deny, 'close-a-task-named-after-no-slice-heading-fails-open').toBeUndefined()
+  m.put('/w/r/plan.md', EV_PLAN('').replace('Slice 1 — A', 'Slice 1 — [API] Wire route'))
+  expect((await complete($, 't3')).deny, 'close-one-plan-a-bracketed-title-matches-its-heading').toContain('no Evidence line')
+  m.put('/w/r/plan.md', EV_PLAN('\nEvidence: t → ok @ 9999999'))
+  expect((await complete($, 't1')).deny, 'close-sha-off-branch').toContain('merge-base')
+})
+
+test('close: Evidence from this branch, another task and a failed TaskGet complete; a plan without any Evidence does not', async ($, on) => {
+  const m = closing(on, EV_PLAN('\nEvidence: t → ok @ fff0000'), { t1: 'Slice 1 — A', t2: 'Verify the feature' })
+  await claimRun($)
+  expect((await complete($, 't1')).deny, 'close-evidence-on-branch').toBeUndefined()
+  expect((await complete($, 't2')).deny, 'close-not-a-slice').toBeUndefined()
+  expect((await complete($, 'gone')).deny, 'close-taskget-fails').toBeUndefined()
+  m.put('/w/r/docs/spec.md', '# Spec\n\n## Run config\nbranch: b\n')
+  m.put('/w/r/plan.md', EV_PLAN(''))
+  expect((await complete($, 't1')).deny, 'close-without-a-target-lets-it-complete').toBeUndefined()
+  m.put('/w/r/docs/spec.md', EV_SPEC)
+  expect((await $.tool.call({ tool: 'TaskUpdate', taskId: 't1', status: 'in_progress' })).deny, 'close-only-on-completed').toBeUndefined()
+  m.put('/w/r/plan.md', '**Spec:** docs/spec.md\n\n## Slice 1 — A\nOwned paths: lib/\n- [x] a\n')
+  expect((await complete($, 't1')).deny, 'close-first-slice-of-a-plan-without-evidence').toContain('no Evidence line')
+})
+
+test('close: a worktree in place of a SHA counts only for an untracked, local-only plan; no run record lets it complete', async ($, on) => {
+  const m = closing(on, EV_PLAN('\nEvidence: t → ok @ /w/wt-1'), { t1: 'Slice 1 — A' })
+  expect((await complete($, 't1')).deny, 'close-no-run-record').toBeUndefined()
+  await claimRun($)
+  expect((await complete($, 't1')).deny, 'close-worktree-in-a-committed-plan').toContain('merge-base')
+  m.untracked.add('/w/r/plan.md')
+  expect((await complete($, 't1')).deny, 'close-a-path-that-is-no-worktree-of-the-checkout').toContain('one of its worktrees')
+  m.linked.set('/w/r', ['/w/wt-1', '/Users/me/Project Worktree'])
+  expect((await complete($, 't1')).deny, 'close-worktree-in-a-local-plan').toBeUndefined()
+  m.put('/w/r/plan.md', EV_PLAN('\nEvidence: t → ok @ /Users/me/Project Worktree'))
+  expect((await complete($, 't1')).deny, 'close-worktree-with-spaces-in-a-local-plan').toBeUndefined()
+  m.put('/w/r/plan.md', EV_PLAN('\nEvidence: t → ok @ stale output'))
+  expect((await complete($, 't1')).deny, 'close-free-text-in-a-local-plan').toContain('one of its worktrees')
+  m.put('/w/r/plan.md', EV_PLAN('\nEvidence: t → ok @ /w/r'))
+  expect((await complete($, 't1')).deny, 'close-the-plan-s-own-checkout-in-a-local-plan').toBeUndefined()
+  m.put('/w/r/plan.md', EV_PLAN('\nEvidence: t → ok @ /Users/me/Project Worktree'))
+  m.untracked.delete('/w/r/plan.md')
+  expect((await complete($, 't1')).deny, 'close-worktree-with-spaces-named-whole').toContain('names /Users/me/Project Worktree, which')
+})
+
+test('progress: a claim and a task update put the plan\'s progress in the status entry, and the release clears it', async ($, on) => {
+  const m = closing(on, EV_PLAN('\nEvidence: t → ok @ fff0000'), { t1: 'Slice 1 — A' })
+  const lines: (string | undefined)[] = []
+  on('ui.status', (_, e) => { lines.push(e.text); return { value: undefined } })
+  on('settings.read', () => ({ value: {} }))
+  on('tool.call', { tool: 'TaskList' }, () => ({ result: { tasks: [{ id: 't1', subject: 'Slice 1 — A', status: 'in_progress' as const, blockedBy: [] }] } }))
+  await claimRun($)
+  expect(lines.at(-1), 'progress-after-claim').toBe('plan 2/2 · 1 in progress')
+  m.put('/w/r/plan.md', EV_PLAN('').replace('- [x] a', '- [ ] a'))
+  await $.tool.call({ tool: 'TaskUpdate', taskId: 't1', status: 'in_progress' })
+  expect(lines.at(-1), 'progress-after-a-task-update').toBe('plan 1/2 · 1 in progress')
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })
+  expect(lines.at(-1), 'progress-cleared-by-release').toBeUndefined()
+})
+
+// A shared task: one session runs a plan in each of two checkouts, each plan with its own spec and target_test.
+const SHARED_PLAN = (slices: string) => `**Spec:** docs/spec.md\n\n${slices}`
+function sharedRun(on: On) {
+  const { m } = machine()
+  for (const [top, test] of [['/w/api', 'bash tests/api.sh'], ['/w/web', 'bash tests/web.sh']] as const) {
+    m.repo(top)
+    m.put(`${top}/.claude/cc-tuner/heavy-commands`, HEAVY)
+    m.put(`${top}/docs/spec.md`, `# Spec\n\n## Run config\nbranch: b\ntarget: main\ntarget_test: ${test}\n`)
+  }
+  m.put('/w/api/plan.md', SHARED_PLAN('## Slice 1 — A\nOwned paths: lib/\n- [x] a\n\nEvidence: t → ok @ fff0000\n\n## Slice 2 — B\nOwned paths: src/\n- [ ] b\n'))
+  m.put('/w/web/plan.md', SHARED_PLAN('## Slice 1 — W\nOwned paths: app/\n- [ ] w\n'))
+  m.branch.set('/w/api', ['fff0000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'])
+  m.branch.set('/w/web', ['eee0000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'])
+  const ran = engine(on, m, m.spawn())
+  sessionCwd = '/w/api'
+  return { m, ran }
+}
+
+test('run record: a shared task keeps every plan it claimed; each barrier reads the plan of its own checkout', async ($, on) => {
+  const { m } = sharedRun(on)
+  const subjects: Record<string, string> = { t1: 'Slice 1 — [web] W', t2: 'Slice 1 — [api] A', t3: 'Slice 1 — A', t4: 'Slice 2 — B', t5: 'Slice 1 — W, then [web]', t6: 'Slice 1 — [mobile] W', t7: 'Slice 2 — [web] B', t8: 'Slice 1 — web: W', t9: 'Slice 2 — web: B', t10: 'Slice 2 — [api] B' }
+  on('tool.call', { tool: 'TaskGet' }, (_, e) => ({ result: { task: { id: String(e.taskId), subject: subjects[String(e.taskId)]!, description: '', status: 'in_progress' as const, blocks: [], blockedBy: [] } } }))
+  on('tool.call', { tool: 'TaskUpdate' }, (_, e) => ({ result: { success: true, taskId: String(e.taskId), updatedFields: ['status'] } }))
+  const lines: (string | undefined)[] = []
+  on('ui.status', (_, e) => { lines.push(e.text); return { value: undefined } })
+  on('settings.read', () => ({ value: {} }))
+  const tasks = ['Slice 1 — [web] W', 'Slice 1 — A', 'Slice 7 — ghost', 'Slice 1 — [mobile] W', 'Slice 1 — web: W'].map((subject, i) => ({ id: `p${i}`, subject, status: 'in_progress' as const, blockedBy: [] }))
+  on('tool.call', { tool: 'TaskList' }, () => ({ result: { tasks } }))
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: 'plan.md' })
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: '/w/web/plan.md' })
+  expect(m.rec('e1').runs, 'shared-every-plan-kept').toEqual(['/w/api/plan.md', '/w/web/plan.md'])
+  expect(lines.at(-1), 'shared-progress-over-every-plan-counts-only-tasks-of-a-run-slice').toBe('plan 1/3 · 1 in progress')
+  expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'shared-heavy-target-of-this-checkout').toContain('bash tests/api.sh')
+  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/web && make check' })).deny, 'shared-heavy-target-of-the-other-checkout').toContain('bash tests/web.sh')
+  expect((await complete($, 't1')).deny, 'shared-close-the-checkout-named-in-the-subject').toContain('no Evidence line')
+  expect((await complete($, 't2')).deny, 'shared-close-the-named-plan-s-evidence').toBeUndefined()
+  expect((await complete($, 't3')).deny, 'shared-close-ambiguous-fails-open').toBeUndefined()
+  expect((await complete($, 't4')).deny, 'shared-close-without-the-repo-names-no-heading-fails-open').toBeUndefined()
+  expect((await complete($, 't5')).deny, 'shared-close-a-bracket-inside-the-title-is-no-qualifier').toBeUndefined()
+  expect((await complete($, 't6')).deny, 'shared-close-a-qualifier-naming-no-plan-fails-open').toBeUndefined()
+  expect((await complete($, 't7')).deny, 'shared-close-the-named-plan-without-the-slice-fails-open').toBeUndefined()
+  expect((await complete($, 't8')).deny, 'shared-close-a-colon-names-no-plan').toBeUndefined()
+  expect((await complete($, 't9')).deny, 'shared-close-a-colon-is-part-of-the-title-so-names-no-heading').toBeUndefined()
+  expect((await complete($, 't10')).deny, 'shared-close-the-heading-with-its-repo').toContain('no Evidence line')
+  expect((await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })).result, 'shared-release-names-every-plan').toContain('/w/web/plan.md')
+  expect(m.rec('e1').runs, 'shared-release-clears-all').toBeUndefined()
+  expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'shared-released-lets-it-run').toBeUndefined()
+})
+
+test('run record: an unreadable recorded plan keeps the run several plans, matches no task, and two plans of one name resolve none', async ($, on) => {
+  const { m } = sharedRun(on)
+  const subjects: Record<string, string> = { t1: 'Slice 2 — [api] B', t2: 'Slice 2 — B', t3: 'Slice 1 — [web] W' }
+  on('tool.call', { tool: 'TaskGet' }, (_, e) => ({ result: { task: { id: String(e.taskId), subject: subjects[String(e.taskId)]!, description: '', status: 'in_progress' as const, blocks: [], blockedBy: [] } } }))
+  on('tool.call', { tool: 'TaskUpdate' }, (_, e) => ({ result: { success: true, taskId: String(e.taskId), updatedFields: ['status'] } }))
+  const lines: (string | undefined)[] = []
+  on('ui.status', (_, e) => { lines.push(e.text); return { value: undefined } })
+  on('settings.read', () => ({ value: {} }))
+  on('tool.call', { tool: 'TaskList' }, () => ({ result: { tasks: [{ id: 'p1', subject: 'Slice 1 — [web] W', status: 'in_progress' as const, blockedBy: [] }] } }))
+  m.repo('/x/web')
+  m.put('/x/web/docs/spec.md', '# Spec\n\n## Run config\nbranch: b\ntarget: main\n')
+  m.put('/x/web/plan.md', SHARED_PLAN('## Slice 1 — W\nOwned paths: app/\n- [ ] w\n'))
+  m.branch.set('/x/web', ['ddd0000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'])
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: 'plan.md' })
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: '/w/web/plan.md' })
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: '/x/web/plan.md' })
+  expect(lines.at(-1), 'shared-progress-two-plans-of-one-name-resolve-none').toBe('plan 1/4')
+  expect((await complete($, 't3')).deny, 'shared-close-two-plans-of-one-name-resolve-none').toBeUndefined()
+  m.files.delete('/x/web/plan.md')
+  expect((await complete($, 't3')).deny, 'shared-close-an-unreadable-plan-of-the-same-name-is-never-borrowed-from').toBeUndefined()
+  m.files.delete('/w/web/plan.md')
+  expect((await complete($, 't1')).deny, 'shared-close-an-unreadable-companion-keeps-the-run-several').toContain('no Evidence line')
+  expect((await complete($, 't2')).deny, 'shared-close-without-the-repo-still-names-no-plan').toBeUndefined()
+  expect((await complete($, 't3')).deny, 'shared-close-a-task-of-an-unreadable-plan-fails-open').toBeUndefined()
+})
+
+test('run record: a record from before the list keeps its single run field, read as one plan', async ($, on) => {
+  const { m } = sharedRun(on)
+  await $.tool.call({ tool: 'Bash', command: 'git status' })
+  m.edit('e1', r => { Object.assign(r, { run: '/w/api/plan.md' }) })
+  expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'old-run-field-gates').toContain('bash tests/api.sh')
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })
+  expect(m.rec('e1').run, 'old-run-field-released').toBeUndefined()
+})
+
+test('progress: a release publishes after a snapshot already in flight, so the line ends empty', async ($, on) => {
+  closing(on, EV_PLAN('\nEvidence: t → ok @ fff0000'), { t1: 'Slice 1 — A' })
+  const lines: (string | undefined)[] = []
+  on('ui.status', (_, e) => { lines.push(e.text); return { value: undefined } })
+  on('settings.read', () => ({ value: {} }))
+  let gate: Promise<void> | undefined
+  let open = () => {}
+  let entered = () => {}
+  const reached = new Promise<void>(resolve => { entered = resolve })
+  on('tool.call', { tool: 'TaskList' }, async () => {
+    if (gate !== undefined) { entered(); await gate }
+    return { result: { tasks: [] } }
+  })
+  await claimRun($)
+  gate = new Promise(resolve => { open = resolve })
+  const update = $.tool.call({ tool: 'TaskUpdate', taskId: 't1', status: 'in_progress' })
+  await reached
+  gate = undefined
+  const release = $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  open()
+  await Promise.all([update, release])
+  expect(lines.at(-1), 'progress-release-is-last').toBeUndefined()
+})
+
+test('progress: a status line script that reads the subagents file but not progress gets the progress in the status entry', async ($, on) => {
+  const m = closing(on, EV_PLAN('\nEvidence: t → ok @ fff0000'), { t1: 'Slice 1 — A' })
+  envMore = { CLAUDE_CONFIG_DIR: '/cfg', HOME: '/home' }
+  const lines: (string | undefined)[] = []
+  on('ui.status', (_, e) => { lines.push(e.text); return { value: undefined } })
+  on('settings.read', () => ({ value: { statusLine: { type: 'command' as const, command: "bash '/cfg/cc-tuner-statusline.sh'" } } }))
+  on('tool.call', { tool: 'TaskList' }, () => ({ result: { tasks: [] } }))
+  m.put('/cfg/cc-tuner-statusline.sh', 'agents_dir=".../cc-tuner/subagents"\n')
+  await claimRun($)
+  expect(lines.at(-1), 'progress-old-script-status-entry').toBe('plan 2/2')
+  expect(m.files.has('/cfg/cc-tuner/progress/e1'), 'progress-old-script-no-file').toBe(false)
+  m.put('/cfg/cc-tuner-statusline.sh', 'agents_dir=".../cc-tuner/subagents"\nprogress_dir=".../cc-tuner/progress"\n')
+  await claimRun($)
+  expect(m.files.get('/cfg/cc-tuner/progress/e1')?.text, 'progress-new-script-file').toBe('plan 2/2')
+  expect(lines.at(-1), 'progress-new-script-clears-the-status-entry').toBeUndefined()
+  const before = lines.length
+  await claimRun($)
+  expect(lines.length, 'progress-new-script-no-further-status-entry').toBe(before)
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })
+  expect(m.files.get('/cfg/cc-tuner/progress/e1')?.text, 'progress-release-empties-the-file').toBe('')
+  expect(lines.at(-1), 'progress-release-leaves-no-stale-entry').toBeUndefined()
+})
+
+test('run plans: a recorded plan whose checkout cannot be resolved is unreadable to progress and completion alike', async ($, on) => {
+  const { m } = machine()
+  m.repo('/w/api')
+  m.put('/w/api/plan.md', '**Spec:** docs/spec.md\n\n## Slice 1 — A\nOwned paths: a\n- [ ] a\n\nEvidence: t → ok @ abc1234\n')
+  m.put('/w/api/docs/spec.md', EV_SPEC)
+  m.put('/x/web/plan.md', '**Spec:** docs/spec.md\n\n## Slice 1 — W\nOwned paths: w\n- [ ] w\n')
+  m.branch.set('/w/api', ['abc1234aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'])
+  engine(on, m, m.spawn())
+  const lines: (string | undefined)[] = []
+  on('ui.status', (_, e) => { lines.push(e.text); return { value: undefined } })
+  on('settings.read', () => ({ value: {} }))
+  on('tool.call', { tool: 'TaskList' }, () => ({ result: { tasks: [{ id: 't1', subject: 'Slice 1 — [web] W', status: 'in_progress' as const, blockedBy: [] }] } }))
+  on('tool.call', { tool: 'TaskGet' }, () => ({ result: { task: { id: 't1', subject: 'Slice 1 — [web] W', description: '', status: 'in_progress' as const, blocks: [], blockedBy: [] } } }))
+  on('tool.call', { tool: 'TaskUpdate' }, (_, e) => ({ result: { success: true, taskId: String(e.taskId), updatedFields: ['status'] } }))
+  m.repo('/x/web')
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: '/w/api/plan.md' })
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: '/x/web/plan.md' })
+  // The checkout goes away after the claim; the plan file stays readable.
+  m.files.delete('/x/web/.git/HEAD')
+  m.dirs.delete('/x/web/.git')
+  await $.tool.call({ tool: 'TaskUpdate', taskId: 't1', status: 'in_progress' })
+  expect(m.rec('e1').runs ?? [], 'both-plans-recorded').toEqual(['/w/api/plan.md', '/x/web/plan.md'])
+  expect(lines.at(-1) ?? '', 'progress-ignores-a-plan-without-a-checkout').not.toContain('in progress')
+  expect((await $.tool.call({ tool: 'TaskUpdate', taskId: 't1', status: 'completed' })).deny, 'completion-borrows-nothing').toBeUndefined()
+})
+
+test('heavy: the run record survives the plan\'s last tick and a new module load, and peers_release {run: true} and a /clear end it', async ($, on) => {
+  const { m, ran } = running(on)
+  await claimRun($)
+  expect(m.rec('e1').runs, 'run-set-by-claim').toEqual(['/w/r/plan.md'])
+  m.put('/w/r/plan.md', RUN_PLAN.replace('- [ ]', '- [x]'))
+  await claimRun($)
+  expect(m.rec('e1').claims, 'run-the-claim-goes').toEqual({})
+  expect(m.rec('e1').runs, 'run-kept-after-the-last-tick').toEqual(['/w/r/plan.md'])
+  expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'run-still-gates').toContain('CC_TUNER_ACK=')
+  expect((await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', key: 'run' })).result, 'run-key-run-is-a-resource-lease').toBe('cc-tuner: run is not leased to this session.')
+  expect(m.rec('e1').runs, 'run-kept-by-a-lease-release').toEqual(['/w/r/plan.md'])
+  expect((await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })).result).toContain('released')
+  expect(m.rec('e1').runs, 'run-released').toBeUndefined()
+  expect((await $.tool.call({ tool: 'Bash', command: 'make check' })).deny, 'run-released-lets-it-run').toBeUndefined()
+  await claimRun($)
+  await $.session.end({ sessionId: 'e1', resume: { id: 'e1' }, reason: 'prompt_input_exit' })
+  expect(m.rec('e1').runs, 'run-kept-on-exit-for-a-resume').toEqual(['/w/r/plan.md'])
+  await $.session.end({ sessionId: 'e1', resume: { id: 'e1' }, reason: 'clear' })
+  expect(m.rec('e1').runs, 'run-cleared-by-a-clear').toBeUndefined()
+  expect(ran).toEqual(['make check'])
+})
+
+test('run record: kept in the session record, read by a new Peers of the same process, cleared by release', async () => {
+  const { m, session } = machine()
+  m.repo('/w/r')
+  m.put('/w/r/plan.md', RUN_PLAN.replace('- [ ]', '- [x]'))
+  const s = session('s1')
+  await s.peers.claim('/w/r', 's1', 'plan.md')
+  expect(m.rec('s1').claims).toEqual({})
+  expect(await new Peers(m.world(s.pid)).runRecord(), 'run-read-by-a-new-load').toEqual(['/w/r/plan.md'])
+  expect(await session('s2').peers.runRecord(), 'run-is-this-session-s-only').toEqual([])
+  expect(await s.peers.release('run'), 'run-a-lease-named-run-is-a-lease').toBe('cc-tuner: run is not leased to this session.')
+  expect(await new Peers(m.world(s.pid)).runRecord(), 'run-kept-by-a-lease-release').toEqual(['/w/r/plan.md'])
+  expect(await s.peers.endRun()).toBe('cc-tuner: released the run record of /w/r/plan.md.')
+  expect(await new Peers(m.world(s.pid)).runRecord()).toEqual([])
+  expect(await s.peers.endRun()).toBe('cc-tuner: this session holds no run record.')
+})
+
 // --- records ---------------------------------------------------------------------------------------------
 test('record: written on first touch with the pid, start time, session and first branch', async () => {
   const { m, session } = machine()
@@ -641,8 +1041,11 @@ test('record: an in-process resume keeps the newer writer mark and the calls of 
   const b = session('b')
   await call(b, r, ['make gen'])
   const [mark, made] = [m.rec('b').checkouts[r]!.writer, m.rec('b').calls![0]!]
+  m.edit('b', rec => { rec.runs = ['/w/r/plan.md', '/w/s/plan.md'] })
+  m.edit('a', rec => { rec.runs = ['/w/a/plan.md'] })
   m.end(b.pid)
   await a.check({ phase: 'after', tool: 'Read', cwd: r, session_id: 'b' })
+  expect(m.rec('a').runs, 'resume-adopts-every-plan-of-the-run-record').toEqual(['/w/r/plan.md', '/w/s/plan.md'])
   expect(m.rec('a').checkouts[r]!.writer, 'resume-merge-keeps-the-newer-writer-mark').toBe(mark)
   expect(m.rec('a').calls, 'resume-merge-keeps-the-adopted-calls').toContainEqual(made)
 })
@@ -668,9 +1071,11 @@ test('record: resume adopts the tombstone of its session id', async () => {
   const r1 = m.repo('/w/r1')
   const old = session('s5')
   await old.edited(r1, `${r1}/kept.txt`)
+  m.edit('s5', r => { r.runs = ['/w/r1/plan.md'] })
   m.end(old.pid)
   const resumed = session('s5')
   await resumed.start(r1)
+  expect(m.rec('s5').runs, 'resume-keeps-the-run-record').toEqual(['/w/r1/plan.md'])
   expect(m.rec('s5')).toMatchObject({ pid: resumed.pid, start: m.procs.get(resumed.pid)!.start })
   expect(m.rec('s5').checkouts[r1]!.paths).toEqual(['kept.txt'])
   expect(m.records(resumed.pid)).toBe(1)

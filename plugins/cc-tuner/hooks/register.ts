@@ -1,4 +1,5 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
+import { HEAVY_LIST, closeDenial, heavyDenial, heavySteps, planOf, progressOf, runConfig, sliceOf, specOf } from './barriers'
 import { Peers, UNKNOWN, join, world, type Event, type Verdict } from './peers'
 
 // Claude Code stops a session's background tasks when the process exits, but
@@ -30,13 +31,14 @@ let updating: Promise<void> = Promise.resolve()
 // A path as setup quotes it for the shell that runs statusLine.command (jq's @sh).
 const shellQuoted = (path: string) => `'${path.replace(/'/g, `'\\''`)}'`
 
-// Where the installed cc-tuner status line reads the models from, or nothing when the line in use is
-// not one setup installed. Only such a copy can be inspected: an older one cannot read the file, and
-// setup is what refreshes it. Setup writes the script under the active config dir; before that it
-// wrote the home-relative spelling. A fork elsewhere keeps the status entry.
-async function subagentsDir($: EngineInterface) {
+// Where the installed cc-tuner status line reads the models and the plan's progress from, each undefined when the line in
+// use is not one setup installed or its copy does not read that file. Only such a copy can be inspected: an older one
+// cannot read the file (a copy from the release before progress reads the models but not the progress), and setup is what
+// refreshes it. Setup writes the script under the active config dir; before that it wrote the home-relative spelling. A
+// fork elsewhere keeps the status entry.
+async function statusFiles($: EngineInterface): Promise<{ agents?: string; progress?: string }> {
   const line = await $.settings.read({ key: 'statusLine' }) as { command?: string } | undefined
-  if (line?.command === undefined) return undefined
+  if (line?.command === undefined) return {}
   const home = await $.env.get('HOME')
   const config = await $.env.get('CLAUDE_CONFIG_DIR') ?? `${home}/.claude`
   const scripts = new Map([
@@ -44,15 +46,66 @@ async function subagentsDir($: EngineInterface) {
     ['bash ~/.claude/cc-tuner-statusline.sh', `${home}/.claude/cc-tuner-statusline.sh`],
   ])
   const script = scripts.get(line.command)
-  if (script === undefined) return undefined
-  const reads = (await $.fs.read(script).catch(() => '')).includes('cc-tuner/subagents')
-  return reads ? `${config}/cc-tuner/subagents` : undefined
+  if (script === undefined) return {}
+  const text = (await $.fs.read(script).catch(() => '')) ?? ''
+  const file = (name: string) => (text.includes(`cc-tuner/${name}`) ? `${config}/cc-tuner/${name}` : undefined)
+  return { agents: file('subagents'), progress: file('progress') }
+}
+
+// The plan's progress shares the status line with the models: each goes to its file when the cc-tuner line reads it, and
+// what has no file goes to one status entry.
+let agentsText = ''
+let progressText = ''
+const entry = (files: { agents?: string; progress?: string }) => [files.progress === undefined ? progressText : '',
+  files.agents === undefined && agentsText !== '' ? `subagents: ${agentsText}` : ''].filter(Boolean).join(' | ') || undefined
+
+// What the status entry shows now. The text of one owner is shown each time it changes while it has no file; once the line
+// reads its file (setup refreshed the script mid-run), the entry is redrawn only to drop what it still showed of it.
+let shown: string | undefined
+function showEntry($: EngineInterface, files: { agents?: string; progress?: string }, owner: 'agents' | 'progress') {
+  const text = entry(files)
+  if (files[owner] !== undefined && text === shown) return
+  shown = text
+  $.ui.status(text)
 }
 
 async function publish($: EngineInterface, text: string) {
-  const dir = await subagentsDir($)
-  if (dir === undefined) $.ui.status(text === '' ? undefined : `subagents: ${text}`)
-  else await $.fs.write(`${dir}/${await $.session.id()}`, text)
+  agentsText = text
+  const files = await statusFiles($)
+  showEntry($, files, 'agents')
+  if (files.agents !== undefined) await $.fs.write(`${files.agents}/${await $.session.id()}`, text)
+}
+
+// Rewritten when the progress can change: a claim after a tick, a task update, the run's release. One at a time, as the
+// models are: a snapshot still being read must not publish over the release's empty one.
+let progressing: Promise<void> = Promise.resolve()
+function showProgress($: EngineInterface) {
+  progressing = progressing.then(() => writeProgress($))
+  return progressing
+}
+
+// Every plan of the run record as completion and progress both read it: a plan whose text or checkout cannot be read
+// has no text, so neither consumer can match a task to it.
+async function runPlans($: EngineInterface) {
+  const plans = await peersOf($).runRecord()
+  return Promise.all(plans.map(async plan => {
+    const config = await planConfig($, plan)
+    return { plan, config, text: config?.text, name: config === undefined ? await nameOf($, plan) : base(config.top) }
+  }))
+}
+
+async function writeProgress($: EngineInterface) {
+  try {
+    const entries = await runPlans($)
+    const tasks = entries.length === 0 ? undefined : await $.tool.call({ tool: 'TaskList' })
+      .then(r => (r.deny === undefined && r.isError !== true ? r.result.tasks : undefined), () => undefined)
+    progressText = progressOf(entries, tasks)
+    const files = await statusFiles($)
+    showEntry($, files, 'progress')
+    if (files.progress !== undefined) await $.fs.write(`${files.progress}/${await $.session.id()}`, progressText)
+  } catch (error) {
+    $.ui.log(`cc-tuner: could not publish the plan's progress: ${String(error)}`, { to: 'debug' })
+  }
 }
 
 async function update($: EngineInterface) {
@@ -412,7 +465,8 @@ function secretLeak(command: string): string | undefined {
 // What the session's guard reads of a command: the commands that actually run, in order, each in the
 // directory it runs in. The wrappers that start another command unwrap, and the command inside keeps
 // the wrapper's scope: `heavy.sh --`, `bash -c`, `env`, `xargs`, `git -C`. A `cd` is not a step, it
-// moved the directory of the steps after it. A wrapper it cannot read stays a step as written.
+// moved the directory of the steps after it. A wrapper it cannot read stays a step as written. A step heavy.sh
+// starts is marked `heavy`.
 type Step = Event['steps'] extends (infer S)[] | undefined ? S : never
 const XARGS_VALUED = new Set(['-n', '-I', '-L', '-P', '-d', '-E', '-s', '-a'])
 // Launchers that only start the command after them: their valued options, and the words that precede it.
@@ -439,6 +493,7 @@ function unwrap(simple: Simple, home = ''): Step[] {
   }
   let words = simple.words.slice(peel(simple.words))
   let dir = simple.dir
+  let heavy = false
   for (;;) {
     const name = base(words[0])
     const args = words.slice(1)
@@ -467,13 +522,14 @@ function unwrap(simple: Simple, home = ''): Step[] {
       const dash = words.indexOf('--')
       if (dash === -1) break
       words = words.slice(dash + 1)
+      heavy = true
     } else if (SHELLS.has(name)) {
       const text = shellText(name, args)
       if (text === undefined) break
       const inner = commands(text, dir, simple.op, simple.scope, home, simple.assumed).flatMap(s => unwrap(s, home))
       const outputs = (step: Step) => [...step.outputs ?? [], ...simple.outputs]
       return inner.map(step => ({
-        ...step, writes: step.writes || simple.writes, ...(outputs(step).length > 0 ? { outputs: outputs(step) } : {}),
+        ...step, writes: step.writes || simple.writes, ...(outputs(step).length > 0 ? { outputs: outputs(step) } : {}), ...(heavy ? { heavy } : {}),
         ...(config.length > 0 ? { config: [...config, ...step.config ?? []] } : {}),
         ...(place.length > 0 ? { place: [...place, ...step.place ?? []], dir: UNKNOWN } : {}),
       }))
@@ -496,6 +552,7 @@ function unwrap(simple: Simple, home = ''): Step[] {
     words, dir: place.length > 0 ? UNKNOWN : dir, op: simple.op, writes: simple.writes, scope: simple.scope,
     ...(config.length > 0 ? { config } : {}), ...(place.length > 0 ? { place } : {}),
     ...(simple.assumed && place.length === 0 ? { assumed: true } : {}), ...(simple.outputs.length > 0 ? { outputs: simple.outputs } : {}),
+    ...(heavy ? { heavy } : {}),
   }]
 }
 
@@ -515,6 +572,11 @@ const peersOf = ($: EngineInterface) => (peers ??= new Peers(world($)))
 const ACK = /^(?:CC_TUNER_ACK=[0-9a-f]{8} )+/
 const ACK_WORD = /^CC_TUNER_ACK=([0-9a-f]{8})$/
 const acks = (command: string) => commands(command).flatMap(s => s.words.slice(0, lead(s.words)).flatMap(w => ACK_WORD.exec(w)?.[1] ?? []))
+
+// The command less its leading CC_TUNER_ACK prefix, which the denial asks for ("rerun it prefixed"); an ACK anywhere else
+// is the command's own text.
+export const unacked = (command: string) => command.replace(ACK, '')
+export const leadAcks = (command: string) => (ACK.exec(command)?.[0] ?? '').split(/\s+/).flatMap(w => ACK_WORD.exec(w)?.[1] ?? [])
 
 const noted = <T extends { deny?: string; context?: readonly string[] }>(ran: T, verdict?: Verdict): T =>
   verdict?.decision === 'note' && ran.deny === undefined ? { ...ran, context: [...(ran.context ?? []), verdict.reason ?? ''] } : ran
@@ -567,10 +629,73 @@ async function withPeers<T>($: EngineInterface, f: (p: Peers) => Promise<T>): Pr
   }
 }
 
+// The plan's text, its checkout and a Run config value read from the plan or the spec it names; undefined when the plan
+// cannot be read. nameOf: the directory name of the plan's checkout, undefined when it cannot be read.
+const dirOf = (path: string) => path.slice(0, path.lastIndexOf('/')) || '/'
+const nameOf = async ($: EngineInterface, plan: string) => { const top = (await peersOf($).where(dirOf(plan)))?.[0]; return top === undefined ? undefined : base(top) }
+async function planConfig($: EngineInterface, plan: string) {
+  const text = await $.fs.read(plan).catch(() => undefined)
+  const top = (await peersOf($).where(dirOf(plan)))?.[0]
+  if (text === undefined || top === undefined) return undefined
+  const spec = specOf(text)
+  const specText = spec === undefined ? '' : (await $.fs.read(join(top, spec)).catch(() => '')) ?? ''
+  return { text, top, get: (key: string) => runConfig(text, key) ?? runConfig(specText, key) }
+}
+
+// While this session runs a plan (its run record), a heavy check that heavy.sh does not start is refused, for the main
+// loop and every subagent alike: the decision is barriers.ts's. The barrier protects this run's heavy checks, so the lists
+// it consults are those of the session's checkout and of every plan's checkout, wherever the command goes; target_test is
+// that of the run's plan in the heavy steps' checkout. A list or a plan that cannot be read lets the call run; a record
+// that cannot be read is a failure of the guard's.
+async function heavyBarrier($: EngineInterface, command: string, parsed: Step[], given: string[]): Promise<string | undefined> {
+  const p = peersOf($)
+  const plans = await p.runRecord()
+  if (plans.length === 0) return undefined
+  const cwd = await $.session.cwd()
+  const topOf = (dir: string) => p.where(join(cwd, dir)).then(w => w?.[0])
+  const checkouts = [...new Set((await Promise.all([cwd, ...plans.map(dirOf)].map(topOf))).filter(t => t !== undefined))].sort()
+  const texts = (await Promise.all(checkouts.map(top => $.fs.read(`${top}/${HEAVY_LIST}`).catch(() => undefined)))).filter(t => t !== undefined)
+  const list = texts.length === 0 ? undefined : texts.join('\n')
+  const found = heavySteps(parsed, list)
+  if (found.length === 0) return undefined
+  const top = new Set(await Promise.all(found.map(s => (s.dir === UNKNOWN ? undefined : topOf(s.dir)))))
+  const configs = top.size === 1 ? await Promise.all(plans.map(plan => planConfig($, plan))) : []
+  const target = configs.find(c => c !== undefined && top.has(c.top))?.get('target_test')
+  const root = (() => { try { return $.plugin.root } catch { return undefined } })()
+  return heavyDenial(command, parsed, list, checkouts, target, given, `${root ?? '${CLAUDE_PLUGIN_ROOT}'}/scripts/heavy.sh`)
+}
+
+// While this session runs a plan, a slice task completes only on Evidence from this branch: the decision is barriers.ts's,
+// from the task's subject (TaskGet, or the subject the same call sets), the plan, and the branch's commits. Of a shared
+// task's plans the one planOf picks, by the slice heading the task is named after, is checked; an unreadable plan of the
+// record still counts toward several plans and is never matched. A task that cannot be read, or one named after no single
+// plan's slice heading, lets the call run.
+async function closeBarrier($: EngineInterface, taskId: string, subject: string | undefined): Promise<string | undefined> {
+  const entries = await runPlans($)
+  if (entries.length === 0) return undefined
+  const named = subject ?? await $.tool.call({ tool: 'TaskGet', taskId }).then(r => (r.deny === undefined && r.isError !== true ? r.result.task?.subject : undefined), () => undefined)
+  if (named === undefined || sliceOf(named) === undefined) return undefined
+  const chosen = planOf(named, entries)
+  const config = chosen?.config
+  if (chosen === undefined || config === undefined) return undefined
+  const { plan } = chosen
+  const target = config.get('target')
+  if (target === undefined) return undefined
+  const git = (...args: string[]) => $.process.run(['git', '-C', config.top, ...args], { timeoutMs: 5000 })
+  const fork = (await git('merge-base', 'HEAD', target)).stdout.trim()
+  if (fork === '') return undefined
+  const branch = (await git('rev-list', `${fork}..HEAD`)).stdout.split('\n').filter(Boolean)
+  const local = (await git('ls-files', '--error-unmatch', plan)).exitCode !== 0
+  const worktrees = local
+    ? [config.top, ...(await git('worktree', 'list', '--porcelain')).stdout.split('\n').flatMap(l => (l.startsWith('worktree ') ? [l.slice('worktree '.length)] : []))]
+    : undefined
+  return closeDenial(named, config.text, branch, worktrees)
+}
+
 const TOOLS = [
   { name: 'peers_report', description: 'Lists the live Claude sessions of a repository and its product: branch, claims, edited paths, and merge conflicts with HEAD.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'A directory in the repository; the cwd by default.' } } } },
-  { name: 'peers_claim', description: 'Publishes the open Owned paths of a plan as this session\'s claim, then reports peers and their overlap with it.', inputSchema: { type: 'object', properties: { plan: { type: 'string', description: 'The plan file, relative to the cwd.' } }, required: ['plan'] } },
-  { name: 'peers_release', description: 'Releases a resource lease this session holds.', inputSchema: { type: 'object', properties: { key: { type: 'string' } }, required: ['key'] } },
+  { name: 'peers_claim', description: 'Publishes the open Owned paths of a plan as this session\'s claim and adds the plan to the run record, which keeps the heavy-command and slice-close barriers on until peers_release {run: true}; then reports peers and their overlap with it.', inputSchema: { type: 'object', properties: { plan: { type: 'string', description: 'The plan file, relative to the cwd.' } }, required: ['plan'] } },
+  { name: 'peers_release', description: 'Releases a resource lease this session holds (key), or with run: true ends the run record that keeps the heavy-command and slice-close barriers on.', inputSchema: { type: 'object', properties: { key: { type: 'string', description: 'The resource lease to release.' }, run: { type: 'boolean', description: 'End this session\'s run record instead.' } } } },
 ]
 
 export const register: Register = on => {
@@ -594,8 +719,17 @@ export const register: Register = on => {
 
   on('tool.call', { tool: ['mcp__cc-tuner__peers_report', 'mcp__cc-tuner__peers_claim', 'mcp__cc-tuner__peers_release'] }, async ($, e) => {
     const [p, cwd] = [peersOf($), await $.session.cwd()]
-    if (e.tool === 'mcp__cc-tuner__peers_release') return { result: await p.release(String(e.key ?? '')) }
-    if (e.tool === 'mcp__cc-tuner__peers_claim') return { result: await p.claim(cwd, await $.session.id(), String(e.plan ?? '')) }
+    if (e.tool === 'mcp__cc-tuner__peers_release') {
+      if (e.run !== true) return { result: await p.release(String(e.key ?? '')) }
+      const result = await p.endRun()
+      await showProgress($)
+      return { result }
+    }
+    if (e.tool === 'mcp__cc-tuner__peers_claim') {
+      const result = await p.claim(cwd, await $.session.id(), String(e.plan ?? ''))
+      await showProgress($)
+      return { result }
+    }
     return { result: await p.report(typeof e.path === 'string' && e.path !== '' ? join(cwd, e.path) : cwd) }
   })
 
@@ -610,8 +744,13 @@ export const register: Register = on => {
     const command = e.command.replace(ACK, '')
     const leak = secretLeak(command)
     if (leak !== undefined) return { deny: leak }
-    const parsed = steps(command, (await $.env.get('HOME').catch(() => undefined)) ?? '')
-    const before = await guard($, { phase: 'before', tool: 'Bash', steps: parsed, acks: acks(e.command) })
+    const home = (await $.env.get('HOME').catch(() => undefined)) ?? ''
+    const parsed = steps(command, home)
+    // The barrier reads the session's record first, so a failure there is the guard's: said once, then left alone.
+    let faulted: Verdict | undefined
+    const heavy = resting() ? undefined : await heavyBarrier($, unacked(e.command), parsed, leadAcks(e.command)).catch(async (err: unknown) => { faulted = await fault($, err, true); return undefined })
+    if (heavy !== undefined) return { deny: heavy }
+    const before = faulted ?? await guard($, { phase: 'before', tool: 'Bash', steps: parsed, acks: acks(e.command) })
     if (before?.decision === 'stop') return { deny: before.reason ?? 'cc-tuner: stopped' }
     const ran = await next(command === e.command ? e : { ...e, command })
     await guard($, { phase: 'after', tool: 'Bash', steps: parsed, seen: before?.seen, ok: ran.deny === undefined })
@@ -621,6 +760,19 @@ export const register: Register = on => {
       await withPeers($, async p => p.started(parsed, await $.session.cwd(), await $.session.id(), id))
     }
     return noted(ran, before)
+  })
+
+  on('tool.call', { tool: 'TaskUpdate' }, async ($, e, next) => {
+    if (e.status !== 'completed' || resting()) {
+      const ran = await next(e)
+      await showProgress($)
+      return ran
+    }
+    const deny = await closeBarrier($, String(e.taskId), e.subject).catch(async (err: unknown) => { await fault($, err, false); return undefined })
+    if (deny !== undefined) return { deny }
+    const ran = await next(e)
+    await showProgress($)
+    return ran
   })
 
   on('tool.call', { tool: ['Edit', 'Write', 'NotebookEdit'] }, async ($, e, next) => {
@@ -665,6 +817,11 @@ export const register: Register = on => {
   })
 
   on('session.end', async ($, e, next) => {
+    // A new conversation in this process, or a sign-out, ends the run; an exit leaves it in the record for a resume to adopt.
+    if (e.reason === 'clear' || e.reason === 'resume' || e.reason === 'logout') {
+      await peersOf($).endRun().catch(() => undefined)
+      await showProgress($)
+    }
     if (e.reason === 'clear') {
       const kept = await withPeers($, p => p.kept())
       const ids = [...started].filter(id => !kept?.includes(id))

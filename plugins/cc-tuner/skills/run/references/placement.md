@@ -15,7 +15,7 @@ A unit receives one bounded implementation job and returns evidence; it does not
 
 ## Parallelism, only where it is safe
 
-Delegate when saved context or independent work justifies the brief and verification cost. One
+`/run`'s Delegating a slice says when work goes to a unit and when the orchestrator does it. One
 unit may work sequentially in the task checkout. Concurrent writers require independent slices,
 disjoint Owned paths and separate worktrees. Use the batch from `plan-lint.sh ready-batches --active`;
 do not recalculate ownership from prose.
@@ -72,7 +72,7 @@ heavy.sh's own failures exit 64; any other code is the command's.
 
 ## Brief and return
 
-Pass the worktree, starting SHA, spec path, slice text, shared prerequisites, concurrent writers,
+Pass the worktree, starting SHA, spec path, slice text or fix brief, shared prerequisites, concurrent writers,
 any partial result and the resolved `heavy.sh` command. The unit definition owns its checks and
 return format. In local-only mode the orchestrator works directly in the approved checkout.
 
@@ -82,8 +82,8 @@ Shared-task readiness is checked across the whole candidate set.
 
 ## Agent selection
 
-Use `cc-tuner:slice-unit` for implementation. Its definition supplies sonnet, `effort: high` and
-the turn cap; the ladder below says when to override the model. If unavailable, do the slice
+Use `cc-tuner:slice-unit` for implementation, a fix batch included. Its definition supplies sonnet,
+`effort: high` and the turn cap; the ladder below says when to override the model. If unavailable, do the slice
 yourself; do not substitute an uncapped worker. Use Explore for location search, not exhaustive
 auditing, and a suitable general-purpose reader for other bounded questions. Review lenses use their
 own restricted definition; `deep-review` owns their model and effort.

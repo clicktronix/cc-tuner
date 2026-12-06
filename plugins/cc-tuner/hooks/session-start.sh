@@ -143,9 +143,11 @@ Read TaskList first and create only what is missing -- this may run in a session
 some of these. Then, in this order, because an edge cannot be added to a task that does not exist and
 marking first leaves the wiring to a pass that may not happen:
 
-  1. TaskCreate every slice below that is not already in the list
+  1. TaskCreate every slice below that is not already in the list (in a shared task, in the one
+     combined list, subject \`Slice <n> — [<repo>] <title>\`)
   2. TaskUpdate addBlockedBy for every \"Blocked by\" edge
-  3. TaskUpdate status completed for the slices marked already done
+  3. TaskUpdate status completed for the slices marked already done, after recording any missing
+     \`Evidence:\` line in $PLAN (the mod refuses the close without one)
 
 $BODY
 $OUTSIDE$NOTE

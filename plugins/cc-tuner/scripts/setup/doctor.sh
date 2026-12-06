@@ -348,6 +348,14 @@ if [ -n "$REPO_ROOT" ]; then
   else
     warn "task-flow rule $(tf_version "$TF_RULE") differs from the plugin's $(tf_version "$TF_TEMPLATE") — /cc-tuner:setup install task-flow (task-flow.local.md is kept)"
   fi
+  # The list of commands that start a heavy check (full build, full suite, e2e, container start). While a
+  # run is active the mod denies a step that equals one of them. Without it the barrier has nothing to act
+  # on, and a run spends the full suite wherever a unit decides to start one.
+  if [ -f "$REPO_ROOT/.claude/cc-tuner/heavy-commands" ]; then
+    ok "heavy-command list (.claude/cc-tuner/heavy-commands)"
+  else
+    warn "heavy-command list not written — /cc-tuner:setup install heavy-commands; without it a run cannot tell which commands start a heavy check"
+  fi
   # Verification is a stage of /run (cc-tuner:verify-feature), not a per-repo opt-in any more, so
   # there is nothing to report here. What still helps is knowing whether anything can drive a browser,
   # because that is the instrument a UI criterion needs and its absence changes what a run can prove.

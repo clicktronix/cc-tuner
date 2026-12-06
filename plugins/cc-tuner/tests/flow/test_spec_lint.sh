@@ -19,10 +19,11 @@ git init -q -b main "$R"
 git -C "$R" config user.name test
 git -C "$R" config user.email test@example.com
 git -C "$R" config core.quotePath true
-mkdir -p "$R/docs/adr" "$R/docs/PLANS" "$R/docs/research"
+mkdir -p "$R/docs/adr" "$R/docs/PLANS/visual" "$R/docs/research"
 printf '# Glossary\n\n**Order**: a request to buy.\n' > "$R/GLOSSARY.md"
 printf '# 0001 Postgres\n' > "$R/docs/adr/0001-postgres.md"
 printf 'old notes\n' > "$R/docs/research/old.md"
+printf '<html></html>\n' > "$R/docs/PLANS/visual/old.html"
 git -C "$R" add -A && git -C "$R" commit -qm base
 git -C "$R" switch -q -c feat/refunds
 git -C "$R" branch -q prototype/refund-states
@@ -36,6 +37,7 @@ printf '# Refund providers\n' > "$R/docs/research/refund-providers.md"
 printf '# Провайдеры\n' > "$R/docs/research/провайдер.md"
 printf '# Draft\n' > "$R/docs/research/[draft].md"
 printf '# d\n' > "$R/docs/research/d.md"
+printf '<html><body>refund flow</body></html>\n' > "$R/docs/PLANS/visual/refunds.html"
 ln -s /etc/hosts "$R/docs/research/linked.md"
 
 # spec <name> <section body> -> repo-relative path of a spec with that section
@@ -148,6 +150,16 @@ refused "revision-expression-is-not-a-branch" "name the prototype's branch" \
   "$(lint "$(spec rev "$(with Prototype "$FULL" 'prototype/refund-states~0')")")"
 refused "branch-outside-prototype-refused" "name the prototype's branch" \
   "$(lint "$(spec mainproto "$(with Prototype "$FULL" 'not-a-prototype')")")"
+# A visual spec is the page the owner opens before approval: an HTML file this branch wrote.
+check "visual-of-this-branch-passes" "rc=0" "$(lint "$(spec vis "$(with Prototype "$FULL" 'visual: docs/PLANS/visual/refunds.html')")")"
+refused "missing-visual-refused" "the file does not exist: docs/PLANS/visual/ghost.html" \
+  "$(lint "$(spec visghost "$(with Prototype "$FULL" 'visual: docs/PLANS/visual/ghost.html')")")"
+refused "unchanged-visual-refused" "the file is not changed on this branch: docs/PLANS/visual/old.html" \
+  "$(lint "$(spec visold "$(with Prototype "$FULL" 'visual: docs/PLANS/visual/old.html')")")"
+refused "visual-is-one-path" "a visual spec is one .html page" \
+  "$(lint "$(spec viscomma "$(with Prototype "$FULL" 'visual: docs/PLANS/visual/refunds.html, docs/PLANS/visual/refunds.html')")")"
+refused "visual-is-an-html-page" "a visual spec is one .html page" \
+  "$(lint "$(spec vismd "$(with Prototype "$FULL" 'visual: docs/research/refund-providers.md')")")"
 
 # The base is the ref the branch was cut from, not whatever a local branch of that name holds now.
 # origin/main moves on with an upstream file; the task branch is cut from it, local main is stale.
@@ -163,6 +175,15 @@ refused "work-of-the-target-is-not-the-branch-s" "is not changed on this branch:
 # Committed artifacts count as well as uncommitted ones: /spec may commit before a later lint.
 ( cd "$R" && git add -A && git commit -qm "design artifacts" )
 check "committed-artifacts-pass" "rc=0" "$(lint "$(spec committed "$FULL")" origin/main)"
+
+# The Run config is not linted: whether a command runs the full suite is a question of its meaning, which the
+# text does not show (a short-circuit, a selecting flag value, a runner's own options); the run's barrier and the
+# review own it. A checkout with a heavy-command list and test lines no lint could judge still passes.
+mkdir -p "$R/.claude/cc-tuner"
+printf 'make check\n' > "$R/.claude/cc-tuner/heavy-commands"
+printf '# Refunds\n\n## Domain model and design\n%s\n## Run config\ntarget_test: make check\nfull_test: test -d optional && make check; printf done\n' "$NONE" > "$R/docs/PLANS/runcfg.md"
+check "run-config-is-not-linted" "rc=0" "$(lint docs/PLANS/runcfg.md)"
+rm -rf "$R/.claude"
 
 refused "unknown-base-refused" "cannot find a merge base" "$(lint "$(spec nb "$NONE")" no-such-ref)"
 refused "missing-spec-refused" "no such spec" "$(lint docs/PLANS/absent.md)"

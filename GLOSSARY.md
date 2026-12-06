@@ -1,0 +1,55 @@
+# cc-tuner
+
+The language of a cc-tuner run: an orchestrator works an approved plan through executors, checks
+and review to delivery.
+
+## Roles
+
+**Orchestrator**:
+The session that owns the plan, the units, their environment and every decision from slice
+completion to delivery.
+_Avoid_: lead, main agent, coordinator
+
+**Unit**:
+A subagent that implements one bounded job (a slice or a fix batch) and returns evidence.
+_Avoid_: worker, executor, implementer
+
+## Work
+
+**Slice**:
+A narrow, independently verifiable path through every layer it touches, named in the plan with
+its owned paths and deciding check.
+_Avoid_: task, step, chunk
+
+**Fix batch**:
+The findings of one review round that share a cause, fixed together.
+_Avoid_: fix slice, review slice
+
+## Checks
+
+**Focused check**:
+A check that covers only what one slice or fix batch touched.
+_Avoid_: quick test, targeted test
+
+**Heavy check**:
+A full build, full test suite, e2e suite or container start.
+_Avoid_: gate (for a single check), full gate
+
+**Heavy-command list**:
+The repository's own, owner-approved list of commands that start a heavy check.
+_Avoid_: gate list, blocked commands
+
+**Claim**:
+A session's published hold on the open owned paths of one plan.
+_Avoid_: lock
+
+**Run record**:
+The plan a session is running, kept from its first claim until the run ends.
+_Avoid_: run marker, run flag
+
+## Design records
+
+**Visual spec**:
+A single HTML page in the spec's directory that shows a feature's flow, boundaries and data for the
+owner to open before approval.
+_Avoid_: mockup (for a UI sketch), diagram doc

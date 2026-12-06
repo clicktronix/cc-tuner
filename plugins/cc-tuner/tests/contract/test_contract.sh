@@ -57,6 +57,21 @@ need "run-reads-the-cadence"              '`full_test_cadence`' "$RUN"
 # Containers, dev servers and browser sessions outlived /run. The report line makes what is left over
 # a stated fact instead of a silence.
 need "run-reports-its-resources"          'resources: closed | retained <what, and why> | none' "$RUN"
+# On #880 the full suite ran after every batch of review fixes, ten times in a day across 24 rounds.
+# It runs once before the first review now; CI checks each push after that.
+if grep -qF 'once after each batch of' "$RUN"; then
+  echo "FAIL run-full-suite-after-every-review-batch"; fails=1
+else
+  echo "PASS run-full-suite-after-every-review-batch"
+fi
+# The mod's slice-close barrier reads the task subject (hooks/barriers.ts sliceOf).
+need "run-names-slice-tasks"              'Slice <n> — <title>' "$RUN"
+# The mod keeps both barriers on until this call; without the instruction they outlive the run.
+need "run-releases-the-run-record"        '`peers_release` with `run: true`' "$RUN"
+# The repeated-class sweep compares finding classes across rounds through this line.
+need "delivery-records-fix-batches"       'Fixes: round <n> → <commits> — <finding classes>' "$DELIVERY"
+# spec-lint.py reads the visual value; the template is where /spec learns it exists.
+need "spec-template-offers-a-visual"      'Prototype: prototype/<name> | visual: <path>.html | not needed — <reason>' "$SPEC_TEMPLATE"
 # merge.sh reads these tags (tests/flow/test_merge.sh); the producer has to keep writing them, and the
 # publisher has to post what the producer wrote rather than a record of its own.
 need "verify-record-tags-the-instrument"  '[browser|api|test|cli] <what was run>' "$VERIFY"
