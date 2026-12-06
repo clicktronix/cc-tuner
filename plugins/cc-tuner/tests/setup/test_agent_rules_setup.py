@@ -27,29 +27,6 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(p.returncode, code, p.stdout + p.stderr)
         return p.stdout
 
-    def test_claude_file_asks_to_confirm_the_bridge(self):
-        claude = self.repo / ".claude/CLAUDE.md"
-        claude.parent.mkdir()
-        claude.write_text("# Claude rules\n")
-        out = self.run_setup()
-        self.assertIn("Claude Code loads the block from AGENTS.md only through", out)
-        self.assertIn("(.claude/CLAUDE.md)", out)
-        self.assertEqual(self.run_setup("check").splitlines()[-1].split()[0], "OK")
-
-    def test_agents_md_alone_needs_no_bridge(self):
-        self.assertNotIn("NOTE", self.run_setup())
-
-    def test_unreadable_claude_file_does_not_block_install(self):
-        claude = self.repo / "CLAUDE.md"
-        claude.write_text("x")
-        claude.chmod(0)
-        self.addCleanup(claude.chmod, 0o644)
-        self.assertIn("NOTE", self.run_setup())
-
-    def test_override_is_noted(self):
-        (self.repo / "AGENTS.override.md").write_text("# Override\n")
-        self.assertIn("from AGENTS.override.md only through", self.run_setup())
-
     def test_check_does_not_create_file(self):
         self.run_setup("check", code=1)
         self.assertFalse(self.target.exists())

@@ -100,18 +100,6 @@ def main():
         print(
             "WARN root instructions exceed Codex default 32 KiB; verify your configured budget"
         )
-    # Claude Code reads AGENTS.md on its own only when no CLAUDE file exists, and AGENTS.override.md
-    # never. Whether an import or a symlink bridges it is for the reader of the file to judge.
-    claude = [
-        str(p.relative_to(repo))
-        for p in (repo / "CLAUDE.md", repo / ".claude/CLAUDE.md", repo / "CLAUDE.local.md")
-        if p.exists() or p.is_symlink()
-    ]
-    if claude or target.name != "AGENTS.md":
-        print(
-            f"NOTE by default Claude Code loads the block from {target.name} only through an import or a symlink "
-            f"from a CLAUDE file ({', '.join(claude) or 'none yet'}): confirm one reaches it"
-        )
     if result == current:
         print(
             f"OK {target}: rule-loading instruction present (not proof of model adherence)"
