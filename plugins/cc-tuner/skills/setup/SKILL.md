@@ -148,12 +148,9 @@ needs Python 3; if node 0 reported none, report this node as unavailable.
 
 A changed block reaches Codex only in a fresh Codex session: say so.
 
-Then check that Claude Code reaches the block, in every mode. By default it loads `AGENTS.md` only
-when no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` sits in the repository root or any
-directory above it, and never loads `AGENTS.override.md`. When a CLAUDE file is present or the block
-is in the override, confirm an `@` import (resolved from the importing file, outside code fences) or a
-symlink reaches the block's file. Otherwise report that, by default, Claude Code will not load it, and,
-in install mode, offer the import line in the repository's `CLAUDE.md`; write it only on confirmation.
+Claude Code loads the block only where its [loading rules](https://code.claude.com/docs/en/memory#when-claude-code-reads-agentsmd) reach that file, and never from
+`AGENTS.override.md`; setup does not check that. Say so once. `/cc-tuner:run` and deep-review read
+the block's file directly.
 
 ### 2. Instruction cleanup
 
