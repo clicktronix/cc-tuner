@@ -14,7 +14,7 @@ are references of the skill that reads them, the statusline script an asset setu
 
 `/cc-tuner:setup install agent-rules` adds a short loading instruction at the top of the root AGENTS.md
 (or AGENTS.override.md): read the repository's applicable rules before a review or change. Codex loads
-it. Claude Code loads AGENTS.md on its own only without a CLAUDE file and never loads
+it. By default Claude Code loads AGENTS.md on its own only without a CLAUDE file and never loads
 AGENTS.override.md; otherwise it needs an import or a symlink to the chosen file, which `check` asks to
 confirm. `check` is read-only. Placement rules: the root README.
 

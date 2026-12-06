@@ -32,8 +32,8 @@ class SetupTests(unittest.TestCase):
         claude.parent.mkdir()
         claude.write_text("# Claude rules\n")
         out = self.run_setup()
-        self.assertIn("NOTE Claude Code loads the block from AGENTS.md only through", out)
-        self.assertIn("CLAUDE.md", out)
+        self.assertIn("Claude Code loads the block from AGENTS.md only through", out)
+        self.assertIn("(.claude/CLAUDE.md)", out)
         self.assertEqual(self.run_setup("check").splitlines()[-1].split()[0], "OK")
 
     def test_agents_md_alone_needs_no_bridge(self):
