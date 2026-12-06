@@ -7,7 +7,8 @@ request. One install, no per-project copies to drift.
 
 Five skills: `spec` and `run` (below), `deep-review`, `verify` and `setup`. Since 0.29 these are no
 longer skills: `task-flow`, `agent-rules`, `statusline`, `claude-md-writer` (removed; their procedures
-are references of the skill that reads them); `verify-feature` was renamed and no longer exists.
+are references of the skill that reads them, the statusline script an asset setup copies);
+`verify-feature` was renamed and no longer exists.
 
 ### Rule loading
 

@@ -9,8 +9,8 @@ file, the local file wins.
 
 - **Force-push the repository's integration target, or any branch with open review comments.** The
   harm is rewriting history others may have reviewed or built on; the force-push is only how it
-  happens. Force-with-lease elsewhere only with explicit sign-off from the user or reviewer.
-- **`--no-verify` / `--no-gpg-sign`.** A failing hook is a signal to diagnose, not to silence.
+  happens. Force-with-lease elsewhere only with the user's or reviewer's sign-off.
+- **`--no-verify` / `--no-gpg-sign`.** Diagnose a failing hook; do not silence it.
 - **`git add -A` / `git add .`.** Stage by explicit path; the sweep is how `.env`, credentials, and
   unrelated WIP reach a commit.
 - **`--amend` after a hook rejected the commit.** That commit did not happen, so `--amend` rewrites
@@ -44,7 +44,7 @@ format is missing from the changelog.
 
 Breaking change: `!` after type/scope plus a `BREAKING CHANGE:` footer carrying the migration note.
 
-One commit = one logical change. A WIP chain during work is fine — squash-on-merge collapses it.
+One commit = one logical change; squash-on-merge collapses a WIP chain.
 
 **Attribution trailers:** as the repository says; if it is silent, ask once and record it in
 `task-flow.local.md`.
@@ -62,8 +62,9 @@ One commit = one logical change. A WIP chain during work is fine — squash-on-m
   pause the run or require a new confirmation for work already authorised.
 - **Use the configured board for tracked work.** Add new issues when creating them and confirm reused
   issues are on it. Outside `/cc-tuner:spec` and `/cc-tuner:run`, which move the card themselves, move
-  it: In Progress when work starts, In review when the PR opens, Done when the merge completes it.
-  With `board: none`, use issues without project commands.
+  it: Todo when filed, In Progress when work starts, In review when the PR opens, Done after the merge
+  that closes it; a partial `Refs` merge returns it to In Progress.
+  With `board: none`, skip project commands.
 - **Verification is a link, not a transcript.** Point at the green CI run; command output stays in
   the logs, where it does not bury the part a human has to read.
 - Match the body's length to the change. Say what changed, why, and what is still open. A one-file

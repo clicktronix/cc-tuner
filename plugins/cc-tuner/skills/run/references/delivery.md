@@ -29,7 +29,7 @@ also covers the complete repository/SHA set defined in [shared-task.md](shared-t
      fixtures and configuration count when they decide behaviour on these surfaces. Deep-review owns
      packet preparation, sharding, the lens limit and the line it prints before dispatch.
    - Otherwise `mattpocock-skills:code-review`: give it the review base SHA as its fixed point, the
-     spec path as its spec and the rule files the repository's agent-rules block in `AGENTS.md` names as its standards, so it
+     spec path as its spec and the rule files found by following the agent-rules block in the root instruction file (`AGENTS.override.md` when non-empty, else `AGENTS.md`) as its standards, so it
      neither asks for them nor guesses from issue links. Dispatch exactly its two subagents, Standards
      and Spec, with placement’s model and effort for ordinary review,
      and keep their reports separate. Fix a documented-standard or

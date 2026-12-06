@@ -81,7 +81,7 @@ The template carries no substitution tokens; it installs verbatim.
    decision was held for this step: now that the file exists, run the **Record the decline** block of
    [companions.md](companions.md#record-the-decline).
 6. If `$ROOT/.claude/rules/no-tiny-doc-prs.md` exists, tell the user that policy is now a case study
-   in /run (references/case-studies.md) rather than a rule, and ask whether to delete it. Never delete
+   in [case-studies.md](../../run/references/case-studies.md#tiny-documentation-pr) rather than a rule, and ask whether to delete it. Never delete
    without confirmation.
 
 ## Verification

@@ -136,7 +136,7 @@ else
 fi
 # Work done outside /spec and /run left cards where they were (stokli, marqa); the always-on rule is
 # what such work reads.
-if tr -s ' \n' ' ' < "$RULE_TEMPLATE" | grep -qF "which move the card themselves, move it: In Progress when work starts"; then
+if tr -s ' \n' ' ' < "$RULE_TEMPLATE" | grep -qF "which move the card themselves, move it: Todo when filed, In Progress when work starts"; then
   echo "PASS rule-template-moves-cards-outside-commands"
 else
   echo "FAIL rule-template-moves-cards-outside-commands"

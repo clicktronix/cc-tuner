@@ -64,7 +64,8 @@ most. Dispatch any other lens on Opus when its packet is one of the Opus cases i
 reference (performance by measurement, concurrency or data integrity, a cross-module invariant).
 Use high effort for every deep-review lens, including Opus overrides.
 
-Each brief names literal base/candidate, spec, applicable rules, lens, the diff/list/toolchain files
+Each brief names literal base/candidate, spec, applicable rules (found by following the agent-rules
+block in the root instruction file), lens, the diff/list/toolchain files
 and the finding format. The lens reads changed code and relevant callers/tests/dependencies beyond
 its owned paths; commands needed to settle a finding go to the orchestrator for a separate probe.
 

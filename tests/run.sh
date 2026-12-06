@@ -182,14 +182,14 @@ fi
 # This found config-init.sh telling users to "re-run /cc-tuner:execute-task" the first time it ran.
 removed_hits=0
 # 0.29 folded four skills into references and renamed verify-feature; the installed rule keeps its
-# marker `cc-tuner:task-flow v…`, so only the skill form (followed by a backquote) counts.
+# marker `cc-tuner:task-flow v…`, whose lines are exempt; any other mention of the name counts.
 for pat in '/cc-tuner:execute-task' '/cc-tuner:delegate' 'assets/delegate' 'skills/smoke-verify/' \
            '/cc-tuner:task-flow-setup' '/cc-tuner:statusline-setup' \
-           'skills/task-flow/' '../task-flow/' 'cc-tuner:task-flow`' 'skills/agent-rules/' 'cc-tuner:agent-rules' \
-           'skills/statusline/' '/cc-tuner:statusline' 'skills/claude-md-writer/' 'claude-md-writer' \
+           'skills/task-flow/' '../task-flow/' 'cc-tuner:task-flow' 'skills/agent-rules/' 'cc-tuner:agent-rules' \
+           'skills/statusline/' 'cc-tuner:statusline' 'skills/claude-md-writer/' 'claude-md-writer' \
            'skills/verify-feature/' 'verify-feature'; do
   for f in $(grep -rlF "$pat" "$PLUGIN" "$ROOT/README.md" 2>/dev/null || true); do
-    if grep -F "$pat" "$f" | grep -qvE 'replace|removed|old |superseded|predates|no longer'; then
+    if grep -F "$pat" "$f" | grep -vE 'cc-tuner:task-flow \\?\(?v' | grep -qvE 'replace|removed|old |superseded|predates|no longer'; then
       bad "${f#$ROOT/} still instructs the use of '$pat' (removed)"
       removed_hits=$((removed_hits + 1))
     fi

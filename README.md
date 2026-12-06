@@ -16,9 +16,9 @@ Skills the agent loads when they apply:
 - **`verify`** — picks the instrument each acceptance criterion needs, runs it and records what was observed.
 - **`deep-review`** — read-only review lenses for large, cross-boundary or sensitive candidates.
 
-`/cc-tuner:setup` installs the rest: the always-on `.claude/rules/task-flow.md` (plugins can't ship
-rules files), the AGENTS.md rule-loading block, the usage statusline (rate-limit windows, context %,
-git, model, duration), and an instruction audit for `CLAUDE.md` / `AGENTS.md`. These were skills
+`/cc-tuner:setup` writes the always-on `.claude/rules/task-flow.md` (plugins can't ship rules files)
+and the AGENTS.md rule-loading block, copies the usage statusline script (rate-limit windows,
+context %, git, model, duration), and runs an instruction audit of `CLAUDE.md` / `AGENTS.md` on request. These were skills
 until 0.29; the old name `verify-feature` no longer exists.
 
 The hooks run throughout a loaded Claude Code session, including outside `/run`. They coordinate
@@ -38,9 +38,10 @@ companions with per-plugin choices and installs accepted ones after one confirma
 
 [Research and design](docs/2026-09-09-agent-rules-research.md).
 
-`agent-rules` loads the target repository's applicable instructions, modular rules, and linked
-contracts before a review or change, including when a task crosses into another repository.
-The plugin supplies one generic skill; project rules stay in their existing canonical files.
+The agent-rules block that `/cc-tuner:setup` writes at the top of the root `AGENTS.md` (or a non-empty
+`AGENTS.override.md`) tells every agent, Codex included, to load the repository's applicable
+instructions, modular rules and linked contracts before a review or change, also when a task crosses
+into another repository. Project rules stay in their existing canonical files.
 
 Run `/cc-tuner:setup install agent-rules` to add a short loading instruction to the repository's root
 `AGENTS.md` (or the effective `AGENTS.override.md`). Use `check` instead of `install` for a
