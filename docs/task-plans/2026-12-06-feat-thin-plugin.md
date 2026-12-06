@@ -67,6 +67,8 @@ Fixes: round 5 (Codex required round 5, REQUEST_CHANGES on 3af3fcb) → 91523f0 
 
 Fixes: external follow-up (REQUEST_CHANGES on a3c7966) → 022bad1 — an ancestor CLAUDE file suppressed AGENTS.md with no NOTE, so node 1 skipped the check; the check no longer depends on the helper, which returns to base
 
+Fixes: round 7 (Codex required round 7, REQUEST_CHANGES on 1289c01, cap reached) → 593e607 — the bridge check missed sessions started in a subdirectory, counted ~/.claude/CLAUDE.md, and a proposed CLAUDE.md would drop AGENTS.md; third finding of the class, so on the owner's decision setup names Claude Code's loading rules and checks nothing
+
 ## Verify
 - [ ] verify record for the candidate
 
