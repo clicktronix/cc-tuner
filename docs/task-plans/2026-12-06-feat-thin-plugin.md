@@ -63,6 +63,8 @@ Fixes: external review (REQUEST_CHANGES on 01a0aa1) → 5983220 — the block wa
 
 Fixes: round 4 (Codex required round 4, REQUEST_CHANGES on 8654fa4) → 29b19d2 — the helper's import check misread relative imports, fenced examples and a symlinked CLAUDE.md, and an unreadable CLAUDE.md failed setup; second finding of the class, so the helper only names the CLAUDE files and node 1's reader judges the bridge
 
+Fixes: round 5 (Codex required round 5, REQUEST_CHANGES on 3af3fcb) → 91523f0 — the note named .claude/CLAUDE.md as CLAUDE.md
+
 ## Verify
 - [ ] verify record for the candidate
 
