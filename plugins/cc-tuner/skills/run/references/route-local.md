@@ -82,5 +82,5 @@ Notes live in this clone only: say so when handing the result over.
    command, never the merge line alone. Delivery stays pending until the merge is observed. `--check-only`
    stops here, after step 5.
 7. **After the merge.** Confirm `git rev-parse refs/heads/<target>` equals the candidate, then clean up
-   through `cc-tuner:task-flow`, keyed on the merged head: delete the task branch or worktree only while its
+   through [task-flow.md](task-flow.md#after-the-merge), keyed on the merged head: delete the task branch or worktree only while its
    tip is still that head.

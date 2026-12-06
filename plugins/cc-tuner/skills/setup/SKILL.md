@@ -242,7 +242,7 @@ GraphQL error. If doctor warned about the scope, block this node, print `gh auth
 for the user to run (it is interactive) and report the board as not wired.
 
 1. Resolve the board and cache its field IDs into `.claude/rules/task-flow.local.md` with the
-   recipes in [board.md](../task-flow/references/board.md). Node 3 must have run: it guarantees
+   recipes in [board.md](../run/references/board.md). Node 3 must have run: it guarantees
    `task-flow.local.md` exists and carries any migrated IDs.
 2. Check whether the org has an `Epic` issue type, with the query in board.md's Epics section. When
    it is absent, tell the user an **org admin has to add it in organisation settings**, and that

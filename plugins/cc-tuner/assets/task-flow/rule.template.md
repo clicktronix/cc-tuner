@@ -1,9 +1,9 @@
-<!-- cc-tuner:task-flow v0.24.1 — installed by /cc-tuner:setup install task-flow. Do not hand-edit: re-run that command to update. Repo-specific deltas belong in task-flow.local.md next to this file. -->
+<!-- cc-tuner:task-flow v0.29.0 — installed by /cc-tuner:setup install task-flow. Do not hand-edit: re-run that command to update. Repo-specific deltas belong in task-flow.local.md next to this file. -->
 
 # Task flow — invariants
 
-Procedures — board recipes, epics, cleanup after a merge, merge strategies — live in the
-`cc-tuner:task-flow` skill. Where `task-flow.local.md` conflicts with this file, the local file wins.
+Procedures — board recipes, epics, cleanup after a merge, merge strategies — are part of
+`/cc-tuner:spec` and `/cc-tuner:run`. Where `task-flow.local.md` conflicts with this file, the local file wins.
 
 ## Never
 
@@ -46,7 +46,8 @@ Breaking change: `!` after type/scope plus a `BREAKING CHANGE:` footer carrying 
 
 One commit = one logical change. A WIP chain during work is fine — squash-on-merge collapses it.
 
-**Attribution trailers:** follow `cc-tuner:task-flow` → Commit conventions.
+**Attribution trailers:** the first of `task-flow.local.md`, `AGENTS.md`/`CLAUDE.md`/`CONTRIBUTING.md` or recent
+history that answers decides; where all are silent, ask the user once and record it in `task-flow.local.md`.
 
 ## Pull requests
 
@@ -61,7 +62,8 @@ One commit = one logical change. A WIP chain during work is fine — squash-on-m
   pause the run or require a new confirmation for work already authorised.
 - **Use the configured board for tracked work.** Add new issues when creating them and confirm reused
   issues are on it. Outside `/cc-tuner:spec` and `/cc-tuner:run`, which move the card themselves, move
-  it by the Card lifecycle in `cc-tuner:task-flow`'s board reference. With `board: none`, use issues
+  it: on the board when planned, In Progress when work starts, In review when the PR opens, Done
+  after the merge that fully completes the issue. With `board: none`, use issues
   without project commands or project permissions.
 - **Verification is a link, not a transcript.** Point at the green CI run; command output stays in
   the logs, where it does not bury the part a human has to read.

@@ -1,19 +1,14 @@
----
-name: task-flow
-description: Repository chores around a task — branch, commit and PR conventions, GitHub Projects board recipes and card moves, cleanup after a merge, stacked-PR merges and the spec lifecycle. Use for those chores in any repository; to write a plan use /cc-tuner:spec, to implement one /cc-tuner:run.
----
-
-# Task Flow — procedures
+# Task flow — procedures
 
 The invariants (prohibitions, branch and commit format, PR linking) live in the repo's
-`.claude/rules/task-flow.md`, installed by the task-flow node of `/cc-tuner:setup`. This skill carries the
+`.claude/rules/task-flow.md`, installed by the task-flow node of `/cc-tuner:setup`. This reference carries the
 procedures that do not need to sit in every session's context. Repo deltas — board name, labels,
 cached field IDs — go in `.claude/rules/task-flow.local.md`; check it first.
 
 ## Boards and epics
 
 Before any GitHub Projects command, card move, or decision about epics and sub-issues, read
-[board.md](references/board.md). It owns the recipes and the Card lifecycle.
+[board.md](board.md). It owns the recipes and the Card lifecycle.
 
 ## Recording independent future work
 
@@ -26,21 +21,21 @@ related findings into one schedulable change. Create a new issue only for a dist
 that is still needed. An optional suggestion with no planned outcome can remain a review note.
 
 Include the observed problem, the intended result and its source review. Follow
-[board.md](references/board.md) when a board is configured; otherwise create or update the issue
+[board.md](board.md) when a board is configured; otherwise create or update the issue
 without project commands. Create it through the tracker `docs/agents/issue-tracker.md` names when it
 is not GitHub: `glab issue create`, a new issue file resolved through
 [Local issue files](#local-issue-files), or what it describes.
 
 ## Local issue files
 
-Before any `tracker: local` read or write, follow [local-issues.md](references/local-issues.md).
+Before any `tracker: local` read or write, follow [local-issues.md](local-issues.md).
 It owns location, persistence and closing for primary issues, groom comments and future work.
 
 ## After the merge
 
 Finishing is the merge plus a clean machine. Preserve local tracker files through
 [Local issue files](#local-issue-files) before removing any worktree. For a remote delivery use the remote, host and project from the
-[delivery preflight](../run/references/hosts.md) throughout cleanup:
+[delivery preflight](hosts.md) throughout cleanup:
 
 ```bash
 git switch <target> && git pull --ff-only "$DELIVERY_REMOTE" <target>
@@ -111,12 +106,12 @@ and `merge.sh` all find it there.
 
 ## Anti-patterns (case studies)
 
-Open the [case studies](references/case-studies.md) only to see why a rule exists.
+Open the [case studies](case-studies.md) only to see why a rule exists.
 
 ## Prepare the candidate
 
 Before the first candidate verification or review, follow the Pre-PR checklist and the
-[CI policy](../run/references/local-ci.md). In a PR completing the task, archive its spec, update the
+[CI policy](local-ci.md). In a PR completing the task, archive its spec, update the
 execution plan's `Spec:` header and all live links, then commit these artifacts with the
 implementation. Keep acceptance open until proved; archive placement does not certify completion.
 Use the new spec path, kept stable throughout required review, for the rest of the run and report it

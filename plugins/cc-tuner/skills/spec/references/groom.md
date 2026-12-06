@@ -28,5 +28,5 @@ the interview.
 - `gh` — an issue comment; a maintainer's has `authorAssociation` `OWNER`, `MEMBER` or `COLLABORATOR`.
 - `glab` — one note on the GitLab issue; a maintainer's author has project membership with
   `access_level >= 30` and `state == "active"` (`glab api projects/:id/members/all/<user id>`).
-- `local` — resolve the issue through [local-issues.md](../../task-flow/references/local-issues.md),
+- `local` — resolve the issue through [local-issues.md](../../run/references/local-issues.md),
   then append the record under `## Comments`, without committing; a later `/spec` treats it as settled.

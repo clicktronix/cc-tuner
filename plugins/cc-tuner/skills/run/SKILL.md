@@ -61,7 +61,7 @@ Mark tasks completed for every ticked slice before starting; record a missing `E
 since the mod refuses to complete a slice task without one. Update statuses as stages execute. If
 native tools are absent, say so once and continue with the plan file as durable state.
 
-**The board.** For an authorized board, follow [board.md](../task-flow/references/board.md). Add the
+**The board.** For an authorized board, follow [board.md](references/board.md). Add the
 card if missing, set it In Progress before work, and move an unstarted parent epic with it.
 Report failed moves now and at handoff, then continue. Delivery owns the later moves.
 
@@ -100,7 +100,7 @@ peer's claims, edits or conflicts touch, name the peer and the overlapping path.
 
 Tick the slice and proved spec criteria together. For a
 delegated slice the orchestrator owns this integration commit. In local-only mode save the ticks
-on disk. Follow `cc-tuner:task-flow` for commit messages and trailers. Record DoD at delivery.
+on disk. Follow [task-flow.md](references/task-flow.md#commit-conventions) for commit messages and trailers. Record DoD at delivery.
 
 ## Who may stop the run
 
@@ -174,10 +174,10 @@ return triggers. Read it also before invoking `prototype`, `domain-modeling` or 
 
 ## Prepare the candidate
 
-For publication, follow `cc-tuner:task-flow`'s Prepare the candidate and Pre-PR checklist.
+For publication, follow [task-flow.md](references/task-flow.md)'s Prepare the candidate and Pre-PR checklist.
 Archive a completed spec and update its live links before pinning review. Keep the plan at its
 resolved path and validate the changed headers. For `tracker: local` use
-[local-issues.md](../task-flow/references/local-issues.md) to decide whether and where to close the issue.
+[local-issues.md](references/local-issues.md) to decide whether and where to close the issue.
 
 Fetch the target before the first publishable candidate and before delivery. If offline, verify
 and review against the known local base and record the pending sync. Integrate an advanced target
