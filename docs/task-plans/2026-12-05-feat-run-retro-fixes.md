@@ -104,6 +104,8 @@ Fixes: round 10 (Codex renewed round 1, REQUEST_CHANGES on 138535b) → 9f56734 
 
 Fixes: round 11 (Codex renewed round 2, REQUEST_CHANGES on 877d843; the renewed cap is used up, no further round without the owner) → baa3382 — negation, brace groups and heavy.sh accepted in a Run config chain; a stale comment; setup named only one separator
 
+Fixes: round 12 (external review of 6f820bf: spec-lint accepted test -d x && make check and pytest -k=alpha as full suites) → 0b2ab93 — the Run config check removed from spec-lint (290 → 182 lines): no text check can tell whether a command runs the full suite; the run's barrier and the review own it
+
 ## Verify
 - [ ] verify-feature record for the candidate
 
