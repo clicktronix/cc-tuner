@@ -26,6 +26,10 @@ unattended delivery. If the sole obstacle is a destination or publication prereq
 approved local work and hold delivery. Missing acceptance or an unresolved human-only criterion still
 needs the spec's normal decision.
 
+**Load the repository's rules** before the first slice: follow the agent-rules block in the root
+instruction file (`AGENTS.override.md` when non-empty, else `AGENTS.md`), or, without one, read its
+instruction files and `.claude/rules/`. Give each unit the rule files that cover its slice.
+
 **Re-detect the host** with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/host.sh"`. For every delivery host,
 follow [hosts.md](references/hosts.md) before the first slice. A delivery prerequisite can wait
 while the approved base, local implementation and checks are available.

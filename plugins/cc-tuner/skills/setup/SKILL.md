@@ -148,9 +148,9 @@ needs Python 3; if node 0 reported none, report this node as unavailable.
 
 A changed block reaches Codex only in a fresh Codex session: say so.
 
-Claude Code loads the block only where its [loading rules](https://code.claude.com/docs/en/memory#when-claude-code-reads-agentsmd) reach that file, and never from
-`AGENTS.override.md`; setup does not check that. Say so once. `/cc-tuner:run` and deep-review read
-the block's file directly.
+Claude Code loads the block only where its [loading rules](https://code.claude.com/docs/en/memory#when-claude-code-reads-agentsmd) reach that file, and never
+discovers `AGENTS.override.md` on its own; setup does not check that. Say so once. `/cc-tuner:run`
+(before its first slice) and deep-review read the block's file directly.
 
 ### 2. Instruction cleanup
 
