@@ -61,6 +61,8 @@ Fixes: round 2 (Codex required round 2, REQUEST_CHANGES on ab0a87e) → 357e670 
 
 Fixes: external review (REQUEST_CHANGES on 01a0aa1) → 5983220 — the block was called loaded by every agent while Claude Code skips AGENTS.md beside a CLAUDE.md and never reads AGENTS.override.md (setup now reports a missing import); node 2 required a companion it did not check; 5c exempted a whole line on a history word and a versioned name outside the marker
 
+Fixes: round 4 (Codex required round 4, REQUEST_CHANGES on 8654fa4) → 29b19d2 — the helper's import check misread relative imports, fenced examples and a symlinked CLAUDE.md, and an unreadable CLAUDE.md failed setup; second finding of the class, so the helper only names the CLAUDE files and node 1's reader judges the bridge
+
 ## Verify
 - [ ] verify record for the candidate
 
