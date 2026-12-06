@@ -194,7 +194,8 @@ When the full suite runs is `skills/run/SKILL.md`'s Test cadence.
   through;
 - completing a `Slice <n> — ` task whose slice has no `Evidence:` line naming a commit of the branch.
 
-Either lets the call run when it cannot read what it needs.
+Either lets the call run when it cannot read what it needs. The heavy-command match reads words, not
+meaning: a guard against forgetting, not a sandbox.
 
 ### Delivery routes and the tracker
 

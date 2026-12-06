@@ -599,7 +599,8 @@ test('heavy: the denial names target_test, the heavy.sh form and the key of exac
     heavyDenial(command, steps(command), LIST, checkouts, target ?? undefined, acks, '/cc/scripts/heavy.sh')
   const deny = denial('make check -j4', ['/w/r'])!
   expect(deny).toContain('`bash t.sh`')
-  expect(deny).toContain('`bash /cc/scripts/heavy.sh --weight 1 --label "<repo>: <what>" -- make check -j4`')
+  expect(deny).toContain('put `bash /cc/scripts/heavy.sh --weight <1, or 2 for an e2e suite> --label "<repo>: <what>" --` right before `make check -j4`')
+  expect(deny, 'the hint keeps the cd and environment').toContain('keeping its cd and environment')
   const key = /CC_TUNER_ACK=([0-9a-f]{8})\.$/.exec(deny)![1]!
   expect(denial('make check -j4', ['/w/r'], [key]), 'heavy-the-key-passes-where-it-was-given').toBeUndefined()
   expect(denial(unacked(`CC_TUNER_ACK=${key} make check -j4`), ['/w/r'], [key]), 'heavy-the-key-drops-an-ack-prefix-and-its-space').toBeUndefined()

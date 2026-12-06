@@ -604,7 +604,7 @@ test('heavy: during a run a heavy check without heavy.sh is denied for a subagen
     for (const command of ['cd x && make check 2>&1 | tail', 'uv run pytest -q', 'uv run pytest -n 4 --maxfail 1', 'FOO=1 make check -j4 > out.log', "bash -c 'make test --keep-going'"]) {
       const { deny } = await $.tool.call({ tool: 'Bash', command, ...(agentId === undefined ? {} : { agentId }) })
       expect(deny, `${agentId ?? 'main'}: ${command}`).toContain('bash tests/focused.sh')
-      expect(deny, command).toMatch(/heavy\.sh --weight 1 --label .* -- /)
+      expect(deny, command).toMatch(/heavy\.sh --weight <1, or 2 for an e2e suite> --label .* --` right before/)
       expect(deny, command).toMatch(/CC_TUNER_ACK=[0-9a-f]{8}/)
     }
   }

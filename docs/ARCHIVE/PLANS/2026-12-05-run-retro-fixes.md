@@ -28,8 +28,11 @@ the model as an error, the effect of exit 2 (research notes). Pure decisions go 
   command prefix per line, `#` comments. `/cc-tuner:setup` (node 0b) proposes the heavy entry points
   it finds in Makefile, package.json, justfile and pyproject, and writes the file after the owner
   approves it through `AskUserQuestion`. `doctor.sh` prints `WARN` when the file is absent.
-  When the list exists, `spec-lint.py design` refuses a spec whose `full_test` is not covered by it
-  (a `cd` part skipped), or whose `target_test` is.
+  When the list exists, `spec-lint.py design` reads `full_test` and `target_test` as plain commands
+  joined by `&&` or `;` (other shell forms are refused: put the logic in a script); at least one command
+  of `full_test` must be on the list, none of `target_test`. (Changed after the external review of
+  2026-12-06: the per-part rule refused `npm run lint && npm test`, and shell parsing let
+  `cd . || make check` pass.)
 - *Slice-close barrier.* While a run record is held, a `TaskUpdate` to `completed` is checked:
   the subject comes from the call or `TaskGet` (`$.tool.call`); a subject starting `Slice <n> — `
   needs an `Evidence:` line under slice `<n>` whose `@ <sha>` lies in `merge-base(HEAD, target)..HEAD`
@@ -43,8 +46,7 @@ attributed to → allowed. It runs no command from
   the plan.
 - *Cadence (`run/SKILL.md` Test cadence).* `per-candidate`: the full suite runs once on the
   assembled candidate before the first review round; review-fix rounds run the focused checks of
-  what they touched, and CI checks every push; with `ci: none` the full suite runs once more after
-  APPROVE, before merge. `per-batch` keeps its after-each-batch run of slices.
+  what they touched; after APPROVE it runs once more unless CI ran `full_test` on that SHA. `per-batch` keeps its after-each-batch run of slices.
 - *Fix batch.* The findings of a round grouped by cause; the orchestrator fixes a small one itself,
   a larger one goes to `slice-unit` with a fix brief (findings, owned paths, focused check). The
   plan gets one line `Fixes: round <n> → <commits> — <finding classes>`, written into the next round's
@@ -102,7 +104,7 @@ Modules: hooks/barriers.ts added behind register.ts (heavyDenial(steps, list, ta
 - [ ] [machine] The run record is set by peers_claim, survives the plan's last tick and a new Peers instance, and is cleared by peers_release {run: true} and session end — checked by: bash plugins/cc-tuner/tests/flow/test_mod.sh
 - [ ] [machine] TaskUpdate completed on `Slice 2 — x` is denied without Evidence and with a SHA outside merge-base..HEAD, allowed with one inside it, for a non-slice task and a failed TaskGet; a plan without any Evidence line is denied too — checked by: bash plugins/cc-tuner/tests/flow/test_mod.sh
 - [ ] [machine] doctor.sh prints WARN for a repository without .claude/cc-tuner/heavy-commands and ok with it — checked by: bash plugins/cc-tuner/tests/setup/test_doctor.sh
-- [ ] [machine] spec-lint.py design refuses full_test not covered and target_test covered by an existing list, accepts `visual: <changed html>`, refuses an unchanged or missing one — checked by: bash plugins/cc-tuner/tests/flow/test_spec_lint.sh
+- [ ] [machine] spec-lint.py design refuses a full_test with no listed command, a heavy target_test and a non-plain chain, given an existing list; accepts `visual: <changed html>`, refuses an unchanged or missing one — checked by: bash plugins/cc-tuner/tests/flow/test_spec_lint.sh
 - [ ] [machine] The statusline renders `plan 3/7 · 2 in progress` from the module's progress file and drops it when the run record is cleared — checked by: bash plugins/cc-tuner/tests/flow/test_statusline.sh
 - [ ] [machine] run/SKILL.md no longer says "once after each batch of review fixes"; the slice task subject `Slice <n> — `, `peers_release` with `run: true`, the `Fixes: round` line and the `visual:` value are pinned — checked by: bash plugins/cc-tuner/tests/contract/test_contract.sh
 

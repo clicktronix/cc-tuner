@@ -102,12 +102,13 @@ the missing commands, service requirements and environment limits to an existing
 When no runbook exists, report the gaps and go on: this node never creates a testing document.
 
 **Heavy commands.** During a run the mod refuses a heavy check started without `heavy.sh`. The
-repository lists those commands in `.claude/cc-tuner/heavy-commands`, committed: one command per line,
-as typed without arguments (`make check`, `uv run pytest`, `bash tests/run.sh`), `#` comments. A step
-that is an entry plus only flags, numeric flag values, redirects and pipes is heavy; a path, a test id
-or a `VAR=value` argument after the command (`make check TEST_PATH=y`) makes it focused. A leading
-`CI=1 make check` is still heavy. `spec-lint.py design` reads the same file: `full_test` must be on it,
-`target_test` must not.
+repository lists those commands in `.claude/cc-tuner/heavy-commands`, committed: one command prefix per
+line, with its target or script (`make check`, `uv run pytest`, `bash tests/run.sh`), `#` comments. A
+step that starts with an entry and has only flags after it is heavy; any other word after it (a path, a
+test id, `TEST_PATH=y`, a flag's value) makes it focused. The match reads words, not meaning, so
+`make -j4 check` slips past and `pytest -k=x` is refused: a guard against forgetting, with
+`CC_TUNER_ACK` as the way past a wrong refusal. `spec-lint.py design` reads the same file: at least one
+command of `full_test` must be on it, none of `target_test`.
 
 In `check` mode report **list present (N entries)** or **list missing**, and name suggested entries it
 lacks.

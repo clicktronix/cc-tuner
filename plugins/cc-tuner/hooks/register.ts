@@ -702,7 +702,7 @@ async function closeBarrier($: EngineInterface, taskId: string, subject: string 
 
 const TOOLS = [
   { name: 'peers_report', description: 'Lists the live Claude sessions of a repository and its product: branch, claims, edited paths, and merge conflicts with HEAD.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'A directory in the repository; the cwd by default.' } } } },
-  { name: 'peers_claim', description: 'Publishes the open Owned paths of a plan as this session\'s claim, then reports peers and their overlap with it.', inputSchema: { type: 'object', properties: { plan: { type: 'string', description: 'The plan file, relative to the cwd.' } }, required: ['plan'] } },
+  { name: 'peers_claim', description: 'Publishes the open Owned paths of a plan as this session\'s claim and adds the plan to the run record, which keeps the heavy-command and slice-close barriers on until peers_release {run: true}; then reports peers and their overlap with it.', inputSchema: { type: 'object', properties: { plan: { type: 'string', description: 'The plan file, relative to the cwd.' } }, required: ['plan'] } },
   { name: 'peers_release', description: 'Releases a resource lease this session holds (key), or with run: true ends the run record that keeps the heavy-command and slice-close barriers on.', inputSchema: { type: 'object', properties: { key: { type: 'string', description: 'The resource lease to release.' }, run: { type: 'boolean', description: 'End this session\'s run record instead.' } } } },
 ]
 
