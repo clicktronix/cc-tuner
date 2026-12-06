@@ -102,6 +102,8 @@ Fixes: round 9 (external review of 9613b0c, docs/plans/2026-12-06-cc-tuner-pr94-
 
 Fixes: round 10 (Codex renewed round 1, REQUEST_CHANGES on 138535b) → 9f56734 — ACK stripping guessed word boundaries (now only the leading prefix the denial asks for), launch wrappers and control builtins accepted by spec-lint, the final-suite exemption without a passing CI full_test
 
+Fixes: round 11 (Codex renewed round 2, REQUEST_CHANGES on 877d843; the renewed cap is used up, no further round without the owner) → baa3382 — negation, brace groups and heavy.sh accepted in a Run config chain; a stale comment; setup named only one separator
+
 ## Verify
 - [ ] verify-feature record for the candidate
 
