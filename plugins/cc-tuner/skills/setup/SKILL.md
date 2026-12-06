@@ -146,9 +146,10 @@ or claim success. In install mode the last line reads `INSTALLED`, `MOVED` or `U
 honours a non-empty root `AGENTS.override.md` and preserves existing prose and every rule file. It
 needs Python 3; if node 0 reported none, report this node as unavailable.
 
-A changed block reaches Codex only in a fresh Codex session: say so. A `NOTE` line means Claude Code
-will not load the block (a root CLAUDE.md without the import, or an override Claude does not read):
-report it; the import line edits CLAUDE.md, so it goes through node 2's confirmation.
+A changed block reaches Codex only in a fresh Codex session: say so. A `NOTE` line names the CLAUDE
+files: read them and confirm an `@` import (resolved from the importing file, outside code fences) or
+a symlink reaches the block's file; otherwise report that Claude Code will not load it. Adding the
+import edits CLAUDE.md, so it goes through node 2's confirmation.
 
 ### 2. Instruction cleanup
 

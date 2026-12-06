@@ -5,7 +5,6 @@ import argparse
 import difflib
 import os
 from pathlib import Path
-import re
 import subprocess
 import tempfile
 
@@ -101,19 +100,17 @@ def main():
         print(
             "WARN root instructions exceed Codex default 32 KiB; verify your configured budget"
         )
-    # Claude Code reads AGENTS.md only when no CLAUDE file exists, and AGENTS.override.md never;
-    # otherwise the block reaches Claude only through an import.
+    # Claude Code reads AGENTS.md on its own only when no CLAUDE file exists, and AGENTS.override.md
+    # never. Whether an import or a symlink bridges it is for the reader of the file to judge.
     claude = [
-        p.read_text(encoding="utf-8", errors="replace")
+        p.name
         for p in (repo / "CLAUDE.md", repo / ".claude/CLAUDE.md", repo / "CLAUDE.local.md")
-        if p.is_file()
+        if p.exists() or p.is_symlink()
     ]
-    imported = re.compile(r"(^|\s)@(\./)?" + re.escape(target.name) + r"(\s|$)", re.M)
-    if not (any(imported.search(t) for t in claude) or (not claude and target.name == "AGENTS.md")):
+    if claude or target.name != "AGENTS.md":
         print(
-            f"NOTE Claude Code will not load the block from {target.name}: a root CLAUDE.md line "
-            f"`@{target.name}` imports it"
-            + ("" if claude else "; a new CLAUDE.md stops Claude's own AGENTS.md load, so import AGENTS.md there too")
+            f"NOTE Claude Code loads the block from {target.name} only through an import or a symlink "
+            f"from a CLAUDE file ({', '.join(claude) or 'none yet'}): confirm one reaches it"
         )
     if result == current:
         print(

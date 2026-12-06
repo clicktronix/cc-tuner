@@ -41,8 +41,8 @@ companions with per-plugin choices and installs accepted ones after one confirma
 The agent-rules block that `/cc-tuner:setup` writes at the top of the root `AGENTS.md` (or a non-empty
 `AGENTS.override.md`) tells Codex to load the repository's applicable instructions, modular rules and
 linked contracts before a review or change, also when a task crosses into another repository. Claude
-Code reads it from `AGENTS.md` when the repository has no `CLAUDE.md`, otherwise only through an
-`@AGENTS.md` import, which `check` reports when missing. Project rules stay in their existing
+Code loads `AGENTS.md` on its own only without a `CLAUDE.md` and never loads `AGENTS.override.md`;
+otherwise it needs an import or a symlink to the chosen file, which `check` asks to confirm. Project rules stay in their existing
 canonical files.
 
 Run `/cc-tuner:setup install agent-rules` to add a short loading instruction to the repository's root
