@@ -20,18 +20,9 @@ call this, so a spec written before the section existed still runs.
     Prototype: prototype/<name> | visual: <path>.html | not needed — <reason>
     Seams: <where the acceptance tests drive the change>
     Modules: <modules added or whose interface moves> | unchanged — <reason>
-
-When the checkout lists its heavy commands (.claude/cc-tuner/heavy-commands: one command prefix per
-line, # comments), the spec's Run config is checked against the list as well. full_test and target_test
-are plain command chains: commands of plain words joined by && or ;. Anything else (||, a pipe, $( ),
-a backquote, bash -c, a subshell, a redirection) is refused rather than interpreted; shell logic goes
-into a script. A command is heavy when, past its leading NAME=VALUE words, it is an entry plus only
-flags (words starting with -). full_test runs at least one heavy command; target_test runs none.
-A repository without the list is not checked.
 """
 import os
 import re
-import shlex
 import subprocess
 import sys
 
@@ -44,8 +35,6 @@ FIELDS = [  # field, the keyword it accepts in place of an artifact, what an art
     ("Seams", None, "text"),
     ("Modules", "unchanged", "text"),
 ]
-HEAVY_LIST = ".claude/cc-tuner/heavy-commands"
-RUN_CONFIG = "## Run config"
 PLACEHOLDERS = {"", "tbd", "todo", "?", "...", "…", "n/a", "na", "-", "—"}
 errors = []
 
@@ -140,106 +129,6 @@ def check_visual(path, changed):
     check_paths("Prototype", path, changed)
 
 
-ASSIGNMENT = re.compile(r"^[A-Za-z_]\w*=")
-OPERATOR_CHARS = set("();<>|&")
-SHELLS = {"bash", "sh", "zsh", "dash"}
-# Commands that run another command or end the shell: the chain would not say what it runs.
-LAUNCHERS = {"env", "exec", "eval", "command", "builtin", "nohup", "nice", "timeout", "xargs", "sudo", "doas", "time",
-             "source", ".", "exit", "return", "!", "{", "}"}
-
-
-def heavy_entries():
-    if not os.path.isfile(HEAVY_LIST):
-        return None
-    with open(HEAVY_LIST, encoding="utf-8") as handle:
-        lines = [line.split("#", 1)[0].split() for line in handle]
-    return [words for words in lines if words]
-
-
-def run_config_value(lines, key):
-    """The value of a Run config line; one pair of backquotes around the whole value (a Markdown code span) is dropped."""
-    for line in lines:
-        if line.startswith(key + ":"):
-            value = line[len(key) + 1:].strip()
-            if len(value) > 1 and value[0] == value[-1] == "`" and value.count("`") == 2:
-                value = value[1:-1].strip()
-            return value
-    return None
-
-
-def lex(value, posix):
-    lexer = shlex.shlex(value, posix=posix, punctuation_chars=True)
-    lexer.whitespace_split = True
-    return list(lexer)
-
-
-def past_assignments(command):
-    return command[next((at for at, word in enumerate(command) if not ASSIGNMENT.match(word)), len(command)):]
-
-
-def plain_chain(value):
-    """The commands of a chain joined by && or ;, each as its words, or None for any other shell text. An operator the
-    shell reads is one in the unquoted (non-POSIX) reading too, so a quoted "&&" is no operator and refuses the value."""
-    if "`" in value or "$(" in value:
-        return None
-    try:
-        words, unquoted = lex(value, True), lex(value, False)
-    except ValueError:
-        return None
-    operators = [word for word in words if word and set(word) <= OPERATOR_CHARS]
-    if operators != [word for word in unquoted if set(word) <= OPERATOR_CHARS] or set(operators) - {"&&", ";"}:
-        return None
-    commands = [[]]
-    for word in words:
-        if word in ("&&", ";"):
-            commands.append([])
-        else:
-            commands[-1].append(word)
-    if any(not command for command in commands):
-        return None
-    for command in commands:
-        rest = past_assignments(command)
-        name = os.path.basename(rest[0]) if rest else ""
-        if name in LAUNCHERS or any(os.path.basename(word) == "heavy.sh" for word in rest) or (name in SHELLS and any(re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", word) for word in rest[1:])):
-            return None
-    return commands
-
-
-def is_heavy(command, entries):
-    """An entry plus only flags, past leading NAME=VALUE words; a number after a flag is the flag's value (-n 4)."""
-    words = past_assignments(command)
-    return any(words[:len(entry)] == entry and all(
-        word.startswith("-") or (word.isdigit() and words[at - 1].startswith("-")) for at, word in enumerate(words) if at >= len(entry)
-    ) for entry in entries)
-
-
-def check_run_config(text):
-    entries = heavy_entries()
-    if entries is None:
-        return
-    lines = text.splitlines()
-    starts = [at for at, line in enumerate(lines) if line == RUN_CONFIG]
-    if len(starts) != 1:
-        return
-    config = []
-    for line in lines[starts[0] + 1:]:
-        if line.startswith("#"):
-            break
-        config.append(line)
-    for field in ("full_test", "target_test"):
-        value = run_config_value(config, field)
-        if not value:
-            continue
-        commands = plain_chain(value)
-        if commands is None:
-            errors.append(f"{field} is not a plain command chain; write it as commands joined by && (put shell logic in a script)")
-        elif field == "full_test" and not any(is_heavy(command, entries) for command in commands):
-            errors.append(f"full_test runs no heavy command of {HEAVY_LIST}: {value}")
-        elif field == "target_test":
-            for command in filter(lambda command: is_heavy(command, entries), commands):
-                errors.append(f"target_test runs a heavy command of {HEAVY_LIST}: {shlex.join(command)}")
-
-
 def main(argv):
     if len(argv) != 4 or argv[0] != "design" or argv[2] != "--base" or not argv[1] or not argv[3]:
         fail("usage: spec-lint.py design <spec> --base <ref>")
@@ -251,8 +140,7 @@ def main(argv):
     if not os.path.isfile(spec):
         fail(f"no such spec: {spec}")
     with open(spec, encoding="utf-8") as handle:
-        text = handle.read()
-    lines = section_lines(text)
+        lines = section_lines(handle.read())
     changed = changed_paths(base)
 
     for field, keyword, kind in FIELDS:
@@ -280,7 +168,6 @@ def main(argv):
         elif kind == "branch":
             check_branch(value)
 
-    check_run_config(text)
 
     for message in errors:
         print(f"spec-lint: {message}", file=sys.stderr)

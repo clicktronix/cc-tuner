@@ -108,9 +108,7 @@ step that starts with an entry and has only flags after it is heavy; any other w
 test id, `TEST_PATH=y`, a flag's non-numeric value) makes it focused; a number after a flag
 (`pytest -n 4`) is the flag's value and keeps it heavy. The match reads words, not meaning, so
 `make -j4 check` slips past and `pytest -k=x` is refused: a guard against forgetting, with
-`CC_TUNER_ACK` as the way past a wrong refusal. `spec-lint.py design` reads the same file and wants
-`full_test` and `target_test` as plain commands joined by `&&` or `;`: at least one command of `full_test` on
-the list, none of `target_test`.
+`CC_TUNER_ACK` as the way past a wrong refusal.
 
 In `check` mode report **list present (N entries)** or **list missing**, and name suggested entries it
 lacks.

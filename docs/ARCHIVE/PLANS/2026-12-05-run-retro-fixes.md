@@ -28,11 +28,10 @@ the model as an error, the effect of exit 2 (research notes). Pure decisions go 
   command prefix per line, `#` comments. `/cc-tuner:setup` (node 0b) proposes the heavy entry points
   it finds in Makefile, package.json, justfile and pyproject, and writes the file after the owner
   approves it through `AskUserQuestion`. `doctor.sh` prints `WARN` when the file is absent.
-  When the list exists, `spec-lint.py design` reads `full_test` and `target_test` as plain commands
-  joined by `&&` or `;` (other shell forms are refused: put the logic in a script); at least one command
-  of `full_test` must be on the list, none of `target_test`. (Changed after the external review of
-  2026-12-06: the per-part rule refused `npm run lint && npm test`, and shell parsing let
-  `cd . || make check` pass.)
+  The spec's `full_test` and `target_test` are not linted against the list: whether a command runs the
+  full suite is a question of its meaning, which its text does not show. (A lint check was built and
+  removed after the external review of 2026-12-06: it accepted `test -d x && make check` and
+  `pytest -k=alpha` as full suites.)
 - *Slice-close barrier.* While a run record is held, a `TaskUpdate` to `completed` is checked:
   the subject comes from the call or `TaskGet` (`$.tool.call`); a subject starting `Slice <n> — `
   needs an `Evidence:` line under slice `<n>` whose `@ <sha>` lies in `merge-base(HEAD, target)..HEAD`
@@ -89,7 +88,7 @@ Glossary: GLOSSARY.md
 ADR: none — every decision here is text or a module behaviour a later spec can reverse in place; none is hard to reverse
 Prototype: visual: docs/ARCHIVE/PLANS/visual/2026-12-05-run-retro-fixes.html
 Seams: the module's tool.call seam for Bash and TaskUpdate, driven through claude plugin test; spec-lint.py design and doctor.sh driven through their flow tests; skill text pinned by the contract test where a machine reads it
-Modules: hooks/barriers.ts added behind register.ts (heavyDenial(steps, list, targetTest), closeDenial(subject, planText, inBranch)); peers.ts gains the run record; register.ts gains the TaskUpdate handler and the progress writer, and unwrap marks heavy.sh steps; spec-lint.py design gains the visual, full_test and target_test checks
+Modules: hooks/barriers.ts added behind register.ts (heavyDenial(steps, list, targetTest), closeDenial(subject, planText, inBranch)); peers.ts gains the run record; register.ts gains the TaskUpdate handler and the progress writer, and unwrap marks heavy.sh steps; spec-lint.py design gains the visual check
 
 ## Definition of Ready
 - [x] Problem/baseline: stokli #880 (2026-11-18 → 12-05): 647 full-suite runs by subagents outside heavy.sh, 10 orchestrator full gates in one day after review rounds, 196 general-purpose executors, single-executor waits; personal-os docs/plans/2026-12-05-cc-tuner-retro.md
@@ -104,7 +103,7 @@ Modules: hooks/barriers.ts added behind register.ts (heavyDenial(steps, list, ta
 - [ ] [machine] The run record is set by peers_claim, survives the plan's last tick and a new Peers instance, and is cleared by peers_release {run: true} and session end — checked by: bash plugins/cc-tuner/tests/flow/test_mod.sh
 - [ ] [machine] TaskUpdate completed on `Slice 2 — x` is denied without Evidence and with a SHA outside merge-base..HEAD, allowed with one inside it, for a non-slice task and a failed TaskGet; a plan without any Evidence line is denied too — checked by: bash plugins/cc-tuner/tests/flow/test_mod.sh
 - [ ] [machine] doctor.sh prints WARN for a repository without .claude/cc-tuner/heavy-commands and ok with it — checked by: bash plugins/cc-tuner/tests/setup/test_doctor.sh
-- [ ] [machine] spec-lint.py design refuses a full_test with no listed command, a heavy target_test and a non-plain chain, given an existing list; accepts `visual: <changed html>`, refuses an unchanged or missing one — checked by: bash plugins/cc-tuner/tests/flow/test_spec_lint.sh
+- [ ] [machine] spec-lint.py design leaves the Run config to the run; accepts `visual: <changed html>`, refuses an unchanged or missing one — checked by: bash plugins/cc-tuner/tests/flow/test_spec_lint.sh
 - [ ] [machine] The statusline renders `plan 3/7 · 2 in progress` from the module's progress file and drops it when the run record is cleared — checked by: bash plugins/cc-tuner/tests/flow/test_statusline.sh
 - [ ] [machine] run/SKILL.md no longer says "once after each batch of review fixes"; the slice task subject `Slice <n> — `, `peers_release` with `run: true`, the `Fixes: round` line and the `visual:` value are pinned — checked by: bash plugins/cc-tuner/tests/contract/test_contract.sh
 

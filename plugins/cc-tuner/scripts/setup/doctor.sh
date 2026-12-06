@@ -349,9 +349,8 @@ if [ -n "$REPO_ROOT" ]; then
     warn "task-flow rule $(tf_version "$TF_RULE") differs from the plugin's $(tf_version "$TF_TEMPLATE") — /cc-tuner:setup install task-flow (task-flow.local.md is kept)"
   fi
   # The list of commands that start a heavy check (full build, full suite, e2e, container start). While a
-  # run is active the module denies a step that equals one of them; spec-lint.py design reads the same
-  # file. Without it neither has anything to act on, and a run spends the full suite wherever an executor
-  # decides to start one.
+  # run is active the mod denies a step that equals one of them. Without it the barrier has nothing to act
+  # on, and a run spends the full suite wherever a unit decides to start one.
   if [ -f "$REPO_ROOT/.claude/cc-tuner/heavy-commands" ]; then
     ok "heavy-command list (.claude/cc-tuner/heavy-commands)"
   else

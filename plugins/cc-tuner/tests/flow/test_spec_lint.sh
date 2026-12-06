@@ -176,47 +176,13 @@ refused "work-of-the-target-is-not-the-branch-s" "is not changed on this branch:
 ( cd "$R" && git add -A && git commit -qm "design artifacts" )
 check "committed-artifacts-pass" "rc=0" "$(lint "$(spec committed "$FULL")" origin/main)"
 
-# Run config: when the checkout lists its heavy commands (.claude/cc-tuner/heavy-commands), full_test and target_test
-# are plain chains (commands joined by && or ;), full_test runs at least one heavy command and target_test none.
-# A heavy command is an entry plus only flags, after leading NAME=VALUE words. cfg <name> <full_test> <target_test> -> spec path
-cfg() {
-  printf '# Refunds\n\n**Goal:** refunds\n\n## Domain model and design\n%s\n## Run config\nbranch: feat/refunds\ntarget: main\ntarget_test: %s\nfull_test: %s\nfull_test_cadence: per-candidate\n' \
-    "$NONE" "$3" "$2" > "$R/docs/PLANS/$1.md"
-  printf 'docs/PLANS/%s.md' "$1"
-}
-LIST=.claude/cc-tuner/heavy-commands
-check "no-list-leaves-full-test-alone" "rc=0" "$(lint "$(cfg nolist1 'make anything || true' 'make check')")"
+# The Run config is not linted: whether a command runs the full suite is a question of its meaning, which the
+# text does not show (a short-circuit, a selecting flag value, a runner's own options); the run's barrier and the
+# review own it. A checkout with a heavy-command list and test lines no lint could judge still passes.
 mkdir -p "$R/.claude/cc-tuner"
-printf '# commands that start a heavy check\n\nmake check\nuv run pytest  # the whole suite\nnpm test\n' > "$R/$LIST"
-n=0
-for full in 'make check' 'npm run lint && npm test' 'cd plugins && make check' 'CI=1 make check -j4' 'make check;uv run pytest -q' \
-  'uv run pytest -n 4' '`make check`'; do
-  n=$((n + 1)); check "covered-full-test-passes: $full" "rc=0" "$(lint "$(cfg "ok$n" "$full" 'bash tests/flow/test_x.sh')")"
-done
-for target in 'cd x && bash tests/flow/test_x.sh' 'make check TEST_PATH=y' 'uv run pytest tests/x.py -q' 'make check-docs'; do
-  n=$((n + 1)); check "focused-target-test-passes: $target" "rc=0" "$(lint "$(cfg "ok$n" 'make check' "$target")")"
-done
-check "spec-without-test-lines-unaffected" "rc=0" "$(lint "$(spec bare-run "$NONE")")"
-for full in 'make test' 'uv run pytest tests/x.py' 'make check FOO=1' 'cd .' 'npm run lint && make test'; do
-  n=$((n + 1)); refused "full-test-without-a-heavy-command-refused: $full" "full_test runs no heavy command of $LIST: $full" \
-    "$(lint "$(cfg "bad$n" "$full" 'bash tests/flow/test_x.sh')")"
-done
-refused "heavy-target-test-refused" "target_test runs a heavy command of $LIST: make check" \
-  "$(lint "$(cfg bad-t1 'make check' 'cd x && make check')")"
-refused "leading-assignment-target-test-refused" "target_test runs a heavy command of $LIST: CI=1 uv run pytest -q" \
-  "$(lint "$(cfg bad-t2 'make check' 'bash tests/flow/test_x.sh; CI=1 uv run pytest -q')")"
-# Shell logic is no plain chain: the lint does not interpret it, it refuses it.
-for form in 'cd . || make check' 'make check | tail -n 20' 'echo $(make check)' 'echo "$(make check)"' 'echo "`make check`"' \
-  "bash -c 'make check'" "sh -lc 'make check'" '(make check)' 'make check > out.log' 'make check 2>&1' "echo '&&' make check" \
-  'make check &' 'make check && && npm test' 'echo "unterminated' \
-  "env bash -c 'make check'" 'env CI=1 make check' 'exec true; make check' 'timeout 60 make check' 'eval make check' \
-  '! make check' '{ make check; }' 'bash plugins/cc-tuner/scripts/heavy.sh -- make check' 'heavy.sh -- make check'; do
-  n=$((n + 1))
-  refused "shell-form-refused-as-full-test: $form" "full_test is not a plain command chain; write it as commands joined by && (put shell logic in a script)" \
-    "$(lint "$(cfg "bad$n" "$form" 'bash tests/flow/test_x.sh')")"
-  refused "shell-form-refused-as-target-test: $form" "target_test is not a plain command chain" \
-    "$(lint "$(cfg "bad$n-t" 'make check' "$form")")"
-done
+printf 'make check\n' > "$R/.claude/cc-tuner/heavy-commands"
+printf '# Refunds\n\n## Domain model and design\n%s\n## Run config\ntarget_test: make check\nfull_test: test -d optional && make check; printf done\n' "$NONE" > "$R/docs/PLANS/runcfg.md"
+check "run-config-is-not-linted" "rc=0" "$(lint docs/PLANS/runcfg.md)"
 rm -rf "$R/.claude"
 
 refused "unknown-base-refused" "cannot find a merge base" "$(lint "$(spec nb "$NONE")" no-such-ref)"
