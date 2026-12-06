@@ -65,6 +65,8 @@ Fixes: round 4 (Codex required round 4, REQUEST_CHANGES on 8654fa4) → 29b19d2 
 
 Fixes: round 5 (Codex required round 5, REQUEST_CHANGES on 3af3fcb) → 91523f0 — the note named .claude/CLAUDE.md as CLAUDE.md
 
+Fixes: external follow-up (REQUEST_CHANGES on a3c7966) → 022bad1 — an ancestor CLAUDE file suppressed AGENTS.md with no NOTE, so node 1 skipped the check; the check no longer depends on the helper, which returns to base
+
 ## Verify
 - [ ] verify record for the candidate
 
