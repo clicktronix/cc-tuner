@@ -225,10 +225,10 @@ fi
 # accounts user instructions outside project_doc_max_bytes.
 need "claude-md-audit-checks-old-pointers" "rg -nF -- '<old heading or path>'" "$CLAUDE_MD_AUDIT"
 if grep -qF 'head -c 32768' "$CLAUDE_MD_AUDIT"; then
-  echo "FAIL claude-md-writer-restored-removed-universal-oracle"
+  echo "FAIL instruction-audit-restored-removed-universal-oracle"
   fails=1
 else
-  echo "PASS claude-md-writer-omits-universal-how-to-fix-and-hard-coded-budget"
+  echo "PASS instruction-audit-omits-hard-coded-budget"
 fi
 
 # `board: none` has to be decided before project scope is mentioned. Doctor deliberately reports the
