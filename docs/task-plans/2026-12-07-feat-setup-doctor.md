@@ -52,6 +52,8 @@ Fixes: round 2 (Codex required round 2, REQUEST_CHANGES on 5acc294) → 769039e 
 
 Fixes: round 3 (Codex required round 3, REQUEST_CHANGES on 8e2701b) → b2f6a02 — regressions of round 2's own fixes: the pointer reader cut a path at its first space and emptied ./ and /; plan-path resolved its helper after cd; 5c applied name boundaries to path prefixes; /cc-tuner:smoke-verify-setup fell out of the list — 4 new cases RED on 8e2701b, GREEN here; 5c probe under /bin/bash 3.2 catches a path prefix and the setup command and spares codex-tuner:verify-feature
 
+Fixes: round 4 (Codex required round 4, REQUEST_CHANGES on 63df69d) → 020117b — third finding on the pointer's format, so the (entry …) suffix is gone and the pointer is the whole value; an unreadable sdlc.local.md is MISS in doctor and an error in plan-path; plan-path's self-location ignores CDPATH — 5 new cases RED on 63df69d, GREEN here
+
 ## Verify
 - [ ] verify record for the candidate
 
