@@ -56,6 +56,8 @@ Fixes: round 4 (Codex required round 4, REQUEST_CHANGES on 63df69d) → 020117b 
 
 Fixes: round 5 (Codex required round 5, REQUEST_CHANGES on 301f6fa) → 9daf208 — the reader lost an empty last docs: line to $(...) trimming and passed a dangling symlink as absent; doctor used a sentinel value a real path could equal; now one sed pass with the hold space, -L before the early exit, and the error branch keyed on the exit code — 3 new cases RED on 301f6fa, GREEN here
 
+Fixes: external review (REQUEST_CHANGES on 0929a98) → ba9229f — a timed-out git ls-remote left its transport helper running (only the direct PID was killed): the command now runs in its own process group and the group is killed; "/cc-tuner:setup check" escaped the whole-name match (a colon precedes "setup"), so the namespaced form is in the list; setup asks for /context all and says the pointer picks the docs/ or wiki/ root — orphan and namespaced-mode cases RED on 0929a98, GREEN here
+
 ## Verify
 - [ ] verify record for the candidate
 
