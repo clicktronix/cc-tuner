@@ -1,6 +1,6 @@
 # Setup doctor and the SDLC rule — plan
 
-**Spec:** docs/PLANS/2026-12-07-setup-doctor.md
+**Spec:** docs/ARCHIVE/PLANS/2026-12-07-setup-doctor.md
 **Branch:** feat/setup-doctor
 
 ## Slice 1 — The rule is the SDLC rule everywhere
