@@ -94,7 +94,7 @@ Find what the repository already says about verifying itself: test commands and 
 `package.json`, `Makefile`, `pyproject.toml`, `justfile`; a `TESTING.md`, `SMOKE.md`,
 `CONTRIBUTING.md` or `docs/`/`wiki/` page on exercising the project by hand; the services, fixtures
 and credentials a run needs. Compare that with what the runners define and what
-`cc-tuner:verify-feature` needs at run time: a command it cannot know, a service it cannot start, an
+`cc-tuner:verify` needs at run time: a command it cannot know, a service it cannot start, an
 environment limit it cannot guess.
 
 In `check` mode report **found: <files>** or **none found**, plus the gaps. In `install` mode append
@@ -148,14 +148,19 @@ needs Python 3; if node 0 reported none, report this node as unavailable.
 
 A changed block reaches Codex only in a fresh Codex session: say so.
 
+Claude Code loads the block only where its [loading rules](https://code.claude.com/docs/en/memory#when-claude-code-reads-agentsmd) reach that file, and never
+discovers `AGENTS.override.md` on its own; setup does not check that. Say so once. `/cc-tuner:run`
+(before its first slice) and deep-review read the block's file directly.
+
 ### 2. Instruction cleanup
 
 Read the repository's `AGENTS.md`, `CLAUDE.md` and `.claude/rules/*.md` and its stated policy.
 Leave healthy instructions alone. When the files contradict each other, duplicate a rule the linter
-already enforces, or bury an always-on rule under prose that belongs in a skill, invoke
-`cc-tuner:claude-md-writer` in audit mode and let it produce the rebuilt files. Tell it the
-`agent-rules` block from node 1 is the Codex bridge: it stays first, byte for byte, with no
-per-repository skill or pointer table beside it.
+already enforces, or bury an always-on rule under prose that belongs in a skill, follow
+[instruction-audit.md](references/instruction-audit.md) and produce the rebuilt files, writing them
+by `mattpocock-skills:writing-for-agents` when this session lists it; otherwise by the audit alone, and
+say the companion was missing. The `agent-rules` block from node 1 is the Codex bridge: it
+stays first, byte for byte, with no per-repository skill or pointer table beside it.
 
 **This node rewrites canonical instructions, so the install rule above does not cover it.** Always
 show the full diff. Ask for confirmation only when the user's request did not already authorise a
@@ -242,7 +247,7 @@ GraphQL error. If doctor warned about the scope, block this node, print `gh auth
 for the user to run (it is interactive) and report the board as not wired.
 
 1. Resolve the board and cache its field IDs into `.claude/rules/task-flow.local.md` with the
-   recipes in [board.md](../task-flow/references/board.md). Node 3 must have run: it guarantees
+   recipes in [board.md](../run/references/board.md). Node 3 must have run: it guarantees
    `task-flow.local.md` exists and carries any migrated IDs.
 2. Check whether the org has an `Epic` issue type, with the query in board.md's Epics section. When
    it is absent, tell the user an **org admin has to add it in organisation settings**, and that

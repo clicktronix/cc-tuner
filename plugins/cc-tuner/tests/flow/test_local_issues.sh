@@ -6,7 +6,7 @@ python3 - "$ROOT" <<'PY'
 import os, re, subprocess, sys, tempfile
 from pathlib import Path
 plugin = Path(sys.argv[1])
-reference = plugin / 'skills/task-flow/references/local-issues.md'
+reference = plugin / 'skills/run/references/local-issues.md'
 if not reference.is_file():
     print('FAIL shared-local-issue-location-missing')
     raise SystemExit(1)

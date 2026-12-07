@@ -28,7 +28,7 @@ cc-tuner-local-ci: <full sha> <command and result>
 cc-tuner-accepted: <head sha> <who>: <what>
 ```
 
-A `cc-tuner-verified` note continues with verify-feature's criterion lines, one per criterion, tagged
+A `cc-tuner-verified` note continues with verify's criterion lines, one per criterion, tagged
 `[browser]`, `[api]`, `[test]` or `[cli]`, or marked `NOT PROVED`. `cc-tuner-accepted` is the user's
 decision to merge without an approval, published only after they gave it in this session, and counts only
 under `review: none:<reason>`.
@@ -130,5 +130,5 @@ and never relabel a `REQUEST_CHANGES` as `APPROVE`.
    tip, latest records, approvals, pipeline) with the pinned command, never the merge line alone. Delivery
    stays pending until the merge is observed. `--check-only` stops here, after step 7.
 9. **After the merge.** Confirm with `glab mr view <iid> --repo "$GITLAB_REPO"` that the state is `merged`, then sync the target and
-   clean up through `cc-tuner:task-flow`, keyed on the merged head: delete a task branch or worktree only
+   clean up through [task-flow.md](task-flow.md#after-the-merge), keyed on the merged head: delete a task branch or worktree only
    while its tip is still that head.

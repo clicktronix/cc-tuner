@@ -135,8 +135,8 @@ absent  "matt-setup-skipped-outside-git" "mattpocock-skills not configured" "$(r
 rm -rf "$T"
 
 # --- jq missing -> WARN, and it must NOT block ---------------------------------------------------
-# /cc-tuner:setup stops on a non-zero exit, so a MISS here halted setting up claude-md-writer, which
-# never calls jq. The two consumers that do need it -- the statusline node and tests/run.sh -- refuse on
+# /cc-tuner:setup stops on a non-zero exit, so a MISS here halted the whole setup over jq, which
+# most nodes never call. The two consumers that do need it -- the statusline node and tests/run.sh -- refuse on
 # their own, at the point of use.
 mkenv; tool git; tool python3; ghstub "'project'"; plugins_ok
 OUT="$(run)"; rc=$?

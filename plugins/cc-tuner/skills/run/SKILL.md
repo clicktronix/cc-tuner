@@ -26,6 +26,10 @@ unattended delivery. If the sole obstacle is a destination or publication prereq
 approved local work and hold delivery. Missing acceptance or an unresolved human-only criterion still
 needs the spec's normal decision.
 
+**Load the repository's rules** before the first slice: follow the agent-rules block in the root
+instruction file (`AGENTS.override.md` when non-empty, else `AGENTS.md`), or, without one, read its
+instruction files and `.claude/rules/`. Give each unit the rule files that cover its slice.
+
 **Re-detect the host** with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/host.sh"`. For every delivery host,
 follow [hosts.md](references/hosts.md) before the first slice. A delivery prerequisite can wait
 while the approved base, local implementation and checks are available.
@@ -61,7 +65,7 @@ Mark tasks completed for every ticked slice before starting; record a missing `E
 since the mod refuses to complete a slice task without one. Update statuses as stages execute. If
 native tools are absent, say so once and continue with the plan file as durable state.
 
-**The board.** For an authorized board, follow [board.md](../task-flow/references/board.md). Add the
+**The board.** For an authorized board, follow [board.md](references/board.md). Add the
 card if missing, set it In Progress before work, and move an unstarted parent epic with it.
 Report failed moves now and at handoff, then continue. Delivery owns the later moves.
 
@@ -100,7 +104,7 @@ peer's claims, edits or conflicts touch, name the peer and the overlapping path.
 
 Tick the slice and proved spec criteria together. For a
 delegated slice the orchestrator owns this integration commit. In local-only mode save the ticks
-on disk. Follow `cc-tuner:task-flow` for commit messages and trailers. Record DoD at delivery.
+on disk. Follow [task-flow.md](references/task-flow.md#commit-conventions) for commit messages and trailers. Record DoD at delivery.
 
 ## Who may stop the run
 
@@ -161,7 +165,7 @@ return triggers. Read it also before invoking `prototype`, `domain-modeling` or 
   assigns them. The full suite runs at the spec's `full_test_cadence`: `per-candidate` (the default)
   runs it once on the assembled candidate before the first review round, and once more after the
   approval unless a CI job that runs `full_test` passed on that SHA. `per-batch` also runs it after
-  each integrated batch of slices. The e2e suite runs in verify-feature, and again after owner
+  each integrated batch of slices. The e2e suite runs in `cc-tuner:verify`, and again after owner
   feedback (below).
 - **Reuse.** Reuse a result only when the checked code, dependencies, configuration and environment
   are unchanged, and name the source result. Re-run a focused check when its inputs change or its
@@ -174,10 +178,10 @@ return triggers. Read it also before invoking `prototype`, `domain-modeling` or 
 
 ## Prepare the candidate
 
-For publication, follow `cc-tuner:task-flow`'s Prepare the candidate and Pre-PR checklist.
+For publication, follow [task-flow.md](references/task-flow.md)'s Prepare the candidate and Pre-PR checklist.
 Archive a completed spec and update its live links before pinning review. Keep the plan at its
 resolved path and validate the changed headers. For `tracker: local` use
-[local-issues.md](../task-flow/references/local-issues.md) to decide whether and where to close the issue.
+[local-issues.md](references/local-issues.md) to decide whether and where to close the issue.
 
 Fetch the target before the first publishable candidate and before delivery. If offline, verify
 and review against the known local base and record the pending sync. Integrate an advanced target
@@ -196,7 +200,7 @@ opening or merging it again.
 
 ## Verifying the feature
 
-After every slice is done and before offering a candidate for review, run `cc-tuner:verify-feature`
+After every slice is done and before offering a candidate for review, run `cc-tuner:verify`
 in a `general-purpose` subagent with `model: "sonnet"` and `effort: "high"`, or the model and effort
 [placement](references/placement.md#agent-selection) assigns to a complex verification. Create a
 private scratch directory outside the checkout (for example with `mktemp -d`). Pass the verifier an
@@ -213,7 +217,7 @@ waiver. A later change needs fresh evidence when it affects what the record cove
 ## Owner feedback on a candidate
 
 A change the owner asks for on a candidate is a review finding, fixed as a fix batch. For UI, open the
-changed screen through the browser MCP and walk the scenario before answering. Run `verify-feature`
+changed screen through the browser MCP and walk the scenario before answering. Run `verify`
 again before the candidate goes back to review.
 
 ## Delivery

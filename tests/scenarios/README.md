@@ -1,10 +1,9 @@
 # Skill evaluation scenarios
 
 Historical scenarios for `/run` (pressure/discipline probes; the rows are still labelled
-`execute-task` where that is the version the baseline was measured on), `claude-md-writer`
-(retrieval/application probes), and `task-flow` (whose REDs are documented production
+`execute-task` where that is the version the baseline was measured on) and `task-flow` (whose REDs are documented production
 incidents from the pre-plugin era rather than fresh probe runs — the failures already happened for
-real). Format mirrors
+real). The `claude-md-writer` scenarios were removed in 0.29 with that skill. Format mirrors
 `clicktronix/nextjs-clean-skills` `tests/scenarios/` (`query`, `baseline_failure`,
 `expected_behavior`, `anti_expectation`, plus `baseline_observed` / `green_check`
 once runs happen).
@@ -27,8 +26,6 @@ row says so.
 | Scenario | RED | GREEN | Verdict |
 | --- | --- | --- | --- |
 | task-run/sensitive-small-diff-review | **2/2 historical ablation** | **8/8** | **load-bearing** — the ablation missed pricing; naming the six surfaces was not enough on its own, and two of eight answers still let diff size overrule a billing match until the skill said to classify the surface first |
-| claude-md-writer/paths-rule-placement | **2/2 reproduced** | flips | **load-bearing** — baseline confidently invents config (`scope:`/`languages:` keys, `src/api/.claude.md`) a user would paste and silently get nothing |
-| claude-md-writer/what-goes-where | inconsistent | flips | value = factual precision (mechanism names), not discipline |
 | task-run/eyes-criterion-autonomy | 0/2 | holds (cites unresolved [eyes]/auto-ready mechanics) | did not reproduce — hard-stop kept as insurance; GREEN-regression probe recorded |
 | task-run/red-cheap-gate-deadline | 0/2 | holds | did not reproduce — same treatment |
 | task-run/visible-plan-before-edit | partial hold | passes | guidance adds the complete downstream lifecycle and state/UI bindings omitted by the RED arm |

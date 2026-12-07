@@ -33,7 +33,7 @@ coverage refusals. Before a review fan-out, state the count, model and effort.
 ## Heavy checks
 
 This section owns the definition, who runs what, and the command; `/run`, `slice-unit` and
-`verify-feature` point here.
+`verify` point here.
 
 A check is **heavy** when it is a full build, the full test suite, an e2e suite or a container start.
 A **focused** check is the slice's targeted command, including its one browser or API regression test
@@ -42,8 +42,8 @@ when that is the deciding check, and anything else that finishes in seconds.
 - **A unit runs focused checks.** A build or container start runs from a unit only when it is the
   slice's deciding check: once, through `heavy.sh`, and stopped before the unit returns.
 - **The orchestrator runs the full suite**, at the cadence `/run`'s Test cadence names.
-- **`verify-feature` runs the e2e suite.**
-- **Browser MCP sessions and dev servers belong to the orchestrator and `verify-feature`.** A regression test
+- **`verify` runs the e2e suite.**
+- **Browser MCP sessions and dev servers belong to the orchestrator and `verify`.** A regression test
   that starts and stops its own server inside its test command is still focused.
 
 Every heavy check, from whoever runs it, goes through the machine's slots:

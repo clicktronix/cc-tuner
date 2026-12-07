@@ -177,14 +177,25 @@ fi
 # named one — the dangling-reference checks cover ${CLAUDE_PLUGIN_ROOT} paths, markdown links and
 # scenario anchors, but not prose that tells a user to run a command that no longer exists.
 # CHANGELOG and docs/superpowers/ are history and are meant to keep the old names.
-# A line that says the thing was replaced/removed/old is documenting history, which is wanted; an
-# unqualified mention is an instruction to run something that no longer exists. Only the latter fails.
+# A README line that says the thing was replaced/removed/old is documenting history, which is wanted;
+# anywhere else, and unqualified in a README, a mention is an instruction to run something that no
+# longer exists, and fails.
 # This found config-init.sh telling users to "re-run /cc-tuner:execute-task" the first time it ran.
 removed_hits=0
+# 0.29 folded four skills into references and renamed verify-feature; the installed rule keeps its
+# marker. Only the marker's own spellings are stripped (the HTML comment, a quoted version, the
+# `…v` form a reference names, doctor's regex); the rest of the line is still scanned.
 for pat in '/cc-tuner:execute-task' '/cc-tuner:delegate' 'assets/delegate' 'skills/smoke-verify/' \
-           '/cc-tuner:task-flow-setup' '/cc-tuner:statusline-setup'; do
+           '/cc-tuner:task-flow-setup' '/cc-tuner:statusline-setup' \
+           'skills/task-flow/' '../task-flow/' 'cc-tuner:task-flow' 'skills/agent-rules/' 'cc-tuner:agent-rules' \
+           'skills/statusline/' 'cc-tuner:statusline' 'skills/claude-md-writer/' 'claude-md-writer' \
+           'skills/verify-feature/' 'verify-feature'; do
   for f in $(grep -rlF "$pat" "$PLUGIN" "$ROOT/README.md" 2>/dev/null || true); do
-    if grep -F "$pat" "$f" | grep -qvE 'replace|removed|old |superseded|predates|no longer'; then
+    history='^$'
+    case "$f" in */README.md) history='replace|removed|old |superseded|predates|no longer' ;; esac
+    if grep -F "$pat" "$f" \
+       | sed -E "s/<!-- cc-tuner:task-flow v[0-9][0-9.]*|'cc-tuner:task-flow v[0-9][0-9.]*'|\`cc-tuner:task-flow v\`|cc-tuner:task-flow \\\\\\(v//g" \
+       | grep -F "$pat" | grep -qvE "$history"; then
       bad "${f#$ROOT/} still instructs the use of '$pat' (removed)"
       removed_hits=$((removed_hits + 1))
     fi

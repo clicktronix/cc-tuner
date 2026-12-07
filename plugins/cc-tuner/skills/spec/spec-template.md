@@ -35,7 +35,7 @@ Modules: <modules added or whose interface moves, with their seam> | unchanged â
 ## Definition of Done
 Recorded before merge where the host keeps records (PR comment, MR note, git note), not ticked here (it would move the reviewed SHA).
 - Regression check was observed failing for the expected reason before the fix
-- Targeted, full, static/build, runtime, and acceptance checks passed as specified; verify-feature's
+- Targeted, full, static/build, runtime, and acceptance checks passed as specified; verify's
   record is published where the route puts records
 - Complete diff and formatter/autofix output were read; no unexplained files remain
 - One advisory route ran (with at most one escalation to deep-review); valid findings were addressed

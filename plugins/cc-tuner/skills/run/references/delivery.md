@@ -29,7 +29,7 @@ also covers the complete repository/SHA set defined in [shared-task.md](shared-t
      fixtures and configuration count when they decide behaviour on these surfaces. Deep-review owns
      packet preparation, sharding, the lens limit and the line it prints before dispatch.
    - Otherwise `mattpocock-skills:code-review`: give it the review base SHA as its fixed point, the
-     spec path as its spec and the rule files `cc-tuner:agent-rules` resolved as its standards, so it
+     spec path as its spec and the rule files found by following the agent-rules block in the root instruction file (`AGENTS.override.md` when non-empty, else `AGENTS.md`) as its standards, so it
      neither asks for them nor guesses from issue links. Dispatch exactly its two subagents, Standards
      and Spec, with placement’s model and effort for ordinary review,
      and keep their reports separate. Fix a documented-standard or
@@ -57,7 +57,7 @@ also covers the complete repository/SHA set defined in [shared-task.md](shared-t
    When a finding's class is already on a `Fixes:` line, the earlier fix covered one instance: sweep
    the class with `mattpocock-skills:diagnosing-bugs`, fixing every site of the same cause before the
    next round. Record independent
-   future work through `cc-tuner:task-flow`.
+   future work through [task-flow.md](task-flow.md#recording-independent-future-work).
 3. **Finish each required review round before acting on its findings.** Include the publication
    command below in the required-review brief, including rounds after fixes. The round ends with
    its recorded verdict on the PR when publication is authorized. Then triage findings, including
@@ -131,12 +131,12 @@ also covers the complete repository/SHA set defined in [shared-task.md](shared-t
    command to the user. `--check-only` requires everything a merge does; it only skips the final
    merge action. Keep deliver pending until the merge is observed.
 
-   The script rechecks required review, public verdict, the verify-feature record, the selected CI
+   The script rechecks required review, public verdict, the verify record, the selected CI
    checks and PR head. Fix any refusal; do not substitute raw CLI/web/API merge or direct push.
 7. **Reconcile after merge.** Sync targets and clean up task branches/worktrees through
-   `cc-tuner:task-flow`. If tracker writes are authorized, use the tracker named by
+   [task-flow.md](task-flow.md#after-the-merge). If tracker writes are authorized, use the tracker named by
    `docs/agents/issue-tracker.md`. Close only a fully delivered issue and set its card to Done.
-   For `tracker: local`, follow [local-issues.md](../../task-flow/references/local-issues.md).
+   For `tracker: local`, follow [local-issues.md](local-issues.md).
    Close an epic and move its card to Done only after its last sub-issue closes. A partial `Refs`
    merge keeps both open; return the card to In Progress. Report reserved tracker updates in the
    handoff. Keep completion records off the integration target.

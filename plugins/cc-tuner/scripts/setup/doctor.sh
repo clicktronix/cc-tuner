@@ -31,7 +31,7 @@ bad()  { say "MISS $1"; miss=1; }
 # Only git blocks: nothing here works without it. jq blocks two named consumers, not this tool, and
 # both refuse on their own -- the statusline node checks before it patches settings.json, and
 # tests/run.sh will not start. A global MISS made doctor exit non-zero, and /cc-tuner:setup stops on a
-# non-zero exit, so a missing jq halted setting up claude-md-writer, which never calls jq at all.
+# non-zero exit, so a missing jq halted the whole setup over a tool most nodes never call.
 # A blocker belongs to the capability that needs it, not to the tool that reports on all of them.
 # gh and glab are not here: which one matters depends on the repository's host, and a tool nobody on
 # this host uses is not a finding. Section 2 checks the one the host needs.
@@ -356,11 +356,11 @@ if [ -n "$REPO_ROOT" ]; then
   else
     warn "heavy-command list not written — /cc-tuner:setup install heavy-commands; without it a run cannot tell which commands start a heavy check"
   fi
-  # Verification is a stage of /run (cc-tuner:verify-feature), not a per-repo opt-in any more, so
+  # Verification is a stage of /run (cc-tuner:verify), not a per-repo opt-in any more, so
   # there is nothing to report here. What still helps is knowing whether anything can drive a browser,
   # because that is the instrument a UI criterion needs and its absence changes what a run can prove.
   [ -f "$REPO_ROOT/.claude/smoke-verify.cfg" ] \
-    && warn "leftover .claude/smoke-verify.cfg — the Stop-hook gate it opted into was removed; verification is now a stage of /run (cc-tuner:verify-feature). Delete the file and .claude/smoke-verify/"
+    && warn "leftover .claude/smoke-verify.cfg — the Stop-hook gate it opted into was removed; verification is now a stage of /run (cc-tuner:verify). Delete the file and .claude/smoke-verify/"
 else
   warn "not inside a git repository — repo-level checks skipped"
 fi

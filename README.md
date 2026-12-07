@@ -13,13 +13,13 @@ Commands:
 
 Skills the agent loads when they apply:
 
-- **`task-flow`** — branch, commit, PR, board and cleanup procedures; setup writes the always-on
-  `.claude/rules/task-flow.md` from a versioned template, since plugins can't ship rules files.
-- **`verify-feature`** — picks the instrument each acceptance criterion needs, runs it and records what was observed.
+- **`verify`** — picks the instrument each acceptance criterion needs, runs it and records what was observed.
 - **`deep-review`** — read-only review lenses for large, cross-boundary or sensitive candidates.
-- **`agent-rules`** — loads the repository's applicable rules before a review or change.
-- **`claude-md-writer`** — creates, refactors and audits `CLAUDE.md` / `AGENTS.md` / `.claude/rules/`.
-- **`statusline`** — a usage statusline (rate-limit windows, context %, git, model, duration).
+
+`/cc-tuner:setup` writes the always-on `.claude/rules/task-flow.md` (plugins can't ship rules files)
+and the AGENTS.md rule-loading block, copies the usage statusline script (rate-limit windows,
+context %, git, model, duration), and runs an instruction audit of `CLAUDE.md` / `AGENTS.md` on request. These were skills
+until 0.29; the old name `verify-feature` no longer exists.
 
 The hooks run throughout a loaded Claude Code session, including outside `/run`. They coordinate
 peer edits and shared resources, catch common secret dumps into the transcript and clean up Bash
@@ -38,9 +38,12 @@ companions with per-plugin choices and installs accepted ones after one confirma
 
 [Research and design](docs/2026-09-09-agent-rules-research.md).
 
-`agent-rules` loads the target repository's applicable instructions, modular rules, and linked
-contracts before a review or change, including when a task crosses into another repository.
-The plugin supplies one generic skill; project rules stay in their existing canonical files.
+The agent-rules block that `/cc-tuner:setup` writes at the top of the root `AGENTS.md` (or a non-empty
+`AGENTS.override.md`) tells Codex to load the repository's applicable instructions, modular rules and
+linked contracts before a review or change, also when a task crosses into another repository. Claude
+Code loads it only where its [loading rules](https://code.claude.com/docs/en/memory#when-claude-code-reads-agentsmd) reach that file, never
+discovering `AGENTS.override.md` on its own; setup does not check that. `/cc-tuner:run` and deep-review read the block directly.
+Project rules stay in their existing canonical files.
 
 Run `/cc-tuner:setup install agent-rules` to add a short loading instruction to the repository's root
 `AGENTS.md` (or the effective `AGENTS.override.md`). Use `check` instead of `install` for a

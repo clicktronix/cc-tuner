@@ -88,7 +88,7 @@ On an existing branch, confirm it belongs to the task. Check any previous PR whe
 Keep task commits off the integration branch.
 
 **Commit message format, including any attribution trailers, comes from the repository's
-conventions**, resolved in the order `cc-tuner:task-flow` gives under Commit conventions.
+conventions**, resolved in the order [task-flow.md](../run/references/task-flow.md#commit-conventions) gives under Commit conventions.
 
 ## 3. Grill the problem
 
@@ -234,7 +234,7 @@ continue writing the approved files.
 
 - `gh` — create or update the issue.
 - `glab` — `glab issue create` / `glab issue note`, as `docs/agents/issue-tracker.md` says.
-- `local` — follow [local-issues.md](../task-flow/references/local-issues.md) for the issue and its
+- `local` — follow [local-issues.md](../run/references/local-issues.md) for the issue and its
   `.scratch/<slug>/spec.md` link to the spec. Commit tracked files with the spec. For ignored files,
   record the issue file's absolute path in the spec's Delivery section; `/run` closes it after merge.
 - `other` — as that file describes.
@@ -278,7 +278,7 @@ absent, say once that only the visible list and its edges are lost, mention
 confirmation after the approved contract and slices.
 
 When board writes are authorized and the spec names a `board:`, read
-[board.md](../task-flow/references/board.md) and put the issue's card on it: add it when missing, set Status to Todo unless it already has a later one, and Priority when
+[board.md](../run/references/board.md) and put the issue's card on it: add it when missing, set Status to Todo unless it already has a later one, and Priority when
 unset (the value approved in section 6); for a sub-issue, put the epic's card on the board too.
 Report a move that failed.
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Execute the shell oracles exactly as shipped in claude-md-writer/audit.md.
+# Execute the shell oracles exactly as shipped in setup/references/instruction-audit.md.
 set -u
 
 ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
-AUDIT="$ROOT/plugins/cc-tuner/skills/claude-md-writer/audit.md"
+AUDIT="$ROOT/plugins/cc-tuner/skills/setup/references/instruction-audit.md"
 PASS=0
 FAIL=0
 

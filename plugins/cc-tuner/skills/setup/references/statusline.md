@@ -10,7 +10,7 @@ Run the **Plugin root** block from [SKILL.md](../SKILL.md#plugin-root), then thi
 of each Bash call below:
 
 ```bash
-SRC="$PLUGIN/skills/statusline/statusline.sh"
+SRC="$PLUGIN/assets/statusline/statusline.sh"
 [ -f "$SRC" ] || { echo "Could not locate statusline.sh — is cc-tuner installed?"; exit 1; }
 CONFIG_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 S="$CONFIG_DIR/settings.json"
