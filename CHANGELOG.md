@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.30.0](https://github.com/clicktronix/cc-tuner/compare/v0.29.0...v0.30.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* setup doctor and the SDLC rule ([#99](https://github.com/clicktronix/cc-tuner/issues/99)) (#100)
+
+### Features
+
+* setup doctor and the SDLC rule ([#99](https://github.com/clicktronix/cc-tuner/issues/99)) ([#100](https://github.com/clicktronix/cc-tuner/issues/100)) ([cb017a6](https://github.com/clicktronix/cc-tuner/commit/cb017a64def1a08ea32554cde46f746dcd7c7a8c))
+
 ## [0.29.0](https://github.com/clicktronix/cc-tuner/compare/v0.28.0...v0.29.0) (2026-12-07)
 
 
