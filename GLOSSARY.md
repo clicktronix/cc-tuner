@@ -60,8 +60,7 @@ command that fixes each finding.
 _Avoid_: check (its name before 0.30), audit
 
 **Docs pointer**:
-The `docs:` line of `sdlc.local.md`: the path of the project's documentation and its entry page,
-or `none`.
+The `docs:` line of `sdlc.local.md`: the path or URL of the project's documentation, or `none`.
 _Avoid_: docs link, docs section
 
 **Instruction parity**:

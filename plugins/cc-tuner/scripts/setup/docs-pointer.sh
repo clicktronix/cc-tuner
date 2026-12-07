@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 # docs-pointer.sh [repo-root]: the repository's docs pointer, read one way for every consumer.
 #
-# The pointer is the last `docs:` line of .claude/rules/sdlc.local.md:
-#   docs: <path|url|none> [(entry <page>)]
-# The value is everything after `docs:` up to an `(entry …)` suffix, trimmed; a path may hold spaces.
-# `none` and an http(s) URL are recognised before any path normalisation, so `./none` stays a path.
-# A path loses leading ./ and a trailing /, but never down to nothing: `./` is ., `/` stays /.
-# Prints the value, or nothing when no pointer is set. Exit 0 always.
+# The pointer is the last `docs:` line of .claude/rules/sdlc.local.md: `docs: <path|url|none>`, the
+# whole trimmed value (a path may hold spaces). `none` and an http(s) URL are recognised before any
+# path normalisation, so `./none` stays a path. A path loses leading ./ and a trailing /, but never
+# down to nothing: `./` is ., `/` stays /.
+# Prints the value, or nothing when no pointer is set; exit 0. A local file that exists but cannot be
+# read exits 2, so a caller does not mistake it for "no pointer".
 # doctor.sh reports on it; plan-path.sh spec-dir takes its first component when that is docs or wiki.
 root="${1:-.}"
 f="$root/.claude/rules/sdlc.local.md"
-[ -f "$f" ] || exit 0
-v="$(sed -n 's/\r$//; s/^docs:[[:space:]]*//p' "$f" | tail -n 1)"
-v="${v%% (entry *}"
+[ -e "$f" ] || exit 0
+[ -f "$f" ] && [ -r "$f" ] || { printf 'docs-pointer: cannot read %s\n' "$f" >&2; exit 2; }
+v="$(sed -n 's/\r$//; s/^docs:[[:space:]]*//p' "$f")" || exit 2
+v="$(printf '%s\n' "$v" | tail -n 1)"
 v="${v%"${v##*[![:space:]]}"}"
 case "$v" in
   ""|none|http://*|https://*) ;;

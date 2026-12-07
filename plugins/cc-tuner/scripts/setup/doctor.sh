@@ -567,11 +567,14 @@ EOF
   fi
 
   # --- 5e. where the documentation lives -------------------------------------------------------------
-  # One line in sdlc.local.md, `docs: <path|url|none> [(entry <page>)]`, written by `install docs`. A path
+  # One line in sdlc.local.md, `docs: <path|url|none>`, written by `install docs`. A path
   # that does not exist is a blocker because specs would be filed under a folder nobody has; a URL or
   # none is the owner's answer and not checked further. The last such line wins, as for the other keys.
-  docs_val="$(bash "$PLUGIN_ROOT/scripts/setup/docs-pointer.sh" "$REPO_ROOT")"
+  docs_rc=0
+  docs_val="$(bash "$PLUGIN_ROOT/scripts/setup/docs-pointer.sh" "$REPO_ROOT" 2>/dev/null)" || docs_rc=$?
+  [ "$docs_rc" -eq 0 ] || docs_val="<unreadable>"
   case "$docs_val" in
+    "<unreadable>") bad "cannot read .claude/rules/sdlc.local.md — check its permissions" ;;
     "") warn "docs pointer not set — /cc-tuner:setup install docs" ;;
     none|http://*|https://*) ok "docs pointer: $docs_val" ;;
     *)

@@ -210,11 +210,11 @@ Writing a missing block is additive; replacing one is confirmed. The block is co
 ### 3c. Docs
 
 Doctor reports `docs pointer not set` until `sdlc.local.md` has a `docs:` line. In install mode ask
-once whether the project keeps its documentation in a folder or at a URL, and which page to start
-from, then add `docs: <path|url> (entry <page>)`, or `docs: none` when there is none, to
-`sdlc.local.md`. A valid line already there is the repository's answer: keep it. When doctor reports
-the path missing, show the line and replace it only after the user confirms the new answer. Agents find it through
-the SDLC rule; `plan-path.sh spec-dir` puts specs under it when it names `docs/` or `wiki/`.
+once whether the project keeps its documentation in a folder or at a URL, then add `docs: <path|url>`,
+or `docs: none` when there is none, to `sdlc.local.md`. A valid line already there is the repository's
+answer: keep it. When doctor reports the path missing, show the line and replace it only after the
+user confirms the new answer. Agents find the pointer through the SDLC rule and start from the
+folder's README or index; `plan-path.sh spec-dir` puts specs under it when it names `docs/` or `wiki/`.
 
 ### 4. Session env
 

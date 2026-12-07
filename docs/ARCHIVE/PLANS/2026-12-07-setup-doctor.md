@@ -33,8 +33,8 @@ scripts report facts and the agents are observed, never modelled.
   loads (doctor's prompt-input row) and what Claude Code loads in this session with where the rules
   live, using `setup/references/agent-entry-files.md` (one row per agent: documented entry files and
   links; Claude Code and Codex now), and reports any rule one agent cannot reach. It replaces node 7
-  (Codex audit). New node **docs**: `install docs` asks for the documentation folder (or URL) and its
-  entry page and writes `docs: <path|url> (entry <page>)` or `docs: none` into `sdlc.local.md`.
+  (Codex audit). New node **docs**: `install docs` asks for the documentation folder (or URL) and
+  writes `docs: <path|url>` or `docs: none` into `sdlc.local.md`.
   `plan-path.sh` takes the spec root from a local `docs:` path when present, else its current guess.
 - *Rename — task-flow → sdlc, no migration code.* `assets/task-flow/` → `assets/sdlc/` (marker
   `cc-tuner:sdlc v0.30.0`), installed as `.claude/rules/sdlc.md` with deltas in `sdlc.local.md`; setup node

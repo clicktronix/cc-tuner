@@ -21,7 +21,7 @@ MODE="${1:-}"
 LOCAL_ONLY=0
 die() { printf 'plan-path: %s\n' "$1" >&2; exit 1; }
 # Resolved before any cd: a relative $0 names this file only from the caller's directory.
-SELF_DIR="$(cd "$(dirname "$0")" && pwd)" || die "cannot locate plan-path.sh"
+SELF_DIR="$(CDPATH='' cd "$(dirname "$0")" && pwd)" || die "cannot locate plan-path.sh"
 
 case "$MODE:$#:${2:-}" in
   resolve:2:--local-only) LOCAL_ONLY=1 ;;
