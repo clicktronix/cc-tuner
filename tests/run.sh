@@ -182,20 +182,21 @@ fi
 # longer exists, and fails.
 # This found config-init.sh telling users to "re-run /cc-tuner:execute-task" the first time it ran.
 removed_hits=0
-# 0.29 folded four skills into references and renamed verify-feature; the installed rule keeps its
-# marker. Only the marker's own spellings are stripped (the HTML comment, a quoted version, the
-# `…v` form a reference names, doctor's regex); the rest of the line is still scanned.
-for pat in '/cc-tuner:execute-task' '/cc-tuner:delegate' 'assets/delegate' 'skills/smoke-verify/' \
-           '/cc-tuner:task-flow-setup' '/cc-tuner:statusline-setup' \
-           'skills/task-flow/' '../task-flow/' 'cc-tuner:task-flow' 'skills/agent-rules/' 'cc-tuner:agent-rules' \
-           'skills/statusline/' 'cc-tuner:statusline' 'skills/claude-md-writer/' 'claude-md-writer' \
-           'skills/verify-feature/' 'verify-feature'; do
-  for f in $(grep -rlF "$pat" "$PLUGIN" "$ROOT/README.md" 2>/dev/null || true); do
+# The names live in assets/removed-names.txt, the list scripts/setup/doctor.sh reports from in a
+# repository's instruction files; the path patterns below name files inside this plugin tree and are
+# only meaningful here. The list is excluded from its own scan. The installed rule's marker is
+# cc-tuner:sdlc, so no line of a live file needs an exemption.
+removed_names=()
+while IFS= read -r line || [ -n "$line" ]; do
+  case "$line" in ''|'#'*) continue ;; esac
+  removed_names+=("$line")
+done < "$PLUGIN/assets/removed-names.txt"
+for pat in 'assets/delegate' 'skills/smoke-verify/' 'skills/task-flow/' '../task-flow/' 'skills/agent-rules/' \
+           'skills/statusline/' 'skills/claude-md-writer/' 'skills/verify-feature/' "${removed_names[@]}"; do
+  for f in $(grep -rlF --exclude=removed-names.txt "$pat" "$PLUGIN" "$ROOT/README.md" 2>/dev/null || true); do
     history='^$'
     case "$f" in */README.md) history='replace|removed|old |superseded|predates|no longer' ;; esac
-    if grep -F "$pat" "$f" \
-       | sed -E "s/<!-- cc-tuner:task-flow v[0-9][0-9.]*|'cc-tuner:task-flow v[0-9][0-9.]*'|\`cc-tuner:task-flow v\`|cc-tuner:task-flow \\\\\\(v//g" \
-       | grep -F "$pat" | grep -qvE "$history"; then
+    if grep -F "$pat" "$f" | grep -qvE "$history"; then
       bad "${f#$ROOT/} still instructs the use of '$pat' (removed)"
       removed_hits=$((removed_hits + 1))
     fi

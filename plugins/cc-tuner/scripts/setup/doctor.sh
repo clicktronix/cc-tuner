@@ -12,6 +12,11 @@
 #                             companion.sh to choose the fix for a plugin that is not installed
 #                             (default: claude plugin marketplace list --json)
 #   CC_TUNER_MCP_CMD     command whose stdout is parsed for MCP servers (default: claude mcp list)
+#   CC_TUNER_LS_REMOTE_CMD  command whose stdout is `git ls-remote --tags` output of the marketplace
+#                             repository (default: git ls-remote --tags <the marketplace's repository>)
+#   CC_TUNER_CODEX_CMD   the codex command whose `debug prompt-input` is asked for the parity facts
+#                             (default: codex)
+#   CC_TUNER_NETWORK_TIMEOUT  seconds either of the two commands above may take (default: 10)
 #   CC_TUNER_HOME        home dir for user-level checks (default: $HOME)
 set -u
 
@@ -20,12 +25,52 @@ MODE="${1:-quick}"          # quick | full — full adds the MCP probe, which he
 UHOME="${CC_TUNER_HOME:-$HOME}"
 CONFIG_DIR="${CLAUDE_CONFIG_DIR:-$UHOME/.claude}"
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+# The plugin root this script runs from: the cache copy a session loaded, or a dev checkout.
+PLUGIN_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+NET_TIMEOUT="${CC_TUNER_NETWORK_TIMEOUT:-10}"
+case "$NET_TIMEOUT" in ""|*[!0-9]*) NET_TIMEOUT=10 ;; esac
 miss=0
 
 say()  { printf '%s\n' "$1"; }
 ok()   { say "ok   $1"; }
 warn() { say "WARN $1"; }
 bad()  { say "MISS $1"; miss=1; }
+
+# bounded <seconds> <outfile> <command...>: run the command with stdout and stderr in <outfile> and stop
+# it at the bound; exit 124 then, the command's own status otherwise. macOS has no `timeout`, so this
+# polls a background job and kills it. Both callers reach a network or a model-adjacent process that can
+# sit forever, and a doctor that hangs is worse than one that says it could not ask.
+bounded() {
+  local secs="$1" out="$2" pid ticks=0 limit
+  shift 2
+  limit=$((secs * 5))
+  "$@" >"$out" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$ticks" -ge "$limit" ]; then
+      kill "$pid" 2>/dev/null
+      { wait "$pid"; } 2>/dev/null
+      return 124
+    fi
+    sleep 0.2
+    ticks=$((ticks + 1))
+  done
+  wait "$pid"
+}
+
+# version_gt <a> <b>: true when dotted number a is greater than b. By number per component, because
+# 0.10.0 sorts before 0.9.0 as text.
+version_gt() {
+  local a="$1" b="$2" x y
+  while [ -n "$a" ] || [ -n "$b" ]; do
+    x="${a%%.*}"; y="${b%%.*}"; x="${x:-0}"; y="${y:-0}"
+    [ "$x" -gt "$y" ] && return 0
+    [ "$x" -lt "$y" ] && return 1
+    case "$a" in *.*) a="${a#*.}" ;; *) a="" ;; esac
+    case "$b" in *.*) b="${b#*.}" ;; *) b="" ;; esac
+  done
+  return 1
+}
 
 # --- 1. command-line tools ----------------------------------------------------------------------
 # Only git blocks: nothing here works without it. jq blocks two named consumers, not this tool, and
@@ -277,7 +322,7 @@ triage_check() {
   case "$ST" in
     installed)
       if [ "$review" = codex ]; then ok "$id $FOUND — $what"
-      elif [[ "$review" == setup:* ]]; then bad "$id $FOUND — $why; run /cc-tuner:setup check companions"
+      elif [[ "$review" == setup:* ]]; then bad "$id $FOUND — $why; run /cc-tuner:setup doctor companions"
       elif [ "$opted" -eq 1 ]; then say "     $id $FOUND — installed, $why; specs use review: $review"
       else warn "$id $FOUND — installed, but $why: the review bridge cannot run (specs use review: $review)"
       fi ;;
@@ -310,6 +355,90 @@ else
   fi
   triage_check
 fi
+
+# --- 3b. this plugin: the install that applies here, against the newest release -----------------------
+# Which install applies is plugin-here.sh's answer (the same resolver the companions use). The newest
+# release is the newest v* tag of the marketplace's own repository, read with `git ls-remote` so the
+# answer does not depend on a local marketplace clone that `marketplace update` has not refreshed. When
+# the remote cannot be reached the clone's version is named instead, as what it is: a possibly stale copy.
+# Releases are compared by number; a pre-release tag or an annotated tag's peeled line is not one.
+UPDATE_CMD="claude plugin marketplace update cc-tuner"
+INSTALLED_VER=""; INSTALLED_SCOPE=""
+here_rc=0
+here_row="$(bash "$(cd "$(dirname "$0")" && pwd)/plugin-here.sh" cc-tuner@cc-tuner ${REPO_ROOT:+"$REPO_ROOT"} 2>/dev/null)" || here_rc=$?
+case "$here_rc" in
+  0) rest="${here_row#*$TAB}"; INSTALLED_VER="${rest%%$TAB*}"; rest="${rest#*$TAB}"; INSTALLED_SCOPE="${rest%%$TAB*}" ;;
+  1) say "     cc-tuner is not installed for this repo (running from $PLUGIN_ROOT) — version not compared" ;;
+  *) say "     cc-tuner version not checked — could not tell which install applies (needs jq and claude plugin list)" ;;
+esac
+
+if [ -n "$INSTALLED_VER" ]; then
+  FIX_UPDATE="$UPDATE_CMD && claude plugin update cc-tuner@cc-tuner --scope $INSTALLED_SCOPE"
+  mkt_row=""
+  mkt_json="$(${CC_TUNER_MARKETPLACE_LIST_CMD:-claude plugin marketplace list --json} 2>/dev/null)" || mkt_json=""
+  if [ -n "$mkt_json" ]; then
+    mkt_row="$(printf '%s' "$mkt_json" | jq -r 'first(.[]? | select(.name == "cc-tuner"))
+      | [ (.url // (if .repo then "https://github.com/" + .repo + ".git" else "" end)), (.installLocation // "") ] | @tsv' 2>/dev/null)" || mkt_row=""
+  fi
+  if [ -z "$mkt_row" ]; then
+    say "     cc-tuner marketplace is not configured (or its list is unreadable) — newest release not looked up"
+  else
+    mkt_url="${mkt_row%%$TAB*}"; mkt_clone="${mkt_row#*$TAB}"
+    newest=""
+    tags_file="$(mktemp)" || tags_file=""
+    if [ -n "$tags_file" ]; then
+      if [ -n "${CC_TUNER_LS_REMOTE_CMD:-}" ]; then
+        bounded "$NET_TIMEOUT" "$tags_file" ${CC_TUNER_LS_REMOTE_CMD}
+      elif [ -n "$mkt_url" ]; then
+        # The low-speed pair covers a connection that opens and then stalls, which the bound alone would
+        # only cut off late; no prompt, because a private repository must fail here, not ask.
+        ( export GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME="$NET_TIMEOUT"
+          bounded "$NET_TIMEOUT" "$tags_file" git ls-remote --tags "$mkt_url" )
+      fi
+      while IFS= read -r tag_line; do
+        tag="${tag_line##*refs/tags/}"; [ "$tag" != "$tag_line" ] || continue
+        tag="${tag%%^*}"
+        case "$tag" in v[0-9]*) ;; *) continue ;; esac
+        tag="${tag#v}"
+        case "$tag" in *[!0-9.]*|*..*|*.) continue ;; esac
+        if [ -z "$newest" ] || version_gt "$tag" "$newest"; then newest="$tag"; fi
+      done < "$tags_file"
+      rm -f "$tags_file"
+    fi
+    case "$INSTALLED_VER" in
+      ""|*[!0-9.]*) say "     cc-tuner $INSTALLED_VER ($INSTALLED_SCOPE) is not a plain version, so it is not compared with the newest release" ;;
+      *)
+        if [ -z "$newest" ]; then
+          clone_ver=""
+          [ -f "$mkt_clone/.claude-plugin/marketplace.json" ] \
+            && clone_ver="$(jq -r 'first(.plugins[]? | select(.name == "cc-tuner") | .version) // empty' "$mkt_clone/.claude-plugin/marketplace.json" 2>/dev/null)"
+          if [ -n "$clone_ver" ]; then
+            warn "cc-tuner $INSTALLED_VER ($INSTALLED_SCOPE): the newest release could not be read from the marketplace repository; the local marketplace clone lists $clone_ver and may be stale — $FIX_UPDATE"
+          else
+            warn "cc-tuner $INSTALLED_VER ($INSTALLED_SCOPE): the newest release could not be read from the marketplace repository, and the local marketplace clone lists no cc-tuner version — $FIX_UPDATE"
+          fi
+        elif version_gt "$newest" "$INSTALLED_VER"; then
+          warn "cc-tuner $INSTALLED_VER ($INSTALLED_SCOPE) is behind $newest — $FIX_UPDATE"
+        else
+          ok "cc-tuner $INSTALLED_VER ($INSTALLED_SCOPE) is current (newest release $newest)"
+        fi ;;
+    esac
+  fi
+fi
+
+# What THIS session loaded: Claude Code runs the plugin from plugins/cache/cc-tuner/cc-tuner/<version>,
+# and an update lands in a new directory while the running session keeps the old one until restart.
+# Anything outside the cache (a --plugin-dir checkout) is a development copy with no installed version
+# to be older than.
+case "${PLUGIN_ROOT%/*}" in
+  */plugins/cache/cc-tuner/cc-tuner)
+    if [ -n "$INSTALLED_VER" ] && [ "${PLUGIN_ROOT##*/}" != "$INSTALLED_VER" ]; then
+      warn "this session runs ${PLUGIN_ROOT##*/}, installed $INSTALLED_VER — restart the session"
+    else
+      ok "this session runs ${PLUGIN_ROOT##*/}"
+    fi ;;
+  *) ok "dev checkout, version not compared" ;;
+esac
 
 # --- 4. MCP servers (full mode only) -------------------------------------------------------------
 if [ "$MODE" = "full" ]; then
@@ -361,6 +490,143 @@ if [ -n "$REPO_ROOT" ]; then
   # because that is the instrument a UI criterion needs and its absence changes what a run can prove.
   [ -f "$REPO_ROOT/.claude/smoke-verify.cfg" ] \
     && warn "leftover .claude/smoke-verify.cfg — the Stop-hook gate it opted into was removed; verification is now a stage of /run (cc-tuner:verify). Delete the file and .claude/smoke-verify/"
+
+  # --- 5b. the agent-rules block, through the script that writes it ---------------------------------
+  # agent-rules-setup.py owns what a current block is, so this only maps its exit status: 0 current,
+  # 1 the file needs an edit (its last line says which kind: missing, late or outdated), 2 it could not
+  # read the file. Its output before that line is a diff, which does not belong in a doctor line.
+  if command -v python3 >/dev/null 2>&1; then
+    ar_rc=0
+    ar_out="$(python3 "$PLUGIN_ROOT/scripts/agent-rules-setup.py" check --repo "$REPO_ROOT" 2>&1)" || ar_rc=$?
+    ar_last="${ar_out##*$'\n'}"
+    case "$ar_rc" in
+      0) ok "agent-rules block present and current" ;;
+      1) warn "agent-rules block: $ar_last — /cc-tuner:setup install agent-rules" ;;
+      *) warn "agent-rules block: inspect: $ar_last" ;;
+    esac
+  else
+    say "     agent-rules check skipped (python3 is not on PATH)"
+  fi
+
+  # --- 5c. files the SDLC rename left behind ----------------------------------------------------------
+  # 0.30 renamed the rule to sdlc.md and sdlc.local.md and ships no migration, so a repository that still
+  # has the old names is running on a rule nothing updates and a local file nothing reads. A blocker, not
+  # a hint: the old file looks installed and is not.
+  for old in task-flow.md task-flow.local.md; do
+    [ -f "$REPO_ROOT/.claude/rules/$old" ] \
+      && bad "leftover .claude/rules/$old — rename to sdlc.md / sdlc.local.md (0.30 renamed the rule)"
+  done
+
+  # --- 5d. names of removed surfaces still written into the repository's instruction files ---------------
+  # The list is assets/removed-names.txt, which tests/run.sh checks the plugin tree against too. Only
+  # instruction files are scanned: those are what an agent reads and obeys, so a stale command there is
+  # an instruction to run something that no longer exists. The plugin's own installed rule is exempt (it
+  # is rewritten by install, not edited), and so are the two leftover files above, whose finding is the
+  # rename, not each line in them. Nothing is rewritten: the surrounding prose is the owner's.
+  REMOVED_NAMES="$PLUGIN_ROOT/assets/removed-names.txt"
+  rn_names=()
+  if [ -f "$REMOVED_NAMES" ]; then
+    while IFS= read -r rn_line || [ -n "$rn_line" ]; do
+      rn_line="${rn_line%$'\r'}"
+      case "$rn_line" in ""|"#"*) continue ;; esac
+      rn_names[${#rn_names[@]}]="$rn_line"
+    done < "$REMOVED_NAMES"
+  else
+    say "     removed-name scan skipped (assets/removed-names.txt not found)"
+  fi
+  # rules_md <dir>: every .md file below it, by recursion, because bash 3.2 has no globstar. A symlinked
+  # directory is not entered: it could loop, and what it points at is scanned where it really lives.
+  rules_md() {
+    local f
+    for f in "$1"/* "$1"/.[!.]*; do
+      [ -e "$f" ] || continue
+      if [ -d "$f" ]; then
+        [ -L "$f" ] || rules_md "$f"
+      else
+        case "$f" in *.md) printf '%s\n' "$f" ;; esac
+      fi
+    done
+  }
+  if [ "${#rn_names[@]}" -gt 0 ]; then
+    rn_files="$({ for f in AGENTS.md AGENTS.override.md CLAUDE.md CLAUDE.local.md .claude/CLAUDE.md; do
+                    [ -f "$REPO_ROOT/$f" ] && printf '%s\n' "$REPO_ROOT/$f"
+                  done
+                  [ -d "$REPO_ROOT/.claude/rules" ] && rules_md "$REPO_ROOT/.claude/rules"; } )"
+    while IFS= read -r rn_file; do
+      [ -n "$rn_file" ] || continue
+      rn_rel="${rn_file#$REPO_ROOT/}"
+      case "$rn_rel" in .claude/rules/sdlc.md|.claude/rules/task-flow.md|.claude/rules/task-flow.local.md) continue ;; esac
+      rn_i=0
+      while [ "$rn_i" -lt "${#rn_names[@]}" ]; do
+        rn_name="${rn_names[$rn_i]}"
+        grep -nF -e "$rn_name" "$rn_file" 2>/dev/null | while IFS= read -r rn_hit; do
+          warn "removed name '$rn_name' in $rn_rel:${rn_hit%%:*} — edit by hand"
+        done
+        rn_i=$((rn_i + 1))
+      done
+    done <<EOF
+$rn_files
+EOF
+  fi
+
+  # --- 5e. where the documentation lives -------------------------------------------------------------
+  # One line in sdlc.local.md, `docs: <path|url|none> [(entry <page>)]`, written by `install docs`. A path
+  # that does not exist is a blocker because specs would be filed under a folder nobody has; a URL or
+  # none is the owner's answer and not checked further. The last such line wins, as for the other keys.
+  LOCAL_RULE="$REPO_ROOT/.claude/rules/sdlc.local.md"
+  docs_line=""
+  if [ -f "$LOCAL_RULE" ]; then
+    while IFS= read -r l || [ -n "$l" ]; do
+      l="${l%$'\r'}"
+      case "$l" in docs:*) docs_line="$l" ;; esac
+    done < "$LOCAL_RULE"
+  fi
+  docs_val="${docs_line#docs:}"
+  docs_val="${docs_val#"${docs_val%%[![:space:]]*}"}"
+  docs_val="${docs_val%% (entry *}"
+  docs_val="${docs_val%"${docs_val##*[![:space:]]}"}"
+  case "$docs_val" in
+    "") warn "docs pointer not set — /cc-tuner:setup install docs" ;;
+    none|http://*|https://*) ok "docs pointer: $docs_val" ;;
+    *)
+      case "$docs_val" in /*) docs_path="$docs_val" ;; *) docs_path="$REPO_ROOT/$docs_val" ;; esac
+      if [ -e "$docs_path" ]; then ok "docs pointer: $docs_val"
+      else bad "docs pointer names $docs_val, which does not exist — /cc-tuner:setup install docs"; fi ;;
+  esac
+
+  # --- 5f. Codex parity facts ------------------------------------------------------------------------
+  # `codex debug prompt-input` builds the model input without calling a model, so it shows which AGENTS.md
+  # files Codex would load from this directory. Doctor reports that and only that: whether the rules those
+  # files lead to reach both agents is the setup node's judgement (docs/adr/2026-12-07-doctor-observes-agents.md).
+  # The bare "# AGENTS.md instructions" heading is the user-level file; only "... for <dir>" is the repo's.
+  CODEX_CMD="${CC_TUNER_CODEX_CMD:-codex}"
+  if ! command -v "${CODEX_CMD%% *}" >/dev/null 2>&1; then
+    say "     codex not on PATH — parity facts skipped"
+  elif ! command -v jq >/dev/null 2>&1; then
+    say "     jq is not installed — codex parity facts skipped"
+  else
+    cx_file="$(mktemp)" || cx_file=""
+    if [ -n "$cx_file" ]; then
+      cx_rc=0
+      ( cd "$REPO_ROOT" && bounded "$NET_TIMEOUT" "$cx_file" $CODEX_CMD debug prompt-input x ) || cx_rc=$?
+      if [ "$cx_rc" -eq 124 ]; then
+        warn "codex debug prompt-input did not answer within ${NET_TIMEOUT}s — codex parity facts unavailable"
+      elif [ "$cx_rc" -ne 0 ]; then
+        warn "codex debug prompt-input failed (exit $cx_rc) — codex parity facts unavailable"
+      else
+        cx_dirs=""
+        while IFS= read -r cx_dir; do
+          [ -n "$cx_dir" ] || continue
+          cx_dirs="${cx_dirs:+$cx_dirs, }$cx_dir"
+        done <<EOF
+$(jq -r '.[] | .content[]? | select(.type == "input_text") | .text' "$cx_file" 2>/dev/null | sed -n 's/^# AGENTS\.md instructions for //p')
+EOF
+        if [ -n "$cx_dirs" ]; then ok "codex loads AGENTS.md from: $cx_dirs"
+        else warn "codex loads no AGENTS.md here"; fi
+      fi
+      rm -f "$cx_file"
+    fi
+  fi
 else
   warn "not inside a git repository — repo-level checks skipped"
 fi

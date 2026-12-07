@@ -28,7 +28,12 @@ mkenv() { # builds $STUB (PATH) + $H (home) + $R (repo, physical path in $RP)
   GH_AUTH_RC=0; GLAB_AUTH_RC=0; GLAB_HELP=both; PROFILE=""
   CALLS="$T/calls"; : > "$CALLS"
   GH_HOSTS="$T/gh-hosts.yml"; GLAB_CFG="$T/glab-config.yml"   # absent until a case writes them
-  for u in sed tr grep head dirname bash cat; do
+  # `git ls-remote --tags` of the marketplace repository, and the clone `marketplace update` keeps of it.
+  LSREMOTE="$T/lsremote"; LSCMD=""; CLONE="$T/clone"; PROMPT="$T/prompt.json"; PROMPT_CMD=""
+  printf 'a1\trefs/tags/v0.28.0\nb2\trefs/tags/v0.29.0\nc3\trefs/tags/v0.29.0^{}\nd4\trefs/tags/v0.30.0-rc1\ne5\trefs/tags/v0.9.0\n' > "$LSREMOTE"
+  mkdir -p "$CLONE/.claude-plugin"
+  printf '{"plugins":[{"name":"cc-tuner","version":"0.27.0"}]}\n' > "$CLONE/.claude-plugin/marketplace.json"
+  for u in sed tr grep head dirname bash cat sleep mktemp rm; do
     src="$(command -v "$u")" && ln -s "$src" "$STUB/$u"
   done
   ( cd "$R" && git init -q -b main 2>/dev/null && git remote add origin git@github.com:acme/app.git ) || true
@@ -64,7 +69,15 @@ noremote()  { ( cd "$R" && git remote remove origin ); }
 gh_hosts()   { { for h in "$@"; do printf '%s:\n    user: me\n' "$h"; done; } > "$GH_HOSTS"; }
 glab_hosts() { { printf 'host: gitlab.com\nhosts:\n'; for h in "$@"; do printf '    %s:\n        user:\n' "$h"; done; } > "$GLAB_CFG"; }
 # codex stub: `codex login status` exits $1 (0 = logged in) and says so on stdout.
-codexstub() { printf '#!/bin/sh\nif [ "$1" = login ]; then\n  [ %s -eq 0 ] && echo "Logged in using ChatGPT"\n  exit %s\nfi\nexit 0\n' "$1" "$1" > "$STUB/codex"; chmod +x "$STUB/codex"; }
+# `codex debug prompt-input` prints $PROMPT (see prompt_input) and logs the directory it ran in to $T/codex-cwd.
+codexstub() { printf '#!/bin/sh\nif [ "$1" = login ]; then\n  [ %s -eq 0 ] && echo "Logged in using ChatGPT"\n  exit %s\nfi\nif [ "$1" = debug ]; then\n  pwd >> "%s"\n  %s\n  cat "%s"\nfi\nexit 0\n' "$1" "$1" "$T/codex-cwd" "${CODEX_DEBUG_PRE:-:}" "$PROMPT" > "$STUB/codex"; chmod +x "$STUB/codex"; }
+# The messages `codex debug prompt-input` prints, with one "# AGENTS.md instructions for <dir>" entry per argument
+# (and, always, the bare global heading and a skills entry that must not be read as a project file).
+prompt_input() {
+  { printf '[{"type":"additional_tools","id":"x","tools":[]},{"type":"message","role":"user","content":[{"type":"input_text","text":"- skill: see AGENTS.md instructions for the rest"},{"type":"input_text","text":"# AGENTS.md instructions\\n\\n<INSTRUCTIONS>global</INSTRUCTIONS>"}'
+    for d in "$@"; do printf ',{"type":"input_text","text":"# AGENTS.md instructions for %s\\n\\n<INSTRUCTIONS>x</INSTRUCTIONS>"}' "$d"; done
+    printf ']}]\n'; } > "$PROMPT"
+}
 # Stand in for `claude plugin marketplace list --json`: $1 is the JSON array it prints.
 marketplaces() { printf '%s' "$1" > "$MKT"; }
 matt_only() { claude_plugins '[{"id":"mattpocock-skills@mattpocock","version":"1.0.0","scope":"user","enabled":true}]'; }
@@ -87,13 +100,14 @@ plugins_ok() {   # both companions installed user-wide
 # `env -u`: both variables leak in from the developer's session and would decide its hints.
 run() { ( cd "${1:-$R}" && env -u CLAUDE_CODE_ENABLE_TODO_TOOLS -u CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH PATH="$STUB" HOME="$FAKE_HOME" CC_TUNER_HOME="$H" CLAUDE_CONFIG_DIR="$PROFILE" \
           CC_TUNER_GH_HOSTS_FILE="$GH_HOSTS" CC_TUNER_GLAB_CONFIG_FILE="$GLAB_CFG" \
-          CC_TUNER_MARKETPLACE_LIST_CMD="cat $MKT" bash "$DOCTOR" "${2:-quick}" 2>&1 ); }
+          CC_TUNER_MARKETPLACE_LIST_CMD="cat $MKT" CC_TUNER_LS_REMOTE_CMD="${LSCMD:-cat $LSREMOTE}" \
+          CC_TUNER_NETWORK_TIMEOUT="${NET_TIMEOUT:-10}" bash "$DOCTOR" "${2:-quick}" 2>&1 ); }
 
 # --- baseline: everything present -> no blockers, exit 0 -----------------------------------------
 mkenv; tool git; tool jq; tool python3; ghstub "'gist', 'project', 'repo'"; plugins_ok
 OUT="$(run)"; rc=$?
 check   "baseline-exit0"      "doctor: no blockers" "$OUT"
-absent  "baseline-no-miss"    "MISS"                "$OUT"
+absent  "baseline-no-miss"    "^MISS "                "$OUT"
 check   "baseline-version"    "mattpocock-skills@mattpocock 1.0.0 (user)" "$OUT"
 [ $rc -eq 0 ] || { echo "FAIL baseline-rc (rc=$rc)"; fails=1; }
 check   "matt-setup-missing-warned" "mattpocock-skills not configured for this repo" "$OUT"
@@ -141,7 +155,7 @@ rm -rf "$T"
 mkenv; tool git; tool python3; ghstub "'project'"; plugins_ok
 OUT="$(run)"; rc=$?
 check  "jq-missing-warned"  "WARN jq" "$OUT"
-absent "jq-missing-no-miss" "MISS"    "$OUT"
+absent "jq-missing-no-miss" "^MISS "    "$OUT"
 [ $rc -eq 0 ] && echo "PASS jq-missing-rc0" || { echo "FAIL jq-missing-rc0 (rc=$rc)"; fails=1; }
 rm -rf "$T"
 
@@ -152,7 +166,7 @@ mkenv; tool git; tool jq; ghstub "'gist', 'repo'"; plugins_ok
 OUT="$(run)"; rc=$?
 check  "no-project-scope-flagged" "WARN gh token lacks the 'project' scope" "$OUT"
 check  "no-project-scope-hint"    "gh auth refresh -s project"              "$OUT"
-absent "no-project-scope-no-miss" "MISS"                                    "$OUT"
+absent "no-project-scope-no-miss" "^MISS "                                    "$OUT"
 [ $rc -eq 0 ] && echo "PASS no-project-scope-rc0" || { echo "FAIL no-project-scope-rc0 (rc=$rc)"; fails=1; }
 rm -rf "$T"
 
@@ -175,7 +189,7 @@ rm -rf "$T"
 mkenv; tool git; tool jq; ghstub "'project'"        # no claude on PATH
 OUT="$(run)"; rc=$?
 check  "plugin-list-unavailable-warned" "WARN could not list installed plugins" "$OUT"
-absent "plugin-list-unavailable-no-miss" "MISS"                                 "$OUT"
+absent "plugin-list-unavailable-no-miss" "^MISS "                                 "$OUT"
 [ $rc -eq 0 ] || { echo "FAIL plugin-list-unavailable-rc0 (rc=$rc)"; fails=1; }
 rm -rf "$T"
 
@@ -251,7 +265,7 @@ printf '<!-- cc-tuner:sdlc v0.10.0 — installed by an older setup. -->\nold\n' 
 OUT="$(run)"
 check  "sdlc-stale-warned" "WARN SDLC rule v0.10.0 differs from the plugin's v" "$OUT"
 check  "sdlc-stale-hint"   "/cc-tuner:setup install sdlc" "$OUT"
-absent "sdlc-stale-no-miss" "MISS" "$OUT"
+absent "sdlc-stale-no-miss" "^MISS " "$OUT"
 rm -rf "$T"
 
 # --- MCP probe: only runs in full mode, and reads connection state not mere presence -------------
@@ -262,7 +276,7 @@ OUT="$( cd "$R" && PATH="$STUB" HOME="$FAKE_HOME" CC_TUNER_HOME="$H" CLAUDE_CONF
         CC_TUNER_MCP_CMD="mcpfix" bash "$DOCTOR" full 2>&1 )"
 check  "mcp-connected-ok"      "ok   MCP 'context7' connected"                 "$OUT"
 check  "mcp-not-connected"     "WARN MCP 'chrome-devtools' configured but not" "$OUT"
-absent "mcp-not-a-blocker"     "MISS"                                          "$OUT"
+absent "mcp-not-a-blocker"     "^MISS "                                          "$OUT"
 
 # quick mode must NOT probe -- the probe health-checks every server and can hang for 30s each
 OUT="$( cd "$R" && PATH="$STUB" HOME="$FAKE_HOME" CC_TUNER_HOME="$H" CLAUDE_CONFIG_DIR="$PROFILE" \
@@ -347,7 +361,7 @@ absent "codex-absent-no-install-hint"   "plugin install cc-codex-triage"   "$OUT
 [ $rc -eq 0 ] && echo "PASS codex-absent-rc0" || { echo "FAIL codex-absent-rc0 (rc=$rc)"; fails=1; }
 codexstub 1                                                        # codex present, login status fails
 OUT="$(run)"; rc=$?
-absent "codex-not-logged-in-not-miss"   "MISS"                             "$OUT"
+absent "codex-not-logged-in-not-miss"   "^MISS "                             "$OUT"
 check  "codex-not-logged-in-hint"       "codex login"                      "$OUT"
 check  "codex-not-logged-in-review-none" "review: none:"                   "$OUT"
 [ $rc -eq 0 ] && echo "PASS codex-not-logged-in-rc0" || { echo "FAIL codex-not-logged-in-rc0 (rc=$rc)"; fails=1; }
@@ -386,7 +400,7 @@ rm -rf "$T"
 mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
 OUT="$(run)"; rc=$?
 check  "triage-installed-codex-absent-warns"   "WARN cc-codex-triage@cc-codex-triage .*cannot run" "$OUT"
-absent "triage-installed-codex-absent-no-miss" "MISS"                                              "$OUT"
+absent "triage-installed-codex-absent-no-miss" "^MISS "                                              "$OUT"
 [ $rc -eq 0 ] && echo "PASS triage-installed-codex-absent-rc0" || { echo "FAIL triage-installed-codex-absent-rc0 (rc=$rc)"; fails=1; }
 codexstub 1
 check  "triage-installed-not-logged-in-warns"  "WARN cc-codex-triage@cc-codex-triage .*codex login" "$(run)"
@@ -436,7 +450,7 @@ rm -rf "$T"
 mkenv; tool git; tool jq; ghstub "'project'"; matt_only; codexstub 0
 mkdir -p "$R/.claude/rules"; printf 'cc-tuner-review: none:declined-in-setup\n' > "$R/.claude/rules/sdlc.local.md"
 OUT="$(run)"; rc=$?
-absent "optout-triage-not-miss"        "MISS"                                   "$OUT"
+absent "optout-triage-not-miss"        "^MISS "                                   "$OUT"
 check  "optout-names-recorded-reason"  "review: none:declined-in-setup"         "$OUT"
 check  "optout-says-opted-out"         "cc-codex-triage.*opted out"             "$OUT"
 absent "optout-no-install-hint"        "plugin install cc-codex-triage"         "$OUT"
@@ -541,7 +555,7 @@ noremote; ( cd "$R" && git remote add a https://github.com/acme/app.git && git r
 OUT="$(run)"; rc=$?
 check  "host-ambiguous-warns"      "WARN host: ambiguous" "$OUT"
 check  "host-ambiguous-asks"       "select the delivery remote with CC_TUNER_REMOTE" "$OUT"
-absent "host-ambiguous-no-miss"    "MISS"                                                       "$OUT"
+absent "host-ambiguous-no-miss"    "^MISS "                                                       "$OUT"
 [ $rc -eq 0 ] && echo "PASS host-ambiguous-rc0" || { echo "FAIL host-ambiguous-rc0 (rc=$rc)"; fails=1; }
 rm -rf "$T"
 
@@ -551,7 +565,7 @@ setremote https://gitlab.com/acme/app.git
 OUT="$(run)"; rc=$?
 check  "host-gitlab-detected"     "ok   host: gitlab (remote origin, gitlab.com)" "$OUT"
 check  "host-gitlab-checks-glab"  "ok   glab"                "$OUT"
-absent "host-gitlab-no-gh-miss"   "MISS"                     "$OUT"
+absent "host-gitlab-no-gh-miss"   "^MISS "                     "$OUT"
 absent "host-gitlab-no-gh-line"   "gh is not authenticated"  "$OUT"
 check  "host-gitlab-glab-gets-remote-host" "glab auth status --hostname gitlab.com" "$(cat "$CALLS")"
 absent "host-gitlab-gh-never-run"  "^gh "                    "$(cat "$CALLS")"
@@ -603,7 +617,7 @@ OUT="$(run)"; rc=$?
 check  "host-local-detected"  "host: local"  "$OUT"
 absent "host-local-no-gh"     "gh"           "$OUT"
 absent "host-local-no-glab"   "glab"         "$OUT"
-absent "host-local-no-miss"   "MISS"         "$OUT"
+absent "host-local-no-miss"   "^MISS "         "$OUT"
 [ $rc -eq 0 ] && echo "PASS host-local-rc0" || { echo "FAIL host-local-rc0 (rc=$rc)"; fails=1; }
 rm -rf "$T"
 
@@ -617,7 +631,7 @@ check  "host-other-names-setup"    "host: other.*install delivery-route" "$OUT"
 check  "host-other-names-host"     "remote origin (git.example.org)" "$OUT"
 check  "host-other-hints-gh-login"   "gh auth login --hostname git.example.org"   "$OUT"
 check  "host-other-hints-glab-login" "glab auth login --hostname git.example.org" "$OUT"
-absent "host-other-no-miss"        "MISS"                   "$OUT"
+absent "host-other-no-miss"        "^MISS "                   "$OUT"
 absent "host-other-never-runs-a-cli" "auth"                 "$(cat "$CALLS")"
 [ $rc -eq 0 ] && echo "PASS host-other-rc0" || { echo "FAIL host-other-rc0 (rc=$rc)"; fails=1; }
 rm -rf "$T"
@@ -667,7 +681,7 @@ gitlab_env() {
 mkenv; tool git; tool jq; plugins_ok; noremote
 OUT="$(run)"; rc=$?
 check  "route-local-missing-warns"   "WARN delivery route not written — $ROUTE_CMD" "$OUT"
-absent "route-local-missing-no-miss" "MISS"                                          "$OUT"
+absent "route-local-missing-no-miss" "^MISS "                                          "$OUT"
 [ $rc -eq 0 ] && echo "PASS route-local-missing-rc0" || { echo "FAIL route-local-missing-rc0 (rc=$rc)"; fails=1; }
 # a sdlc.local.md that exists without a block is the same finding
 printf '# SDLC — repo-specific deltas\n' > "$(route_file)"
@@ -754,6 +768,183 @@ mkenv; tool git; tool jq; tool python3; setremote git@gitlab.com:acme/app.git; G
 OUT="$(run)"; rc=$?
 check "glab-without-note-create-misses" "MISS glab is too old — 'glab mr note create' lacks --message or --resolvable" "$OUT"
 [ $rc -eq 1 ] && echo "PASS glab-without-note-create-rc1" || { echo "FAIL glab-without-note-create-rc1 (rc=$rc)"; fails=1; }
+rm -rf "$T"
+
+# --- setup doctor rows: what is behind, stale, leftover or unreachable ---------------------------------
+# Each row carries its own fix. The names a removed surface used to have never appear literally in this
+# file: tests/run.sh 5c scans the plugin tree, tests included, so fixtures build them by concatenation.
+PLUGIN_SRC="$(cd "$(dirname "$DOCTOR")/../.." && pwd)"
+OLD_FLOW="cc-tuner:task""-flow"; OLD_EXEC="/cc-tuner:execute""-task"; OLD_WRITER="claude-md""-writer"; OLD_VERIFY="verify""-feature"
+tuner() { # tuner <version> <scope>: cc-tuner@cc-tuner installed at that version, plus both companions
+  claude_plugins '[
+    {"id":"mattpocock-skills@mattpocock","version":"1.0.0","scope":"user","enabled":true},
+    {"id":"cc-codex-triage@cc-codex-triage","version":"0.10.0","scope":"user","enabled":true},
+    {"id":"cc-tuner@cc-tuner","version":"'"$1"'","scope":"'"$2"'","enabled":true,"projectPath":"__REPO__","installPath":"/p"}
+  ]'
+}
+marketplace_cc_tuner() { marketplaces '[{"name":"cc-tuner","source":"github","repo":"clicktronix/cc-tuner","installLocation":"'"$CLONE"'"}]'; }
+
+# plugin version: the install that applies here against the newest v* tag of the marketplace repository
+mkenv; tool git; tool jq; ghstub "'project'"; tuner 0.28.0 user; marketplace_cc_tuner
+OUT="$(run)"
+check  "version-behind-warns" "WARN cc-tuner 0.28.0 (user) is behind 0.29.0 — claude plugin marketplace update cc-tuner && claude plugin update cc-tuner@cc-tuner --scope user" "$OUT"
+absent "version-behind-no-miss" "^MISS " "$OUT"
+tuner 0.28.0 project
+check  "version-behind-names-its-scope" "is behind 0.29.0 — .*--scope project" "$(run)"
+tuner 0.29.0 user
+OUT="$(run)"
+check  "version-current-ok" "ok   cc-tuner 0.29.0 (user) is current" "$OUT"
+absent "version-current-no-warn" "is behind" "$OUT"
+# the newest tag is chosen by number, and a pre-release or an annotated tag's peeled line is not a release
+printf 'a1\trefs/tags/v0.9.0\nb2\trefs/tags/v0.10.0\nc3\trefs/tags/v0.10.0^{}\nd4\trefs/tags/v0.11.0-rc1\n' > "$LSREMOTE"
+tuner 0.9.0 user
+check  "version-newest-by-number" "is behind 0.10.0" "$(run)"
+# the remote cannot be reached: say so, and name what the local marketplace clone claims
+tuner 0.28.0 user; LSCMD="false"
+OUT="$(run)"
+check  "version-unreachable-warns" "WARN cc-tuner 0.28.0 (user): the newest release could not be read from the marketplace repository; the local marketplace clone lists 0.27.0 and may be stale — claude plugin marketplace update cc-tuner" "$OUT"
+absent "version-unreachable-not-behind" "is behind" "$OUT"
+absent "version-unreachable-no-miss" "^MISS " "$OUT"
+# a hanging remote is cut off at the bound rather than hanging doctor
+LSCMD="sleep 30"; NET_TIMEOUT=1; start=$SECONDS
+OUT="$(run)"
+check  "version-hung-remote-warns" "the newest release could not be read" "$OUT"
+[ $((SECONDS - start)) -lt 10 ] && echo "PASS version-hung-remote-bounded" || { echo "FAIL version-hung-remote-bounded ($((SECONDS - start))s)"; fails=1; }
+LSCMD=""; NET_TIMEOUT=""
+# no marketplace entry: nothing to ask, nothing to compare
+marketplaces '[]'; LSCMD="false"
+check  "version-no-marketplace-says-so" "cc-tuner marketplace is not configured" "$(run)"
+# not installed for this repo
+plugins_ok
+OUT="$(run)"
+check  "version-not-installed-says-so" "cc-tuner is not installed for this repo" "$OUT"
+absent "version-not-installed-no-warn" "WARN cc-tuner" "$OUT"
+rm -rf "$T"
+
+# the running plugin root against the install: a cache path older than the install means a stale session
+mkenv; tool git; tool jq; ghstub "'project'"; tuner 0.29.0 user; marketplace_cc_tuner
+OUT="$(run)"
+check  "root-dev-checkout-not-compared" "ok   dev checkout, version not compared" "$OUT"
+CACHE="$T/home/.claude/plugins/cache/cc-tuner/cc-tuner/0.28.0"
+mkdir -p "$CACHE" && cp -R "$PLUGIN_SRC/scripts" "$PLUGIN_SRC/assets" "$CACHE/"
+REAL_DOCTOR="$DOCTOR"; DOCTOR="$CACHE/scripts/setup/doctor.sh"
+OUT="$(run)"
+check  "root-older-than-install-restarts" "WARN this session runs 0.28.0, installed 0.29.0 — restart the session" "$OUT"
+absent "root-cache-not-dev-checkout" "dev checkout" "$OUT"
+tuner 0.28.0 user
+OUT="$(run)"
+check  "root-same-as-install-ok" "ok   this session runs 0.28.0" "$OUT"
+absent "root-same-as-install-no-restart" "restart the session" "$OUT"
+DOCTOR="$REAL_DOCTOR"
+rm -rf "$T"
+
+# the agent-rules block, through the script that writes it
+mkenv; tool git; tool jq; tool python3; ghstub "'project'"; plugins_ok
+OUT="$(run)"
+check  "agent-rules-missing-warns" "WARN agent-rules block: MISSING rule-loading instruction.*— /cc-tuner:setup install agent-rules" "$OUT"
+absent "agent-rules-missing-no-miss" "^MISS " "$OUT"
+PATH="$ORIG_PATH" python3 "$PLUGIN_SRC/scripts/agent-rules-setup.py" install --repo "$R" >/dev/null
+OUT="$(run)"
+check  "agent-rules-current-ok" "ok   agent-rules block" "$OUT"
+absent "agent-rules-current-no-warn" "agent-rules block:" "$OUT"
+printf 'x\n' > "$T/target"; rm -f "$R/AGENTS.md"; ln -s "$T/target" "$R/AGENTS.md"
+check  "agent-rules-unreadable-says-inspect" "WARN agent-rules block: inspect: ERROR: instruction file is a symlink" "$(run)"
+rm -rf "$T"
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+check  "agent-rules-no-python-skipped" "agent-rules check skipped (python3 is not on PATH)" "$(run)"
+rm -rf "$T"
+
+# a leftover task-flow rule file is a blocker: the rule was renamed and nothing migrates it
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+mkdir -p "$R/.claude/rules"; printf 'old rule\n' > "$R/.claude/rules/task-flow.md"
+OUT="$(run)"; rc=$?
+check  "leftover-rule-misses" "MISS leftover .claude/rules/task-flow.md — rename to sdlc.md / sdlc.local.md (0.30 renamed the rule)" "$OUT"
+[ $rc -eq 1 ] && echo "PASS leftover-rule-rc1" || { echo "FAIL leftover-rule-rc1 (rc=$rc)"; fails=1; }
+rm "$R/.claude/rules/task-flow.md"; printf 'old deltas\n' > "$R/.claude/rules/task-flow.local.md"
+OUT="$(run)"
+check  "leftover-local-rule-misses" "MISS leftover .claude/rules/task-flow.local.md — rename to sdlc.md / sdlc.local.md" "$OUT"
+absent "leftover-not-also-a-removed-name" "removed name" "$OUT"
+rm "$R/.claude/rules/task-flow.local.md"
+absent "leftover-none-quiet" "leftover" "$(run)"
+rm -rf "$T"
+
+# removed names, with the file and line of each hit
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+mkdir -p "$R/.claude/rules/deep/er"
+printf 'Intro.\nRun %s when done.\n' "$OLD_EXEC" > "$R/AGENTS.md"
+printf 'one\ntwo\nthree uses %s here\n' "$OLD_FLOW" > "$R/CLAUDE.md"
+printf 'use the %s skill\n' "$OLD_WRITER" > "$R/CLAUDE.local.md"
+printf 'x\n%s\n' "$OLD_VERIFY" > "$R/AGENTS.override.md"
+printf 'run install task''-flow first\n' > "$R/.claude/CLAUDE.md"
+printf 'nested %s\n' "$OLD_EXEC" > "$R/.claude/rules/deep/er/nested.md"
+printf '<!-- %s v0.1.0 — old marker -->\n%s\n' "$OLD_FLOW" "$OLD_EXEC" > "$R/.claude/rules/sdlc.md"
+printf 'not markdown %s\n' "$OLD_EXEC" > "$R/.claude/rules/deep/notes.txt"
+OUT="$(run)"
+check  "removed-name-agents-md" "WARN removed name '$OLD_EXEC' in AGENTS.md:2 — edit by hand" "$OUT"
+check  "removed-name-claude-md" "WARN removed name '$OLD_FLOW' in CLAUDE.md:3 — edit by hand" "$OUT"
+check  "removed-name-claude-local" "WARN removed name '$OLD_WRITER' in CLAUDE.local.md:1" "$OUT"
+check  "removed-name-override" "WARN removed name '$OLD_VERIFY' in AGENTS.override.md:2" "$OUT"
+check  "removed-name-dot-claude-md" "WARN removed name 'install task""-flow' in .claude/CLAUDE.md:1" "$OUT"
+check  "removed-name-nested-rule" "WARN removed name '$OLD_EXEC' in .claude/rules/deep/er/nested.md:1" "$OUT"
+absent "removed-name-own-rule-exempt" ".claude/rules/sdlc.md" "$OUT"
+absent "removed-name-only-markdown" "notes.txt" "$OUT"
+absent "removed-name-not-a-blocker" "^MISS " "$OUT"
+rm -rf "$T"
+
+# the docs pointer in sdlc.local.md
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+OUT="$(run)"
+check  "docs-pointer-absent-warns" "WARN docs pointer not set — /cc-tuner:setup install docs" "$OUT"
+absent "docs-pointer-absent-no-miss" "^MISS " "$OUT"
+mkdir -p "$R/.claude/rules"; printf '# deltas\n\nboard: 3\n' > "$R/.claude/rules/sdlc.local.md"
+check  "docs-pointer-no-line-warns" "docs pointer not set" "$(run)"
+printf '# deltas\ndocs: none\n' > "$R/.claude/rules/sdlc.local.md"
+OUT="$(run)"
+check  "docs-pointer-none-ok" "ok   docs pointer: none" "$OUT"
+absent "docs-pointer-none-quiet" "docs pointer not set" "$OUT"
+printf 'docs: https://docs.example.org/guide (entry intro)\n' > "$R/.claude/rules/sdlc.local.md"
+check  "docs-pointer-url-ok" "ok   docs pointer: https://docs.example.org/guide" "$(run)"
+printf 'docs: docs/guide (entry README.md)\n' > "$R/.claude/rules/sdlc.local.md"
+OUT="$(run)"; rc=$?
+check  "docs-pointer-dangling-misses" "MISS docs pointer names docs/guide, which does not exist" "$OUT"
+[ $rc -eq 1 ] && echo "PASS docs-pointer-dangling-rc1" || { echo "FAIL docs-pointer-dangling-rc1 (rc=$rc)"; fails=1; }
+mkdir -p "$R/docs/guide"
+OUT="$(run)"
+check  "docs-pointer-path-ok" "ok   docs pointer: docs/guide" "$OUT"
+absent "docs-pointer-path-no-miss" "^MISS " "$OUT"
+rm -rf "$T"
+
+# Codex parity facts: which AGENTS.md files Codex says it loads here, asked without a model call
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok; prompt_input "$RP" "$RP/sub"; codexstub 0
+mkdir -p "$R/sub"
+OUT="$(run "$R/sub")"
+check  "codex-lists-loaded-agents-files" "ok   codex loads AGENTS.md from: $RP, $RP/sub" "$OUT"
+absent "codex-global-heading-not-a-project-file" "from: .*global" "$OUT"
+check  "codex-asked-in-the-repo-root" "^$RP$" "$(cat "$T/codex-cwd")"
+prompt_input; codexstub 0
+check  "codex-none-warns" "WARN codex loads no AGENTS.md here" "$(run)"
+CODEX_DEBUG_PRE="sleep 30"; codexstub 0; NET_TIMEOUT=1; start=$SECONDS
+OUT="$(run)"
+check  "codex-hung-warns" "WARN codex debug prompt-input did not answer" "$OUT"
+[ $((SECONDS - start)) -lt 10 ] && echo "PASS codex-hung-bounded" || { echo "FAIL codex-hung-bounded ($((SECONDS - start))s)"; fails=1; }
+CODEX_DEBUG_PRE=""; NET_TIMEOUT=""
+rm -f "$STUB/codex"
+OUT="$(run)"
+check  "codex-absent-skips-parity" "codex not on PATH — parity facts skipped" "$OUT"
+absent "codex-absent-no-parity-row" "codex loads" "$OUT"
+rm -rf "$T"
+
+# a clean fixture prints none of the new findings
+mkenv; tool git; tool jq; tool python3; ghstub "'project'"; tuner 0.29.0 user; marketplace_cc_tuner
+mkdir -p "$R/.claude/rules"; cat "$TEMPLATE" > "$R/.claude/rules/sdlc.md"; printf 'docs: none\n' > "$R/.claude/rules/sdlc.local.md"
+PATH="$ORIG_PATH" python3 "$PLUGIN_SRC/scripts/agent-rules-setup.py" install --repo "$R" >/dev/null
+OUT="$(run)"
+for pat in "is behind" "could not be read" "restart the session" "agent-rules block:" "leftover" "removed name" "docs pointer not set" "which does not exist" "codex loads no AGENTS.md"; do
+  absent "clean-fixture-no-$pat" "$pat" "$OUT"
+done
+check  "clean-fixture-version-ok" "ok   cc-tuner 0.29.0 (user) is current" "$OUT"
+check  "clean-fixture-agent-rules-ok" "ok   agent-rules block" "$OUT"
+check  "clean-fixture-docs-ok" "ok   docs pointer: none" "$OUT"
 rm -rf "$T"
 
 exit $fails
