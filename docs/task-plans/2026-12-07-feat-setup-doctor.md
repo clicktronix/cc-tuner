@@ -54,6 +54,8 @@ Fixes: round 3 (Codex required round 3, REQUEST_CHANGES on 8e2701b) → b2f6a02 
 
 Fixes: round 4 (Codex required round 4, REQUEST_CHANGES on 63df69d) → 020117b — third finding on the pointer's format, so the (entry …) suffix is gone and the pointer is the whole value; an unreadable sdlc.local.md is MISS in doctor and an error in plan-path; plan-path's self-location ignores CDPATH — 5 new cases RED on 63df69d, GREEN here
 
+Fixes: round 5 (Codex required round 5, REQUEST_CHANGES on 301f6fa) → 9daf208 — the reader lost an empty last docs: line to $(...) trimming and passed a dangling symlink as absent; doctor used a sentinel value a real path could equal; now one sed pass with the hold space, -L before the early exit, and the error branch keyed on the exit code — 3 new cases RED on 301f6fa, GREEN here
+
 ## Verify
 - [ ] verify record for the candidate
 
