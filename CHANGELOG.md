@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.29.0](https://github.com/clicktronix/cc-tuner/compare/v0.28.0...v0.29.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* thin plugin — five skills, the rest as references ([#96](https://github.com/clicktronix/cc-tuner/issues/96)) (#97)
+
+### Features
+
+* thin plugin — five skills, the rest as references ([#96](https://github.com/clicktronix/cc-tuner/issues/96)) ([#97](https://github.com/clicktronix/cc-tuner/issues/97)) ([5b5c141](https://github.com/clicktronix/cc-tuner/commit/5b5c1419389131d68c96c8734d017c2b8eb06cd1))
+
 ## [0.28.0](https://github.com/clicktronix/cc-tuner/compare/v0.27.0...v0.28.0) (2026-12-06)
 
 
