@@ -6,8 +6,8 @@ with manual commits or publication gets a local diff or commit and its verificat
 
 Commands:
 
-- **`/cc-tuner:setup`** — check or configure the environment, companions, repository instructions,
-  delivery route, task tools, statusline and board.
+- **`/cc-tuner:setup`** — a read-only doctor by default; `install` configures the environment,
+  companions, repository instructions, delivery route, docs pointer, task tools, statusline and board.
 - **`/cc-tuner:spec`** — an approved spec and a sliced execution plan; `--groom` only records issue decisions.
 - **`/cc-tuner:run`** — implement, verify, review and deliver that plan.
 
@@ -19,15 +19,19 @@ Skills the agent loads when they apply:
 `/cc-tuner:setup` writes the always-on `.claude/rules/sdlc.md` (plugins can't ship rules files)
 and the AGENTS.md rule-loading block, copies the usage statusline script (rate-limit windows,
 context %, git, model, duration), and runs an instruction audit of `CLAUDE.md` / `AGENTS.md` on request. These were skills
-until 0.29; the old name `verify-feature` no longer exists.
+until 0.29; the old name `verify-feature` no longer exists. In 0.30 the rule was renamed from
+`task-flow.md` to `sdlc.md` (with `sdlc.local.md`) and setup's `check` mode became `doctor`; doctor
+reports the old file names until they are renamed by hand.
 
 The hooks run throughout a loaded Claude Code session, including outside `/run`. They coordinate
 peer edits and shared resources, catch common secret dumps into the transcript and clean up Bash
 background tasks on `/clear`. Scope, acknowledgements and limits are in the [plugin README](plugins/cc-tuner/README.md).
 
-Start with **`/cc-tuner:setup`**. It checks the environment, companions, repository instructions,
-the delivery route, task tools, optional statusline and board. `check` writes nothing; `install`
-applies additive repository changes and asks before rewrites or user-profile changes.
+Start with **`/cc-tuner:setup`**, which runs `doctor`: the environment, companions, plugin version,
+repository instructions and the names of removed commands in them, the delivery route, the docs pointer,
+what Codex loads, task tools, optional statusline and board, each finding with the command that fixes
+it. `doctor` writes nothing; `install` applies additive repository changes and asks before rewrites or
+user-profile changes.
 
 GitHub uses the checked `merge.sh`; GitLab and remote-less repositories use the plugin's delivery
 route; other hosts use the user's route. The tracker comes from `docs/agents/issue-tracker.md`.
@@ -46,7 +50,7 @@ discovering `AGENTS.override.md` on its own; setup does not check that. `/cc-tun
 Project rules stay in their existing canonical files.
 
 Run `/cc-tuner:setup install agent-rules` to add a short loading instruction to the repository's root
-`AGENTS.md` (or the effective `AGENTS.override.md`). Use `check` instead of `install` for a
+`AGENTS.md` (or the effective `AGENTS.override.md`). Use `doctor` instead of `install` for a
 read-only status and diff, which distinguishes a missing block from one installed too low in the
 file. Repeated installation is a no-op. Conflicting managed blocks and symlinks require inspection
 and are not overwritten. No rule index or per-repo skill is copied. The block goes at the very top,

@@ -38,11 +38,13 @@ Evidence: bash plugins/cc-tuner/tests/flow/test_plan_path.sh && bash plugins/cc-
 
 ## Slice 4 — README, glossary and the full gate agree
 Blocked by: 3
-Owned paths: README.md, plugins/cc-tuner/README.md, GLOSSARY.md
+Owned paths: README.md, plugins/cc-tuner/README.md, GLOSSARY.md, plugins/cc-tuner/tests/setup/test_profile.sh
 Deciding check: bash tests/run.sh
 Delivers: READMEs describe doctor, the SDLC rule and the breaking changes; the full gate is green
 
-- [ ] no live text names setup check or a task-flow path outside history; tests/run.sh green
+- [x] no live text names setup check or a task-flow path outside history; tests/run.sh green
+
+Evidence: bash tests/run.sh (heavy.sh) → every check green except test_profile.sh, which read the renamed "## check" section of statusline.md; fixed to "## doctor" and re-run → rc=0 @ worktree before commit
 
 ## Verify
 - [ ] verify record for the candidate

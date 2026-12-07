@@ -16,7 +16,7 @@ are references of the skill that reads them, the statusline script an asset setu
 (or AGENTS.override.md): read the repository's applicable rules before a review or change. Codex loads
 it. Claude Code loads it only where its [loading rules](https://code.claude.com/docs/en/memory#when-claude-code-reads-agentsmd) reach that file, never
 discovering AGENTS.override.md on its own; setup does not check that. `/run` and deep-review read the block directly.
-`check` is read-only. Placement rules: the root README.
+`doctor` is read-only. Placement rules: the root README.
 
 ### Instruction audit
 
@@ -30,7 +30,7 @@ otherwise by the audit alone.
 A two-line usage statusline. Plugins can't register a statusline, so the statusline node of
 `/cc-tuner:setup` copies the script to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/cc-tuner-statusline.sh`
 and wires it into the user's `settings.json` with a backup, offered rather than assumed
-(`check statusline` and `remove statusline` also exist):
+(`doctor statusline` and `remove statusline` also exist):
 
 ```
 /cc-tuner:setup install statusline

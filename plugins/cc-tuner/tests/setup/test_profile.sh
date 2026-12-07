@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory(prefix='cc-profile-') as directory:
         if custom: env['CLAUDE_CONFIG_DIR'] = str(profile)
         label = 'custom' if custom else 'default'
         before = (profile / 'settings.json').read_bytes()
-        result = run(locate + '\n' + blocks('check'), env)
+        result = run(locate + '\n' + blocks('doctor'), env)
         require(result.returncode == 0 and (profile / 'settings.json').read_bytes() == before,
                 label + '-check-read-only', result.stderr)
         result = run(locate + '\n' + blocks('install'), env)
