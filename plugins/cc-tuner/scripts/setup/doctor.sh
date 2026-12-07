@@ -572,9 +572,10 @@ EOF
   # none is the owner's answer and not checked further. The last such line wins, as for the other keys.
   docs_rc=0
   docs_val="$(bash "$PLUGIN_ROOT/scripts/setup/docs-pointer.sh" "$REPO_ROOT" 2>/dev/null)" || docs_rc=$?
-  [ "$docs_rc" -eq 0 ] || docs_val="<unreadable>"
+  if [ "$docs_rc" -ne 0 ]; then
+    bad "cannot read .claude/rules/sdlc.local.md — check its permissions or the symlink it is"
+  else
   case "$docs_val" in
-    "<unreadable>") bad "cannot read .claude/rules/sdlc.local.md — check its permissions" ;;
     "") warn "docs pointer not set — /cc-tuner:setup install docs" ;;
     none|http://*|https://*) ok "docs pointer: $docs_val" ;;
     *)
@@ -582,6 +583,7 @@ EOF
       if [ -e "$docs_path" ]; then ok "docs pointer: $docs_val"
       else bad "docs pointer names $docs_val, which does not exist — fix the docs: line in .claude/rules/sdlc.local.md (install docs offers to replace it)"; fi ;;
   esac
+  fi
 
   # --- 5f. Codex parity facts ------------------------------------------------------------------------
   # `codex debug prompt-input` builds the model input without calling a model, so it shows which AGENTS.md

@@ -10,11 +10,12 @@
 # doctor.sh reports on it; plan-path.sh spec-dir takes its first component when that is docs or wiki.
 root="${1:-.}"
 f="$root/.claude/rules/sdlc.local.md"
-[ -e "$f" ] || exit 0
+# A dangling symlink is a file that cannot be read, not an absent one.
+[ -e "$f" ] || [ -L "$f" ] || exit 0
 [ -f "$f" ] && [ -r "$f" ] || { printf 'docs-pointer: cannot read %s\n' "$f" >&2; exit 2; }
-v="$(sed -n 's/\r$//; s/^docs:[[:space:]]*//p' "$f")" || exit 2
-v="$(printf '%s\n' "$v" | tail -n 1)"
-v="${v%"${v##*[![:space:]]}"}"
+# One pass picks the last docs: line, an empty one included; nothing is lost to $(...) trimming.
+# sed only (doctor runs on a minimal PATH): the hold space keeps the last docs: line, an empty one too.
+v="$(sed -n 's/\r$//; /^docs:/h; ${x; s/^docs:[[:space:]]*//; s/[[:space:]]*$//; p;}' "$f")" || exit 2
 case "$v" in
   ""|none|http://*|https://*) ;;
   *) while [ "${v#./}" != "$v" ] && [ -n "${v#./}" ]; do v="${v#./}"; done
