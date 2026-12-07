@@ -159,7 +159,7 @@ discovers `AGENTS.override.md` on its own; the parity node (1b) compares what ea
 Every supported agent has to reach the same repository rules through its own entry files. Run
 `codex debug prompt-input x` from where Codex sessions start (no model call): its project instruction
 blocks are what Codex actually receives, and doctor's `codex receives project instructions from:` line
-names their directories. For Claude Code, ask the user to run `/context` and paste its Memory files;
+names their directories. For Claude Code, ask the user to run `/context all` and paste its Memory files;
 until they do, report that side as not observed and list only what its documented entry files reach. List where the repository's
 rules live (root and nested `AGENTS.md`, `CLAUDE.md`, `.claude/rules`, the docs pointer's folder) and
 check each location against [agent-entry-files.md](references/agent-entry-files.md). Report, per
@@ -214,7 +214,8 @@ once whether the project keeps its documentation in a folder or at a URL, then a
 or `docs: none` when there is none, to `sdlc.local.md`. A valid line already there is the repository's
 answer: keep it. When doctor reports the path missing, show the line and replace it only after the
 user confirms the new answer. Agents find the pointer through the SDLC rule and start from the
-folder's README or index; `plan-path.sh spec-dir` puts specs under it when it names `docs/` or `wiki/`.
+folder's README or index. When the pointer starts with `docs/` or `wiki/`, `plan-path.sh spec-dir` takes
+that root for specs (`<root>/PLANS`), not the pointed folder itself.
 
 ### 4. Session env
 

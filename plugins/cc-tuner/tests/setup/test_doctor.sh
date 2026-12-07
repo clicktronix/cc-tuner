@@ -818,6 +818,13 @@ LSCMD="sleep 30"; NET_TIMEOUT=1; start=$SECONDS
 OUT="$(run)"
 check  "version-hung-remote-warns" "the newest release could not be read" "$OUT"
 [ $((SECONDS - start)) -lt 10 ] && echo "PASS version-hung-remote-bounded" || { echo "FAIL version-hung-remote-bounded ($((SECONDS - start))s)"; fails=1; }
+# the deadline reaches what the command started, not only its own PID
+printf '#!/bin/bash\n: > "%s"\n(exec -a cctunerprobe%s sleep 30) &\nwait\n' "$T/ls-child-started" "$$" > "$T/ls-child"; LSCMD="bash $T/ls-child"; NET_TIMEOUT=1
+run >/dev/null; sleep 0.5
+[ -f "$T/ls-child-started" ] && echo "PASS version-hung-remote-probe-ran" || { echo "FAIL version-hung-remote-probe-ran"; fails=1; }
+if PATH="$ORIG_PATH" pgrep -f "cctunerprobe$$" >/dev/null 2>&1; then
+  echo "FAIL version-hung-remote-no-orphans"; fails=1; PATH="$ORIG_PATH" pkill -f "cctunerprobe$$"
+else echo "PASS version-hung-remote-no-orphans"; fi
 LSCMD=""; NET_TIMEOUT=""
 # no marketplace entry: nothing to ask, nothing to compare
 marketplaces '[]'; LSCMD="false"
@@ -885,7 +892,7 @@ printf 'Intro.\nRun %s when done.\n' "$OLD_EXEC" > "$R/AGENTS.md"
 printf 'one\ntwo\nthree uses %s here\n' "$OLD_FLOW" > "$R/CLAUDE.md"
 printf 'use the %s skill\n' "$OLD_WRITER" > "$R/CLAUDE.local.md"
 printf 'x\n%s\n' "$OLD_VERIFY" > "$R/AGENTS.override.md"
-printf 'run install task''-flow first\n' > "$R/.claude/CLAUDE.md"
+printf 'run install task''-flow first\nthen /cc-tuner:setup che''ck\n' > "$R/.claude/CLAUDE.md"
 printf 'nested %s\n' "$OLD_EXEC" > "$R/.claude/rules/deep/er/nested.md"
 printf '<!-- %s v0.1.0 â€” old marker -->\n%s\n' "$OLD_FLOW" "$OLD_EXEC" > "$R/.claude/rules/sdlc.md"
 printf 'not markdown %s\n' "$OLD_EXEC" > "$R/.claude/rules/deep/notes.txt"
@@ -895,6 +902,7 @@ check  "removed-name-claude-md" "WARN removed name '$OLD_FLOW' in CLAUDE.md:3 â€
 check  "removed-name-claude-local" "WARN removed name '$OLD_WRITER' in CLAUDE.local.md:1" "$OUT"
 check  "removed-name-override" "WARN removed name '$OLD_VERIFY' in AGENTS.override.md:2" "$OUT"
 check  "removed-name-dot-claude-md" "WARN removed name 'install task""-flow' in .claude/CLAUDE.md:1" "$OUT"
+check  "removed-name-namespaced-setup-mode" "WARN removed name 'cc-tuner:setup che""ck' in .claude/CLAUDE.md:2" "$OUT"
 check  "removed-name-nested-rule" "WARN removed name '$OLD_EXEC' in .claude/rules/deep/er/nested.md:1" "$OUT"
 absent "removed-name-own-rule-exempt" ".claude/rules/sdlc.md" "$OUT"
 absent "removed-name-only-markdown" "notes.txt" "$OUT"

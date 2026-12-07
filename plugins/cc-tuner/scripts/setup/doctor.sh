@@ -44,12 +44,16 @@ bounded() {
   local secs="$1" out="$2" pid ticks=0 limit
   shift 2
   limit=$((secs * 5))
+  # Its own process group (job control on for this one job), so the deadline reaches what the command
+  # started too: git ls-remote leaves a transport helper behind when only its own PID is killed.
+  set -m
   "$@" >"$out" 2>"$out.err" &
   pid=$!
+  set +m
   while kill -0 "$pid" 2>/dev/null; do
     if [ "$ticks" -ge "$limit" ]; then
-      # TERM, then KILL: a child that ignores TERM must not hold doctor past its deadline.
-      kill "$pid" 2>/dev/null; sleep 0.2; kill -9 "$pid" 2>/dev/null
+      # TERM, then KILL, to the whole group: a child that ignores TERM must not outlive the deadline.
+      kill -TERM -- "-$pid" 2>/dev/null; sleep 0.2; kill -KILL -- "-$pid" 2>/dev/null
       { wait "$pid"; } 2>/dev/null
       return 124
     fi
