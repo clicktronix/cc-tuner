@@ -48,6 +48,8 @@ Evidence: bash tests/run.sh (heavy.sh) → every check green except test_profile
 
 Fixes: round 1 (Codex required round 1, REQUEST_CHANGES on 8491a70) → b89667b — codex row named AGENTS.md and the repo root instead of the directories Codex reports from where doctor runs; a failed ls-remote's partial tags trusted and TERM-only kill; restart advised for a newer session; trailing-newline blind compare; bare removed names flagged other plugins and missed /cc-tuner:plan; symlinked rule dirs and task-flow.local.md not scanned; doctor and plan-path read the docs pointer differently; install docs could not replace an invalid pointer; a Task-flow heading and the issue's spec path left behind — 10 new test_doctor/plan-path cases RED on 8491a70, GREEN here
 
+Fixes: round 2 (Codex required round 2, REQUEST_CHANGES on 5acc294) → 769039e — second finding of three classes, so each got one owner: scripts/setup/docs-pointer.sh reads the pointer for doctor and plan-path; removed names match as whole names in doctor and 5c; Codex directories come only from a block's first line with stderr kept out of the JSON; the rule install copies and compares bytes; the parity node asks for /context instead of assuming it — 5 new cases RED on 5acc294, GREEN here
+
 ## Verify
 - [ ] verify record for the candidate
 
