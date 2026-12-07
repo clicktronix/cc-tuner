@@ -47,6 +47,27 @@ _Avoid_: lock
 The plan a session is running, kept from its first claim until the run ends.
 _Avoid_: run marker, run flag
 
+## Setup
+
+**SDLC rule**:
+The rule setup installs as `.claude/rules/sdlc.md`, with the repository's own deltas in
+`sdlc.local.md`: branch, commit, PR, review, merge, cleanup and where the documentation lives.
+_Avoid_: task-flow rule (its name before 0.30)
+
+**Doctor**:
+Setup's read-only mode: it reports what is missing, outdated or unreachable and names the install
+command that fixes each finding.
+_Avoid_: check (its name before 0.30), audit
+
+**Docs pointer**:
+The `docs:` line of `sdlc.local.md`: the path of the project's documentation and its entry page,
+or `none`.
+_Avoid_: docs link, docs section
+
+**Instruction parity**:
+Every supported agent reaches the same repository rules through its own documented entry files.
+_Avoid_: rule sync
+
 ## Design records
 
 **Visual spec**:

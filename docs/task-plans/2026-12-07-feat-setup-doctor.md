@@ -1,0 +1,45 @@
+# Setup doctor and the SDLC rule — plan
+
+**Spec:** docs/PLANS/2026-12-07-setup-doctor.md
+**Branch:** feat/setup-doctor
+
+## Slice 1 — The rule is the SDLC rule everywhere
+Blocked by: none
+Owned paths: plugins/cc-tuner/assets/task-flow, plugins/cc-tuner/assets/sdlc, plugins/cc-tuner/skills/run, plugins/cc-tuner/skills/spec, plugins/cc-tuner/skills/setup/references, plugins/cc-tuner/scripts/setup/route.sh, plugins/cc-tuner/scripts/setup/companion.sh, plugins/cc-tuner/tests/setup/test_route.sh, plugins/cc-tuner/tests/setup/test_companion.sh, plugins/cc-tuner/tests/setup/test_prereq.sh, plugins/cc-tuner/tests/setup/setup-manual-checks.md, plugins/cc-tuner/tests/contract, tests/scenarios
+Deciding check: bash plugins/cc-tuner/tests/setup/test_route.sh && bash plugins/cc-tuner/tests/setup/test_companion.sh && bash plugins/cc-tuner/tests/contract/test_contract.sh
+Delivers: setup installs .claude/rules/sdlc.md and sdlc.local.md, and every reader of the local file names sdlc.local.md
+
+- [ ] assets/sdlc/rule.template.md carries cc-tuner:sdlc v0.30.0; setup's node and reference are sdlc / sdlc-rule.md; run/references/sdlc.md replaces task-flow.md
+- [ ] route.sh, companion.sh, spec, run, board, hosts, companions and delivery-route name sdlc.local.md; scenarios point at sdlc.md with the provenance note
+
+## Slice 2 — doctor.sh reports what is behind, stale, leftover or unreachable
+Blocked by: 1
+Owned paths: plugins/cc-tuner/scripts/setup/doctor.sh, plugins/cc-tuner/assets/removed-names.txt, plugins/cc-tuner/tests/setup/test_doctor.sh, tests/run.sh
+Deciding check: bash plugins/cc-tuner/tests/setup/test_doctor.sh
+Delivers: doctor prints version, restart, agent-rules, SDLC rule, leftover, removed-name, docs-pointer and codex-loads rows, each with its fix
+
+- [ ] each new row is watched failing in test_doctor.sh before it exists, then passes; a clean fixture prints none of them
+- [ ] tests/run.sh 5c and doctor.sh read assets/removed-names.txt
+
+## Slice 3 — setup speaks doctor, parity and docs
+Blocked by: 2
+Owned paths: plugins/cc-tuner/skills/setup/SKILL.md, plugins/cc-tuner/skills/setup/references/agent-entry-files.md, plugins/cc-tuner/scripts/plan-path.sh, plugins/cc-tuner/tests/flow/test_plan_path.sh
+Deciding check: bash plugins/cc-tuner/tests/flow/test_plan_path.sh && bash plugins/cc-tuner/tests/contract/test_contract.sh
+Delivers: /cc-tuner:setup doctor is the default read-only mode with the parity and docs nodes; install docs writes the pointer plan-path.sh reads
+
+- [ ] modes doctor|install|remove, no check, no node 7; parity node uses agent-entry-files.md; install docs writes docs: into sdlc.local.md
+- [ ] plan-path.sh takes a local docs: path as the spec root
+
+## Slice 4 — README, glossary and the full gate agree
+Blocked by: 3
+Owned paths: README.md, plugins/cc-tuner/README.md, GLOSSARY.md
+Deciding check: bash tests/run.sh
+Delivers: READMEs describe doctor, the SDLC rule and the breaking changes; the full gate is green
+
+- [ ] no live text names setup check or a task-flow path outside history; tests/run.sh green
+
+## Verify
+- [ ] verify record for the candidate
+
+## Deliver
+- [ ] PR merged after required review and green CI
