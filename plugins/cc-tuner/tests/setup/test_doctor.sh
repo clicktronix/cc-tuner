@@ -934,6 +934,10 @@ printf 'docs: docs/guide\ndocs: docs/missing\n' > "$R/.claude/rules/sdlc.local.m
 check  "docs-pointer-last-line-wins" "MISS docs pointer names docs/missing" "$(run)"
 printf 'docs: ./none\n' > "$R/.claude/rules/sdlc.local.md"
 check  "docs-pointer-dot-none-is-a-path" "MISS docs pointer names ./none, which does not exist" "$(run)"
+mkdir -p "$R/docs guide"; printf 'docs: docs guide (entry index.md)\n' > "$R/.claude/rules/sdlc.local.md"
+check  "docs-pointer-keeps-spaces" "ok   docs pointer: docs guide" "$(run)"
+printf 'docs: ./\n' > "$R/.claude/rules/sdlc.local.md"
+check  "docs-pointer-dot-slash-is-the-root" "ok   docs pointer: \.$" "$(run)"
 absent "docs-pointer-path-no-miss" "^MISS " "$OUT"
 rm -rf "$T"
 

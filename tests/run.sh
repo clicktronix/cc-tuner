@@ -192,15 +192,24 @@ while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in ''|'#'*) continue ;; esac
   removed_names+=("$line")
 done < "$PLUGIN/assets/removed-names.txt"
-for pat in 'assets/delegate' 'skills/smoke-verify/' 'skills/task-flow/' '../task-flow/' 'skills/agent-rules/' \
-           'skills/statusline/' 'skills/claude-md-writer/' 'skills/verify-feature/' 'claude-md-writer' 'verify-feature' \
-           "${removed_names[@]}"; do
+# Path prefixes are matched literally (skills/task-flow/SKILL.md is still that path); names, from the
+# shared list plus the two bare skill names this tree once used, as whole names, as doctor.sh does:
+# codex-tuner:verify-feature is another plugin's.
+for entry in 'path:assets/delegate' 'path:skills/smoke-verify/' 'path:skills/task-flow/' 'path:../task-flow/' \
+             'path:skills/agent-rules/' 'path:skills/statusline/' 'path:skills/claude-md-writer/' \
+             'path:skills/verify-feature/' 'name:claude-md-writer' 'name:verify-feature' \
+             "${removed_names[@]/#/name:}"; do
+  kind="${entry%%:*}"; pat="${entry#*:}"
   for f in $(grep -rlF --exclude=removed-names.txt --exclude-dir=eval "$pat" "$PLUGIN" "$ROOT/README.md" 2>/dev/null || true); do
     history='^$'
     case "$f" in */README.md) history='replace|removed|old |superseded|predates|no longer' ;; esac
-    # A whole name only, as doctor.sh matches it: codex-tuner:verify-feature is another plugin's name.
-    pat_re="$(printf '%s' "$pat" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
-    if grep -E "(^|[^A-Za-z0-9_:-])$pat_re($|[^A-Za-z0-9_:-])" "$f" | grep -qvE "$history"; then
+    if [ "$kind" = path ]; then
+      hits="$(grep -F "$pat" "$f")"
+    else
+      pat_re="$(printf '%s' "$pat" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
+      hits="$(grep -E "(^|[^A-Za-z0-9_:-])$pat_re($|[^A-Za-z0-9_:-])" "$f")"
+    fi
+    if [ -n "$hits" ] && printf '%s\n' "$hits" | grep -qvE "$history"; then
       bad "${f#$ROOT/} still instructs the use of '$pat' (removed)"
       removed_hits=$((removed_hits + 1))
     fi

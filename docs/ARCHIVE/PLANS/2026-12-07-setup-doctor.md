@@ -27,8 +27,8 @@ scripts report facts and the agents are observed, never modelled.
     <file>:<line>"; `tests/run.sh` 5c reads the same list for the plugin tree;
   - the docs pointer (`docs:` in `sdlc.local.md`): absent → WARN `install docs`; a path that does not
     exist → MISS; a URL or `none` → ok;
-  - Codex parity facts: when `codex` is on PATH, the instruction files in `codex debug prompt-input`
-    (no model call) are listed beside the repository's rule locations.
+  - Codex parity facts: when `codex` is on PATH, the directories named by the project instruction
+    blocks of `codex debug prompt-input` (no model call); the parity node compares the blocks' content.
 - *Judgement half — setup nodes.* New node **instruction parity**: the reader compares the files Codex
   loads (doctor's prompt-input row) and what Claude Code loads in this session with where the rules
   live, using `setup/references/agent-entry-files.md` (one row per agent: documented entry files and

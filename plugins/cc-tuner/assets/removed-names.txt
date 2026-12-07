@@ -14,3 +14,4 @@ install task-flow
 setup check
 /cc-tuner:plan
 /cc-tuner:smoke-verify
+/cc-tuner:smoke-verify-setup
