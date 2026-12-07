@@ -20,17 +20,21 @@ Owned paths: plugins/cc-tuner/scripts/setup/doctor.sh, plugins/cc-tuner/assets/r
 Deciding check: bash plugins/cc-tuner/tests/setup/test_doctor.sh
 Delivers: doctor prints version, restart, agent-rules, SDLC rule, leftover, removed-name, docs-pointer and codex-loads rows, each with its fix
 
-- [ ] each new row is watched failing in test_doctor.sh before it exists, then passes; a clean fixture prints none of them
-- [ ] tests/run.sh 5c and doctor.sh read assets/removed-names.txt
+- [x] each new row is watched failing in test_doctor.sh before it exists, then passes; a clean fixture prints none of them
+- [x] tests/run.sh 5c and doctor.sh read assets/removed-names.txt
+
+Evidence: bash plugins/cc-tuner/tests/setup/test_doctor.sh → rc=0, 294 PASS (39 new cases RED before the rows); removed-names mutation (drop cc-tuner:task-flow) → "FAIL removed-name-claude-md"; real doctor in cc-tuner and waymark reads ls-remote 0.29.0 and codex prompt-input @ worktree before commit
 
 ## Slice 3 — setup speaks doctor, parity and docs
 Blocked by: 2
-Owned paths: plugins/cc-tuner/skills/setup/SKILL.md, plugins/cc-tuner/skills/setup/references/agent-entry-files.md, plugins/cc-tuner/scripts/plan-path.sh, plugins/cc-tuner/tests/flow/test_plan_path.sh
+Owned paths: plugins/cc-tuner/skills/setup/SKILL.md, plugins/cc-tuner/skills/setup/references, plugins/cc-tuner/assets/sdlc, plugins/cc-tuner/tests/contract, plugins/cc-tuner/tests/flow/test_peers.sh, plugins/cc-tuner/skills/setup/references/agent-entry-files.md, plugins/cc-tuner/scripts/plan-path.sh, plugins/cc-tuner/tests/flow/test_plan_path.sh
 Deciding check: bash plugins/cc-tuner/tests/flow/test_plan_path.sh && bash plugins/cc-tuner/tests/contract/test_contract.sh
 Delivers: /cc-tuner:setup doctor is the default read-only mode with the parity and docs nodes; install docs writes the pointer plan-path.sh reads
 
-- [ ] modes doctor|install|remove, no check, no node 7; parity node uses agent-entry-files.md; install docs writes docs: into sdlc.local.md
-- [ ] plan-path.sh takes a local docs: path as the spec root
+- [x] modes doctor|install|remove, no check, no node 7; parity node uses agent-entry-files.md; install docs writes docs: into sdlc.local.md
+- [x] plan-path.sh takes a local docs: path as the spec root
+
+Evidence: bash plugins/cc-tuner/tests/flow/test_plan_path.sh && bash plugins/cc-tuner/tests/contract/test_contract.sh → 0 FAIL (spec-dir-follows-docs-pointer RED first); test_peers rc=0 @ worktree before commit
 
 ## Slice 4 — README, glossary and the full gate agree
 Blocked by: 3

@@ -153,6 +153,16 @@ check  "spec-dir-uses-wiki-root" "wiki/PLANS" "$(run "$R9" spec-dir)"
 ( cd "$R9" && git checkout -q --detach )
 check  "spec-dir-needs-no-branch" "wiki/PLANS" "$(run "$R9" spec-dir)"
 
+# The docs pointer in sdlc.local.md names the documentation root; a docs/ or wiki/ pointer decides the
+# spec root over the guess, any other path leaves the guess alone (the plan grammar knows only the two).
+mkdir -p "$R9/.claude/rules"
+printf 'docs: docs/handbook (entry README.md)\n' > "$R9/.claude/rules/sdlc.local.md"
+check  "spec-dir-follows-docs-pointer"        "docs/PLANS" "$(run "$R9" spec-dir)"
+printf 'docs: documentation\n' > "$R9/.claude/rules/sdlc.local.md"
+check  "spec-dir-ignores-other-docs-pointer"  "wiki/PLANS" "$(run "$R9" spec-dir)"
+printf 'docs: none\n' > "$R9/.claude/rules/sdlc.local.md"
+check  "spec-dir-ignores-none-pointer"        "wiki/PLANS" "$(run "$R9" spec-dir)"
+
 OUT="$(run "$R" bogus)"
 check "unknown-mode-fails" "usage:" "$OUT"
 

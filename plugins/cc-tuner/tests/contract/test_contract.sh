@@ -479,7 +479,10 @@ need "setup-companions-drives-companion-sh" 'companion.sh' "$COMPANIONS_REF"
 need "setup-companions-asks-per-plugin"     'multiSelect' "$COMPANIONS_REF"
 need "setup-companions-records-optout"      'cc-tuner-review: none:' "$COMPANIONS_REF"
 need "setup-declares-the-settings-write"    'enabledPlugins' "$SETUP"
-need "setup-codex-audit-gated-on-codex"     'companion.sh codex' "$SETUP"
+need "setup-modes-are-doctor-install-remove" "argument-hint: '[doctor|install|remove]" "$SETUP"
+need "setup-parity-node-uses-entry-files"   '(references/agent-entry-files.md)' "$SETUP"
+need "setup-docs-node-writes-the-pointer"   'docs: <path|url> (entry <page>)' "$SETUP"
+if grep -q '^### 7\. Codex audit' "$SETUP"; then echo "FAIL setup-codex-audit-node-is-gone"; fails=1; else echo "PASS setup-codex-audit-node-is-gone"; fi
 # install-hint.sh is gone: one owner of the hint, and no prose or script points at the old one.
 if [ ! -e "$ROOT/plugins/cc-tuner/scripts/setup/install-hint.sh" ]; then echo "PASS install-hint-script-is-gone"; else echo "FAIL install-hint-script-is-gone"; fails=1; fi
 if grep -rqF 'install-hint' "$ROOT/plugins/cc-tuner/scripts" "$ROOT/plugins/cc-tuner/skills" "$ROOT/plugins/cc-tuner/commands" 2>/dev/null; then

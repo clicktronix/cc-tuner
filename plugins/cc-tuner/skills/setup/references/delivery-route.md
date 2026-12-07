@@ -12,7 +12,7 @@ call that uses `$HOST`, `$ROOT`, `$LOCAL`, `$PLUGIN` or `$ROUTE`; it is read-onl
 ## Contents
 
 - [Locate the host and the file](#locate-the-host-and-the-file)
-- [check](#check)
+- [doctor](#doctor)
 - [install](#install)
 - [Verification](#verification)
 
@@ -33,7 +33,7 @@ echo "host: $HOST"
 For `ambiguous`, select the task's destination with `CC_TUNER_REMOTE=<remote>` and repeat Locate.
 If it is unknown, defer this node while independent setup continues.
 
-## check
+## doctor
 
 Write nothing. `bash "$ROUTE" check "$HOST" "$ROOT"` prints one word (with a host or two counts), and its
 exit code matches:

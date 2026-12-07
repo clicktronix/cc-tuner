@@ -20,7 +20,7 @@ command -v jq >/dev/null || { echo "ERROR: jq is required"; exit 1; }
 COMMAND="bash $(printf '%s' "$DEST" | jq -Rrs @sh)"
 ```
 
-## check
+## doctor
 
 Report the script and command in this profile. Write nothing.
 

@@ -3,7 +3,7 @@
 # SDLC — invariants
 
 Procedures belong to `/cc-tuner:spec` and `/cc-tuner:run`. Where `sdlc.local.md` conflicts with this
-file, the local file wins.
+file, the local file wins; its `docs:` line says where the project's documentation lives.
 
 ## Never
 
@@ -66,6 +66,6 @@ One commit = one logical change; squash-on-merge collapses a WIP chain.
   that closes it; a partial `Refs` merge returns it to In Progress.
   With `board: none`, skip project commands.
 - **Verification is a link, not a transcript.** Point at the green CI run; command output stays in
-  the logs, where it does not bury the part a human has to read.
+  the logs.
 - Match the body's length to the change. Say what changed, why, and what is still open. A one-file
   fix does not need sections.

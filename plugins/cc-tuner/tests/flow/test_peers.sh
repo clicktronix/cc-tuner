@@ -352,7 +352,7 @@ check  "start-line-on-resume" "cc-tuner: live peers:" "$(cat "$W/api.log")"
 equals "record-resume-adopts-the-tombstone" "number" "$(e2e_rec ".acks[\"$KEY\"] | type")"
 
 script '{"when": "", "calls": []}'
-e2e "$RB" --session-id 00000000-0000-4000-8000-0000000000e4 "/cc-tuner:setup check"
+e2e "$RB" --session-id 00000000-0000-4000-8000-0000000000e4 "/cc-tuner:setup doctor"
 check  "start-line-on-a-slash-command" "cc-tuner: live peers:" "$(cat "$W/api.log")"
 
 script '{"when": "after-clear", "calls": []}' "$(jq -nc '{when: "", calls: [{name: "Bash", input: {command: "CC_TUNER_ACK=0000abcd git status"}}]}')"

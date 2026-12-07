@@ -10,7 +10,7 @@ Rerun **Locate** at the start of each Bash call; shell variables do not persist 
 ## Contents
 
 - [Locate the template and the repo](#locate-the-template-and-the-repo)
-- [check](#check)
+- [doctor](#doctor)
 - [install](#install)
 - [Verification](#verification)
 
@@ -30,7 +30,7 @@ RENDERED=$(cat "$SRC") || { echo "ERROR: cannot read $SRC"; exit 1; }
 
 The template carries no substitution tokens; it installs verbatim.
 
-## check
+## doctor
 
 - No `$DEST` → report "not installed".
 - `$DEST` exists → print its first line (the marker). If the file content equals `$RENDERED` →

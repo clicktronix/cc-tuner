@@ -1,16 +1,17 @@
 ---
 description: Check or configure cc-tuner for this repository; report changes and remaining setup steps.
-argument-hint: '[check|install|remove] [companions|agent-rules|sdlc|task-tools|heavy-commands|statusline|board|delivery-route]'
+argument-hint: '[doctor|install|remove] [companions|agent-rules|parity|sdlc|docs|task-tools|heavy-commands|statusline|board|delivery-route]'
 allowed-tools: Bash, Read, Write, Edit, AskUserQuestion, Skill
 disable-model-invocation: true
 ---
 
 # /cc-tuner:setup
 
-Parse `$ARGUMENTS`. The mode is `check` (default), `install`, or `remove`; `remove` applies only to
+Parse `$ARGUMENTS`. The mode is `doctor` (default), `install`, or `remove`; `remove` applies only to
 the statusline. An optional node name limits the run to that node and its dependencies.
 
-`check` writes nothing. An explicit `install` request authorises **additive** repository edits (a
+`doctor` writes nothing and names, for each finding, the command that fixes it. Any other mode,
+`check` included (renamed `doctor` in 0.30), is unknown: list the three and stop. An explicit `install` request authorises **additive** repository edits (a
 block between markers, a new file, a missing key) and nothing more. Rewriting the repository's own
 instructions is not additive: node 2 has its own confirmation.
 
@@ -58,13 +59,14 @@ nodes that depend on it; the rest still run and report.
 | 0b | testing runbook | — | in install mode, missing commands/services/limits appended to an existing runbook, never a new document; after the owner approves it, `.claude/cc-tuner/heavy-commands` |
 | 0c | companions | 0, after 0b | in install mode, after one per-plugin confirmation: user-scope `claude plugin install` / `enable`, which write `enabledPlugins` in `$SETTINGS`; a declined `cc-codex-triage` adds one line to `sdlc.local.md` |
 | 1 | agent-rules discovery | 0 | one marked block in the root `AGENTS.md` (or a non-empty `AGENTS.override.md`) |
+| 1b | instruction parity | 0, 1 | nothing |
 | 2 | instruction cleanup | 1 | `AGENTS.md` / `CLAUDE.md` / `.claude/rules/*` — only on confirmation; keeps the block first |
 | 3 | SDLC rule | 0 | `.claude/rules/sdlc.md`, `sdlc.local.md` |
 | 3b | delivery route | 0 (its `host:` line), 3 | one short key block between `cc-tuner:delivery-route` markers in `sdlc.local.md`, written by `route.sh`; nothing on `github` |
+| 3c | docs | 3 | in install mode, one `docs:` line in `sdlc.local.md` |
 | 4 | session env | 0, after 0c | `$SETTINGS` — up to two `env` keys |
 | 5 | statusline | 0, after 0c; serialised after 4 | `$SETTINGS`, `$CONFIG_DIR/cc-tuner-statusline.sh` |
 | 6 | board wiring | 3, `gh` auth, a repository that uses a board | `sdlc.local.md` cached field IDs |
-| 7 | Codex audit | every applied node, and 0c's result | nothing |
 
 Nodes 0c, 4 and 5 all write `$SETTINGS`, in that order. Never do two of them in one Bash call, and
 re-read the file right before each patch.
@@ -97,7 +99,7 @@ and credentials a run needs. Compare that with what the runners define and what
 `cc-tuner:verify` needs at run time: a command it cannot know, a service it cannot start, an
 environment limit it cannot guess.
 
-In `check` mode report **found: <files>** or **none found**, plus the gaps. In `install` mode append
+In `doctor` mode report **found: <files>** or **none found**, plus the gaps. In `install` mode append
 the missing commands, service requirements and environment limits to an existing runbook, as a diff.
 When no runbook exists, report the gaps and go on: this node never creates a testing document.
 
@@ -110,7 +112,7 @@ test id, `TEST_PATH=y`, a flag's non-numeric value) makes it focused; a number a
 `make -j4 check` slips past and `pytest -k=x` is refused: a guard against forgetting, with
 `CC_TUNER_ACK` as the way past a wrong refusal.
 
-In `check` mode report **list present (N entries)** or **list missing**, and name suggested entries it
+In `doctor` mode report **list present (N entries)** or **list missing**, and name suggested entries it
 lacks.
 
 In `install` mode propose the commands that run a whole suite or build, the e2e suite, and every
@@ -138,7 +140,7 @@ Codex does not load `.claude/rules` by itself, so the root instruction file has 
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/agent-rules-setup.py" check --repo .
 ```
 
-Use `install` instead of `check` in install mode. Exit 1 in check mode means the file needs an
+Use `install` instead of `check` in install mode. Exit 1 in doctor mode means the file needs an
 edit, and the last line says which: `MISSING` (no block), `PRESENT BUT NOT FIRST` (the block sits
 below prose the instruction budget can truncate) or `OUTDATED` (the block differs from the bundled
 text). Exit 2 means several blocks, a symlink, or an operational error: inspect it; do not overwrite
@@ -151,6 +153,17 @@ A changed block reaches Codex only in a fresh Codex session: say so.
 Claude Code loads the block only where its [loading rules](https://code.claude.com/docs/en/memory#when-claude-code-reads-agentsmd) reach that file, and never
 discovers `AGENTS.override.md` on its own; setup does not check that. Say so once. `/cc-tuner:run`
 (before its first slice) and deep-review read the block's file directly.
+
+### 1b. Instruction parity
+
+Every supported agent has to reach the same repository rules through its own entry files. Doctor's
+`codex loads AGENTS.md from:` line is what Codex actually receives (`codex debug prompt-input`, no
+model call); this session's own context shows what Claude Code loaded. List where the repository's
+rules live (root and nested `AGENTS.md`, `CLAUDE.md`, `.claude/rules`, the docs pointer's folder) and
+check each location against [agent-entry-files.md](references/agent-entry-files.md). Report, per
+agent, every rule location it cannot reach by its documented entry files or by the agent-rules block,
+and name the fix: the block (node 1), an import, or moving the rule. Writes nothing; when Codex is
+not on PATH the row says so and lists only the documented facts.
 
 ### 2. Instruction cleanup
 
@@ -165,7 +178,7 @@ stays first, byte for byte, with no per-repository skill or pointer table beside
 **This node rewrites canonical instructions, so the install rule above does not cover it.** Always
 show the full diff. Ask for confirmation only when the user's request did not already authorise a
 reorganisation, or when the diff resolves a contradiction between two rules by choosing one. A
-declined diff leaves every file untouched; the later nodes still run. In `check` mode, report what
+declined diff leaves every file untouched; the later nodes still run. In `doctor` mode, report what
 the audit would change.
 
 ### 3. Task-flow rule
@@ -191,6 +204,14 @@ the current mode. It needs node 3, takes the host from `scripts/setup/host.sh`, 
 
 Writing a missing block is additive; replacing one is confirmed. The block is committed with
 `sdlc.local.md`, so task worktrees have it.
+
+### 3c. Docs
+
+Doctor reports `docs pointer not set` until `sdlc.local.md` has a `docs:` line. In install mode ask
+once whether the project keeps its documentation in a folder or at a URL, and which page to start
+from, then add `docs: <path|url> (entry <page>)`, or `docs: none` when there is none, to
+`sdlc.local.md`. A line already there is the repository's answer: keep it. Agents find it through
+the SDLC rule; `plan-path.sh spec-dir` puts specs under it when it names `docs/` or `wiki/`.
 
 ### 4. Session env
 
@@ -253,28 +274,6 @@ for the user to run (it is interactive) and report the board as not wired.
    it is absent, tell the user an **org admin has to add it in organisation settings**, and that
    until then the skill falls back to an `[Epic]` title prefix, which is a convention, not a
    filterable field.
-
-### 7. Codex audit (optional, install mode)
-
-Runs only when `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/companion.sh" codex` prints `ready`,
-`companion.sh state cc-codex-triage@cc-codex-triage` prints `installed`, and node 0c did not install or
-enable the plugin in this run (its commands load only after `/reload-plugins`). Then one read-only
-call has a second model check what this command claims it did; the install request already
-authorised it:
-
-```text
-/cc-codex-triage:ask --oneshot Here is the setup report for this repository: <the table below>.
-Check the repository and say which rows you cannot confirm and why.
-```
-
-Fix confirmed findings and re-verify only the affected nodes; do not start an external review
-loop. When it does not run, the row says which condition failed:
-
-- **"audit: skipped — bridge not installed"**
-- **"audit: skipped — codex is not ready (absent or not logged in)"**
-- **"audit: skipped — bridge installed in this run, loads after /reload-plugins or a restart"**
-
-Never omit the row.
 
 ## Resources files
 
