@@ -3,7 +3,7 @@
 Procedure for the **delivery route** node of `/cc-tuner:setup`. On GitHub `/cc-tuner:run` merges through
 `merge.sh`. On other hosts it follows a route text in the plugin (`skills/run/references/route-gitlab.md`,
 `route-local.md`), where a candidate cannot edit it. The repository holds only a short key block in
-`.claude/rules/task-flow.local.md`, between two markers. `scripts/setup/route.sh` alone writes and checks
+`.claude/rules/sdlc.local.md`, between two markers. `scripts/setup/route.sh` alone writes and checks
 that block; this node runs it and restates none of its rules.
 
 **Shell state does not persist between Bash calls.** Re-run the **Locate** block at the start of every Bash
@@ -12,7 +12,7 @@ call that uses `$HOST`, `$ROOT`, `$LOCAL`, `$PLUGIN` or `$ROUTE`; it is read-onl
 ## Contents
 
 - [Locate the host and the file](#locate-the-host-and-the-file)
-- [check](#check)
+- [doctor](#doctor)
 - [install](#install)
 - [Verification](#verification)
 
@@ -23,17 +23,17 @@ Run the **Plugin root** block from [SKILL.md](../SKILL.md#plugin-root) first, in
 ```bash
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "Not inside a git repository"; exit 1; }
 ROUTE="$PLUGIN/scripts/setup/route.sh"
-LOCAL="$ROOT/.claude/rules/task-flow.local.md"
+LOCAL="$ROOT/.claude/rules/sdlc.local.md"
 ROW=$(bash "$PLUGIN/scripts/setup/host.sh" "$ROOT") || { echo "host not detected"; exit 1; }
 HOST=${ROW%%$(printf '\t')*}
-[ -f "$LOCAL" ] || { echo "$LOCAL does not exist: run the task-flow rule node first"; exit 1; }
+[ -f "$LOCAL" ] || { echo "$LOCAL does not exist: run the SDLC rule node first"; exit 1; }
 echo "host: $HOST"
 ```
 
 For `ambiguous`, select the task's destination with `CC_TUNER_REMOTE=<remote>` and repeat Locate.
 If it is unknown, defer this node while independent setup continues.
 
-## check
+## doctor
 
 Write nothing. `bash "$ROUTE" check "$HOST" "$ROOT"` prints one word (with a host or two counts), and its
 exit code matches:
@@ -56,7 +56,7 @@ exit code matches:
    `sed -n '/^<!-- cc-tuner:delivery-route /,/^<!-- \/cc-tuner:delivery-route -->$/p' "$LOCAL"`, say that
    `/run` stops on it until the user deletes it by hand, opening marker through closing marker, and finish.
 2. **`malformed`** → report the counts, say the block is fixed by hand in
-   `.claude/rules/task-flow.local.md`, and finish. `route.sh write` refuses it too (exit 3).
+   `.claude/rules/sdlc.local.md`, and finish. `route.sh write` refuses it too (exit 3).
 3. **`other`** → the block body is written from the user's own words, never from another host's route. Ask
    in plain text (the answer is free-form): how is a candidate **opened**, how are verdicts and verification
    **recorded**, how is it **checked** (review, CI), and how is it **merged**? Tidy the answer into steps
@@ -86,7 +86,7 @@ exit code matches:
    written), exit 1 an operational failure. Report the word it printed, never a success it did not print.
    Remove `$BODY` afterwards.
 6. **Say that the block must be committed.** `/run` works in task worktrees, which have only committed
-   files: the block is committed together with `task-flow.local.md`, or `/run` stops on a missing block.
+   files: the block is committed together with `sdlc.local.md`, or `/run` stops on a missing block.
    Setup leaves the commit to the user.
 
 ## Verification

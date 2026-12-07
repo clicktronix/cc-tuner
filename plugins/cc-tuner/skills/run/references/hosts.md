@@ -44,7 +44,7 @@ the PR number from that repository. For REST calls, pass `--hostname "$DELIVERY_
   (open the PR; publish the verdict, accepted, verified, DoD and local-ci records; mark ready;
   `merge.sh`), do the route's step instead, with the same gates, order and record lines.
 - `other`: the route is the block's body as committed on the target: `git fetch <remote> <target>`
-  with the remote host.sh printed, then `git show FETCH_HEAD:.claude/rules/task-flow.local.md`. Stop
+  with the remote host.sh printed, then `git show FETCH_HEAD:.claude/rules/sdlc.local.md`. Stop
   when the candidate's copy differs, since a candidate never edits its own gate, and when a step
   reads "not described".
 

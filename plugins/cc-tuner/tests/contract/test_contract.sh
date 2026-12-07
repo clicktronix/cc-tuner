@@ -12,11 +12,11 @@ RUN="$ROOT/plugins/cc-tuner/skills/run/SKILL.md"
 DEEP_REVIEW="$ROOT/plugins/cc-tuner/skills/deep-review/SKILL.md"
 PLACEMENT="$ROOT/plugins/cc-tuner/skills/run/references/placement.md"
 SETUP="$ROOT/plugins/cc-tuner/skills/setup/SKILL.md"
-TASK_FLOW="$ROOT/plugins/cc-tuner/skills/run/references/task-flow.md"
+TASK_FLOW="$ROOT/plugins/cc-tuner/skills/run/references/sdlc.md"
 BOARD="$ROOT/plugins/cc-tuner/skills/run/references/board.md"
 RUNTIME_CLEANUP="$ROOT/plugins/cc-tuner/skills/run/references/runtime-cleanup.md"
 CLAUDE_MD_AUDIT="$ROOT/plugins/cc-tuner/skills/setup/references/instruction-audit.md"
-RULE_TEMPLATE="$ROOT/plugins/cc-tuner/assets/task-flow/rule.template.md"
+RULE_TEMPLATE="$ROOT/plugins/cc-tuner/assets/sdlc/rule.template.md"
 ROUTE_GITLAB="$ROOT/plugins/cc-tuner/skills/run/references/route-gitlab.md"
 ROUTE_LOCAL="$ROOT/plugins/cc-tuner/skills/run/references/route-local.md"
 HOSTS="$ROOT/plugins/cc-tuner/skills/run/references/hosts.md"
@@ -25,7 +25,7 @@ GROOM="$ROOT/plugins/cc-tuner/skills/spec/references/groom.md"
 DELIVERY_REF="$ROOT/plugins/cc-tuner/skills/setup/references/delivery-route.md"
 COMPANIONS_REF="$ROOT/plugins/cc-tuner/skills/setup/references/companions.md"
 SETUP_MANUAL="$ROOT/plugins/cc-tuner/tests/setup/setup-manual-checks.md"
-TASK_FLOW_REF="$ROOT/plugins/cc-tuner/skills/setup/references/task-flow-rule.md"
+TASK_FLOW_REF="$ROOT/plugins/cc-tuner/skills/setup/references/sdlc-rule.md"
 UNIT="$ROOT/plugins/cc-tuner/agents/slice-unit.md"
 VERIFY="$ROOT/plugins/cc-tuner/skills/verify/SKILL.md"
 RELEASE_WORKFLOW="$ROOT/.github/workflows/release-please.yml"
@@ -186,7 +186,7 @@ need "spec-names-the-optin"        'CLAUDE_CODE_ENABLE_TODO_TOOLS' "$SPEC"
 # Historical sections keep the old command name as evidence. The only still-executable migration
 # checkpoint is Task 8 Step 7, and it must describe the current two-command lifecycle.
 step7="$(sed -n '/^- \[[ x]\] \*\*Step 7:/,/^\*\*Acceptance:/p' "$BRANCH_PLAN")"
-if [ -n "$step7" ] && ! printf '%s\n' "$step7" | grep -Eq '/cc-tuner:plan|/plan --auto'; then
+if [ -n "$step7" ] && ! printf '%s\n' "$step7" | grep -Eq '/cc-tuner:pla[n]|/plan --auto'; then
   echo "PASS active-step7-omits-removed-plan"
 else
   echo "FAIL active-step7-omits-removed-plan"
@@ -244,7 +244,7 @@ else
   fails=1
 fi
 # One setup, run as nodes; the old per-installer forwarders were removed after 0.15.0.
-need "setup-routes-task-flow-node"   'references/task-flow-rule.md' "$SETUP"
+need "setup-routes-task-flow-node"   'references/sdlc-rule.md' "$SETUP"
 need "setup-routes-statusline-node"  'references/statusline.md' "$SETUP"
 need "setup-statusline-install-names-the-unofficial-endpoint" 'unofficial OAuth usage endpoint' "$ROOT/plugins/cc-tuner/skills/setup/references/statusline.md"
 # setup writes user-global settings, so it stays a user command. spec and run are how the agent
@@ -374,7 +374,7 @@ fi
 # route that quietly drops one stops passing. The route texts are /run references read from the plugin;
 # the repository keeps only the key block route.sh writes, so the old copied assets must be gone.
 for gone in route-gitlab.md route-local.md; do
-  if [ ! -e "$ROOT/plugins/cc-tuner/assets/task-flow/$gone" ]; then echo "PASS route-asset-$gone-is-gone"; else echo "FAIL route-asset-$gone-is-gone"; fails=1; fi
+  if [ ! -e "$ROOT/plugins/cc-tuner/assets/sdlc/$gone" ]; then echo "PASS route-asset-$gone-is-gone"; else echo "FAIL route-asset-$gone-is-gone"; fails=1; fi
 done
 if [ -f "$ROUTE_GITLAB" ] && [ -f "$ROUTE_LOCAL" ]; then echo "PASS route-references-exist"; else echo "FAIL route-references-exist"; fails=1; fi
 if grep -qF 'delivery-route' "$RULE_TEMPLATE"; then
@@ -437,7 +437,7 @@ fi
 
 # The setup node that puts a route into the repository: argument-hint, the table row, a reference
 # that is linked and exists, the ask-before-overwrite and write-from-the-user's-words behaviours, and
-# the header that no longer promises setup never touches task-flow.local.md.
+# the header that no longer promises setup never touches sdlc.local.md.
 need "setup-hint-names-delivery-route"     'statusline|board|delivery-route]' "$SETUP"
 need "setup-table-has-delivery-route"      '| 3b | delivery route |' "$SETUP"
 need "setup-routes-delivery-route-node"    'references/delivery-route.md' "$SETUP"
@@ -479,7 +479,10 @@ need "setup-companions-drives-companion-sh" 'companion.sh' "$COMPANIONS_REF"
 need "setup-companions-asks-per-plugin"     'multiSelect' "$COMPANIONS_REF"
 need "setup-companions-records-optout"      'cc-tuner-review: none:' "$COMPANIONS_REF"
 need "setup-declares-the-settings-write"    'enabledPlugins' "$SETUP"
-need "setup-codex-audit-gated-on-codex"     'companion.sh codex' "$SETUP"
+need "setup-modes-are-doctor-install-remove" "argument-hint: '[doctor|install|remove]" "$SETUP"
+need "setup-parity-node-uses-entry-files"   '(references/agent-entry-files.md)' "$SETUP"
+need "setup-docs-node-writes-the-pointer"   'docs: <path|url>' "$SETUP"
+if grep -q '^### 7\. Codex audit' "$SETUP"; then echo "FAIL setup-codex-audit-node-is-gone"; fails=1; else echo "PASS setup-codex-audit-node-is-gone"; fi
 # install-hint.sh is gone: one owner of the hint, and no prose or script points at the old one.
 if [ ! -e "$ROOT/plugins/cc-tuner/scripts/setup/install-hint.sh" ]; then echo "PASS install-hint-script-is-gone"; else echo "FAIL install-hint-script-is-gone"; fails=1; fi
 if grep -rqF 'install-hint' "$ROOT/plugins/cc-tuner/scripts" "$ROOT/plugins/cc-tuner/skills" "$ROOT/plugins/cc-tuner/commands" 2>/dev/null; then
@@ -642,7 +645,7 @@ if grep -qF 'CLAUDE_PLUGIN_ROOT:-' "$SETUP"; then echo "FAIL setup-plugin-root-n
 need "companions-no-cli-prints-table-commands" '"$C" commands' "$ROOT/plugins/cc-tuner/skills/setup/references/companions.md"
 need "route-gitlab-sets-squash-explicitly"   '-F squash=' "$ROUTE_GITLAB"
 need "route-gitlab-reads-project-squash-option" 'squash_option' "$ROUTE_GITLAB"
-need "run-other-route-from-the-fetched-target" 'git show FETCH_HEAD:.claude/rules/task-flow.local.md' "$HOSTS"
+need "run-other-route-from-the-fetched-target" 'git show FETCH_HEAD:.claude/rules/sdlc.local.md' "$HOSTS"
 need "route-gitlab-explicit-api-project" 'projects/$GITLAB_PROJECT_ID/merge_requests/<iid>' "$ROUTE_GITLAB"
 need "route-gitlab-reads-selected-git-target" 'git fetch "$DELIVERY_REMOTE" <target>' "$ROUTE_GITLAB"
 need "route-github-explicit-repository" 'gh pr` command during delivery' "$HOSTS"
@@ -687,6 +690,6 @@ need "setup-names-the-machine-resources-file"    '~/.config/cc-tuner/resources.j
 need "readme-documents-the-ack"             'CC_TUNER_ACK=<key>' "$README_PLUGIN"
 need "readme-documents-the-repository-resources-file" '.claude/cc-tuner-resources.json' "$README_PLUGIN"
 need "readme-documents-the-machine-resources-file"    '~/.config/cc-tuner/resources.json' "$README_PLUGIN"
-need "rule-template-marker-bumped"          'cc-tuner:task-flow v0.29.0' "$RULE_TEMPLATE"
+need "rule-template-marker-bumped"          'cc-tuner:sdlc v0.30.0' "$RULE_TEMPLATE"
 
 exit "$fails"

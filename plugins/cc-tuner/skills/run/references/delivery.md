@@ -45,7 +45,7 @@ also covers the complete repository/SHA set defined in [shared-task.md](shared-t
    deep-review trigger, escalate once. These are not merge gates. A deep-review `INCOMPLETE` names the
    lenses/paths nobody read; the table below says who closes that gap.
 
-   Triage findings per `.claude/rules/task-flow.md`: validate them against the agreed outcome,
+   Triage findings per `.claude/rules/sdlc.md`: validate them against the agreed outcome,
    repository rules and evidence; refute speculative extensions outside the spec or rules (style
    notes with no violation do not move the candidate); fix the rest grouped by cause, then verify the
    affected findings and continue to required review.
@@ -57,7 +57,7 @@ also covers the complete repository/SHA set defined in [shared-task.md](shared-t
    When a finding's class is already on a `Fixes:` line, the earlier fix covered one instance: sweep
    the class with `mattpocock-skills:diagnosing-bugs`, fixing every site of the same cause before the
    next round. Record independent
-   future work through [task-flow.md](task-flow.md#recording-independent-future-work).
+   future work through [sdlc.md](sdlc.md#recording-independent-future-work).
 3. **Finish each required review round before acting on its findings.** Include the publication
    command below in the required-review brief, including rounds after fixes. The round ends with
    its recorded verdict on the PR when publication is authorized. Then triage findings, including
@@ -134,7 +134,7 @@ also covers the complete repository/SHA set defined in [shared-task.md](shared-t
    The script rechecks required review, public verdict, the verify record, the selected CI
    checks and PR head. Fix any refusal; do not substitute raw CLI/web/API merge or direct push.
 7. **Reconcile after merge.** Sync targets and clean up task branches/worktrees through
-   [task-flow.md](task-flow.md#after-the-merge). If tracker writes are authorized, use the tracker named by
+   [sdlc.md](sdlc.md#after-the-merge). If tracker writes are authorized, use the tracker named by
    `docs/agents/issue-tracker.md`. Close only a fully delivered issue and set its card to Done.
    For `tracker: local`, follow [local-issues.md](local-issues.md).
    Close an epic and move its card to Done only after its last sub-issue closes. A partial `Refs`

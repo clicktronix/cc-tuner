@@ -15,8 +15,8 @@ are references of the skill that reads them, the statusline script an asset setu
 `/cc-tuner:setup install agent-rules` adds a short loading instruction at the top of the root AGENTS.md
 (or AGENTS.override.md): read the repository's applicable rules before a review or change. Codex loads
 it. Claude Code loads it only where its [loading rules](https://code.claude.com/docs/en/memory#when-claude-code-reads-agentsmd) reach that file, never
-discovering AGENTS.override.md on its own; setup does not check that. `/run` and deep-review read the block directly.
-`check` is read-only. Placement rules: the root README.
+discovering AGENTS.override.md on its own; setup's parity node compares what each agent received. `/run` and deep-review read the block directly.
+`doctor` is read-only. Placement rules: the root README.
 
 ### Instruction audit
 
@@ -30,7 +30,7 @@ otherwise by the audit alone.
 A two-line usage statusline. Plugins can't register a statusline, so the statusline node of
 `/cc-tuner:setup` copies the script to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/cc-tuner-statusline.sh`
 and wires it into the user's `settings.json` with a backup, offered rather than assumed
-(`check statusline` and `remove statusline` also exist):
+(`doctor statusline` and `remove statusline` also exist):
 
 ```
 /cc-tuner:setup install statusline
@@ -81,14 +81,14 @@ cache TTL is `USAGE_CACHE_TTL` (300 s), and each segment function (`git_info`, `
 install after a plugin upgrade refreshes the copy and overwrites local edits, so keep customizations
 in a fork of the script.
 
-### Task flow
+### SDLC rule
 
 The always-on rules (never force-push the target, stage by path, branch and commit format, PR
-linking) install per repo via the task-flow node of `/cc-tuner:setup`, since plugins can't ship
-`.claude/rules/*`: a versioned template, repo-specific deltas in `task-flow.local.md`, and a
+linking) install per repo via the SDLC node of `/cc-tuner:setup`, since plugins can't ship
+`.claude/rules/*`: a versioned template, repo-specific deltas in `sdlc.local.md`, and a
 diff-and-ask for a hand-maintained copy. The procedures — pre-PR checklist, cleanup after a merge,
 stacked-PR merges, the spec lifecycle, board recipes and the case studies behind the rules — are
-`/run`'s references (`skills/run/references/task-flow.md`, `board.md`, `local-issues.md`,
+`/run`'s references (`skills/run/references/sdlc.md`, `board.md`, `local-issues.md`,
 `case-studies.md`), read when `/spec` or `/run` reaches that step.
 
 Previews, dedicated MCP servers and test containers run as Bash background tasks, which Claude Code
@@ -206,7 +206,7 @@ meaning: a guard against forgetting, not a sandbox.
 delivery is `merge.sh`. On GitLab and with no remote, `/run` follows a delivery route shipped with the plugin
 (`skills/run/references/route-<host>.md`), so a candidate cannot edit its own gate; on another host the
 route is the user's own description. The repository keeps only a short key block in
-`.claude/rules/task-flow.local.md`, written by `/cc-tuner:setup install delivery-route` and checked by
+`.claude/rules/sdlc.local.md`, written by `/cc-tuner:setup install delivery-route` and checked by
 `scripts/setup/route.sh`. A missing or stale route blocks publication while local work continues. A route keeps the gate's order and
 records, but the agent performs its steps, so no script refuses on its behalf.
 

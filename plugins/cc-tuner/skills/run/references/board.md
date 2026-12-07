@@ -68,7 +68,7 @@ cache, retry once. Write the cache in a task commit only while no candidate is u
 that, use the refreshed IDs for this session and leave the file for the next task, since an edit
 would make the reviewed tree dirty.
 
-Cache the IDs from `field-list` in `.claude/rules/task-flow.local.md` the first time you fetch them:
+Cache the IDs from `field-list` in `.claude/rules/sdlc.local.md` the first time you fetch them:
 they are stable per board.
 
 The `gh project *` commands need the `project` token scope; without it they fail with an opaque

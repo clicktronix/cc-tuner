@@ -1,6 +1,6 @@
-# Node: the task-flow rule
+# Node: the SDLC rule
 
-Procedure for the **task-flow rule** node of `/cc-tuner:setup`. Claude Code plugins cannot ship
+Procedure for the **SDLC rule** node of `/cc-tuner:setup`. Claude Code plugins cannot ship
 `.claude/rules/*`, so the canonical rule is written into the repository from the plugin's template.
 
 Rerun **Locate** at the start of each Bash call; shell variables do not persist between calls.
@@ -10,7 +10,7 @@ Rerun **Locate** at the start of each Bash call; shell variables do not persist 
 ## Contents
 
 - [Locate the template and the repo](#locate-the-template-and-the-repo)
-- [check](#check)
+- [doctor](#doctor)
 - [install](#install)
 - [Verification](#verification)
 
@@ -19,22 +19,21 @@ Rerun **Locate** at the start of each Bash call; shell variables do not persist 
 Run the **Plugin root** block from [SKILL.md](../SKILL.md#plugin-root) first, in the same Bash call, then:
 
 ```bash
-SRC="$PLUGIN/assets/task-flow/rule.template.md"
+SRC="$PLUGIN/assets/sdlc/rule.template.md"
 [ -f "$SRC" ] || { echo "Could not locate rule.template.md — is cc-tuner installed?"; exit 1; }
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "Not inside a git repository"; exit 1; }
-DEST="$ROOT/.claude/rules/task-flow.md"
-LOCAL="$ROOT/.claude/rules/task-flow.local.md"
-RENDERED=$(cat "$SRC") || { echo "ERROR: cannot read $SRC"; exit 1; }
-[ -n "$RENDERED" ] || { echo "ERROR: template is empty — aborting"; exit 1; }
+DEST="$ROOT/.claude/rules/sdlc.md"
+LOCAL="$ROOT/.claude/rules/sdlc.local.md"
+[ -s "$SRC" ] || { echo "ERROR: template is empty or unreadable — aborting"; exit 1; }
 ```
 
-The template carries no substitution tokens; it installs verbatim.
+The template carries no substitution tokens; it installs verbatim, byte for byte (`cp`, `cmp -s`).
 
-## check
+## doctor
 
 - No `$DEST` → report "not installed".
-- `$DEST` exists → print its first line (the marker). If the file content equals `$RENDERED` →
-  "up to date". Differs → "outdated or locally modified — run `/cc-tuner:setup install task-flow`"
+- `$DEST` exists → print its first line (the marker). If `cmp -s "$SRC" "$DEST"` succeeds →
+  "up to date" (byte for byte: a lost final newline is a difference). Differs → "outdated or locally modified — run `/cc-tuner:setup install sdlc`"
   and show `diff` output. Also report whether `$LOCAL` exists. Take no other action.
 - Compare by content, not by marker version: the marker is the plugin version at the template's last
   change, so an older marker on an unchanged template is expected.
@@ -45,19 +44,19 @@ The template carries no substitution tokens; it installs verbatim.
    claimed only after every step actually succeeded:
    ```bash
    mkdir -p "$ROOT/.claude/rules" || { echo "ERROR: cannot create $ROOT/.claude/rules"; exit 1; }
-   TMP=$(mktemp "$ROOT/.claude/rules/.task-flow.XXXXXX") || { echo "ERROR: mktemp failed"; exit 1; }
-   if printf '%s\n' "$RENDERED" > "$TMP" && [ -s "$TMP" ] && mv "$TMP" "$DEST"; then
+   TMP=$(mktemp "$ROOT/.claude/rules/.sdlc.XXXXXX") || { echo "ERROR: mktemp failed"; exit 1; }
+   if cp "$SRC" "$TMP" && cmp -s "$SRC" "$TMP" && mv "$TMP" "$DEST"; then
      echo "Installed $DEST"
    else
      rm -f "$TMP"; echo "ERROR: failed to write $DEST"; exit 1
    fi
    ```
-2. **Existing file, content identical to `$RENDERED`** → report "up to date" and **skip only the
+2. **Existing file, `cmp -s "$SRC" "$DEST"` succeeds** → report "up to date" and **skip only the
    destination write** — still run steps 5–6 below (a clone that committed the canonical file but
-   git-ignored the deltas file would otherwise never get `task-flow.local.md`).
-3. **Existing file with our marker** (first line contains the `cc-tuner:task-flow v` marker) but different
-   content → show `diff "$DEST" <(printf '%s\n' "$RENDERED")` to the user. Hand-edits would be lost
-   — they belong in `task-flow.local.md`. Ask before overwriting (AskUserQuestion: overwrite /
+   git-ignored the deltas file would otherwise never get `sdlc.local.md`).
+3. **Existing file with our marker** (first line contains the `cc-tuner:sdlc v` marker) but different
+   content → show `diff "$DEST" "$SRC"` to the user. Hand-edits would be lost
+   — they belong in `sdlc.local.md`. Ask before overwriting (AskUserQuestion: overwrite /
    keep). On **overwrite**, write via the same guarded tmp+`mv` writer as branch 1 and suggest
    moving any local edits visible in the diff into `$LOCAL`. On **keep**, report "kept existing
    file — not updated" and mark this node kept; the other nodes still run.
@@ -69,7 +68,7 @@ The template carries no substitution tokens; it installs verbatim.
    would echo "Created" even when the file already exists):
    ```bash
    if [ ! -f "$LOCAL" ]; then
-     if { printf '%s\n' "# task-flow — repo-specific deltas" "" &&
+     if { printf '%s\n' "# SDLC — repo-specific deltas" "" &&
           bash "$PLUGIN/scripts/setup/route.sh" header; } > "$LOCAL"; then
        echo "Created $LOCAL (edit it for repo-specific deltas)"
      else
@@ -86,7 +85,7 @@ The template carries no substitution tokens; it installs verbatim.
 
 ## Verification
 
-- [ ] `$DEST` starts with the `cc-tuner:task-flow v` marker line and is byte-identical to the
+- [ ] `$DEST` starts with the `cc-tuner:sdlc v` marker line and is byte-identical to the
       template.
 - [ ] Re-running the node reports "up to date" and writes nothing to `$DEST` (it may still create
       a missing `$LOCAL` — that is by design, branch 2).

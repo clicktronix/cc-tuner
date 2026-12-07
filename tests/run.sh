@@ -182,20 +182,34 @@ fi
 # longer exists, and fails.
 # This found config-init.sh telling users to "re-run /cc-tuner:execute-task" the first time it ran.
 removed_hits=0
-# 0.29 folded four skills into references and renamed verify-feature; the installed rule keeps its
-# marker. Only the marker's own spellings are stripped (the HTML comment, a quoted version, the
-# `…v` form a reference names, doctor's regex); the rest of the line is still scanned.
-for pat in '/cc-tuner:execute-task' '/cc-tuner:delegate' 'assets/delegate' 'skills/smoke-verify/' \
-           '/cc-tuner:task-flow-setup' '/cc-tuner:statusline-setup' \
-           'skills/task-flow/' '../task-flow/' 'cc-tuner:task-flow' 'skills/agent-rules/' 'cc-tuner:agent-rules' \
-           'skills/statusline/' 'cc-tuner:statusline' 'skills/claude-md-writer/' 'claude-md-writer' \
-           'skills/verify-feature/' 'verify-feature'; do
-  for f in $(grep -rlF "$pat" "$PLUGIN" "$ROOT/README.md" 2>/dev/null || true); do
+# The names live in assets/removed-names.txt, the list scripts/setup/doctor.sh reports from in a
+# repository's instruction files; the path patterns below name files inside this plugin tree and are
+# only meaningful here. The list is excluded from its own scan, and so are tests/eval's recorded
+# transcripts, which quote commands as they were when the run happened. The installed rule's marker is
+# cc-tuner:sdlc, so no line of a live file needs an exemption.
+removed_names=()
+while IFS= read -r line || [ -n "$line" ]; do
+  case "$line" in ''|'#'*) continue ;; esac
+  removed_names+=("$line")
+done < "$PLUGIN/assets/removed-names.txt"
+# Path prefixes are matched literally (skills/task-flow/SKILL.md is still that path); names, from the
+# shared list plus the two bare skill names this tree once used, as whole names, as doctor.sh does:
+# codex-tuner:verify-feature is another plugin's.
+for entry in 'path:assets/delegate' 'path:skills/smoke-verify/' 'path:skills/task-flow/' 'path:../task-flow/' \
+             'path:skills/agent-rules/' 'path:skills/statusline/' 'path:skills/claude-md-writer/' \
+             'path:skills/verify-feature/' 'name:claude-md-writer' 'name:verify-feature' \
+             "${removed_names[@]/#/name:}"; do
+  kind="${entry%%:*}"; pat="${entry#*:}"
+  for f in $(grep -rlF --exclude=removed-names.txt --exclude-dir=eval "$pat" "$PLUGIN" "$ROOT/README.md" 2>/dev/null || true); do
     history='^$'
     case "$f" in */README.md) history='replace|removed|old |superseded|predates|no longer' ;; esac
-    if grep -F "$pat" "$f" \
-       | sed -E "s/<!-- cc-tuner:task-flow v[0-9][0-9.]*|'cc-tuner:task-flow v[0-9][0-9.]*'|\`cc-tuner:task-flow v\`|cc-tuner:task-flow \\\\\\(v//g" \
-       | grep -F "$pat" | grep -qvE "$history"; then
+    if [ "$kind" = path ]; then
+      hits="$(grep -F "$pat" "$f")"
+    else
+      pat_re="$(printf '%s' "$pat" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
+      hits="$(grep -E "(^|[^A-Za-z0-9_:-])$pat_re($|[^A-Za-z0-9_:-])" "$f")"
+    fi
+    if [ -n "$hits" ] && printf '%s\n' "$hits" | grep -qvE "$history"; then
       bad "${f#$ROOT/} still instructs the use of '$pat' (removed)"
       removed_hits=$((removed_hits + 1))
     fi

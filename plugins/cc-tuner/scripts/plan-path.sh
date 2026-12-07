@@ -20,6 +20,8 @@ set -u
 MODE="${1:-}"
 LOCAL_ONLY=0
 die() { printf 'plan-path: %s\n' "$1" >&2; exit 1; }
+# Resolved before any cd: a relative $0 names this file only from the caller's directory.
+SELF_DIR="$(CDPATH='' cd "$(dirname "$0")" && pwd)" || die "cannot locate plan-path.sh"
 
 case "$MODE:$#:${2:-}" in
   resolve:2:--local-only) LOCAL_ONLY=1 ;;
@@ -53,6 +55,10 @@ fi
 DIR="$PLANS_ROOT/task-plans"
 
 if [ "$MODE" = "spec-dir" ]; then
+  # The docs pointer (`docs: <path>` in sdlc.local.md) names the documentation root. Only docs/ and wiki/
+  # can hold specs, since merge.sh and the plan grammar know those two; any other pointer keeps the guess.
+  POINTER="$(bash "$SELF_DIR/setup/docs-pointer.sh" .)" || die "cannot read the docs pointer"
+  case "${POINTER%%/*}" in docs|wiki) PLANS_ROOT="${POINTER%%/*}" ;; esac
   # <root>/PLANS, in whatever case the repository already tracks. The root is wiki/ when it exists,
   # docs/ otherwise (PLANS_ROOT, the same rule as DIR above). Only a directory named exactly "plans" in some
   # case counts: a substring pathspec such as 'docs/*lans*' crosses `/` and matched

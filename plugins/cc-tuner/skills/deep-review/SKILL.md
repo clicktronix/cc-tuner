@@ -107,7 +107,7 @@ lens once; if it still cannot complete, or the host does not offer the lens type
 
 Validate every candidate finding against live source at the candidate SHA and the agreed scope.
 Where a command decides a P0/P1 claim (a runtime version, a test that should fail, a query plan),
-run it yourself before the verdict; a lens could only name it. Apply the repository's task-flow scope
+run it yourself before the verdict; a lens could only name it. Apply the SDLC rule's scope
 contract: an older dependency defect matters when this task
 exposes it or needs its fix for acceptance. Refute unsupported or independent improvements. Deduplicate
 by root cause and remediation, retaining distinct impacts and evidence across shards.

@@ -5,20 +5,20 @@
 #     After the route status and a successful login, prints destination<TAB>remote<TAB>hostname<TAB>project.
 #   route.sh header
 #   route.sh canonical <gitlab|local>
-#   route.sh write <gitlab|local|other> <task-flow.local.md> [body-file]
+#   route.sh write <gitlab|local|other> <sdlc.local.md> [body-file]
 #   route.sh check <github|gitlab|local|other> [repo-root]
 #
 # Outside GitHub no script refuses a bad merge, so /cc-tuner:run follows a route text. That text lives
 # in the plugin (skills/run/references/route-<host>.md) and is read from there at Delivery, never from a
 # copy the candidate can edit. The repository keeps only a short key block in
-# .claude/rules/task-flow.local.md between two markers:
+# .claude/rules/sdlc.local.md between two markers:
 #
 #   <!-- cc-tuner:delivery-route <host> -->
 #   Deliver only by /cc-tuner:run's <host> route (...); never by a web merge or a bare CLI merge.
 #   <!-- /cc-tuner:delivery-route -->
 #
 # For `other` the body is the user's own description of how a candidate is opened, recorded, checked and
-# merged, and it IS the route. The block is committed with task-flow.local.md, so task worktrees have it.
+# merged, and it IS the route. The block is committed with sdlc.local.md, so task worktrees have it.
 # Markers carry no version: nothing is copied from the plugin, so there is nothing to date.
 #
 # canonical   prints the gitlab/local block, the only place its text is written.
@@ -31,7 +31,7 @@
 #             unchanged. A malformed existing block (marker counts differ, more than one block, closing
 #             before opening) is refused with exit 3 and nothing is touched. Exit 1 on an operational
 #             failure, 2 on a usage error.
-# check       reads <repo-root>/.claude/rules/task-flow.local.md (CRLF tolerated) and prints ONE line,
+# check       reads <repo-root>/.claude/rules/sdlc.local.md (CRLF tolerated) and prints ONE line,
 #             stable for callers, with the exit code beside it:
 #               current                      0   gitlab/local block equals canonical
 #               present-other                0   other: a block is there, the user's words are not compared
@@ -57,7 +57,7 @@ LEGACY_RE='^<!-- Overrides and additions to [a-z-]*\.md live here; .*never touch
 LEGACY_NEXT='     Typical content: board name/number + cached field IDs, label taxonomy, merge-policy exceptions. -->'
 
 usage() {
-  printf 'usage: route.sh preflight <expected-host> [repo-root]\n       route.sh header\n       route.sh canonical <gitlab|local>\n       route.sh write <gitlab|local|other> <task-flow.local.md> [body-file]\n       route.sh check <github|gitlab|local|other> [repo-root]\n' >&2
+  printf 'usage: route.sh preflight <expected-host> [repo-root]\n       route.sh header\n       route.sh canonical <gitlab|local>\n       route.sh write <gitlab|local|other> <sdlc.local.md> [body-file]\n       route.sh check <github|gitlab|local|other> [repo-root]\n' >&2
   exit 2
 }
 fail() { printf 'route: %s\n' "$1" >&2; exit "${2:-1}"; }
@@ -124,7 +124,7 @@ cmd_check() {
   local host="${1:-}" root="${2:-}"
   valid_host "$host" || usage
   if [ -z "$root" ]; then root="$(git rev-parse --show-toplevel 2>/dev/null)" || fail "not inside a git repository and no repo-root given" 2; fi
-  check_file "$host" "$root/.claude/rules/task-flow.local.md"
+  check_file "$host" "$root/.claude/rules/sdlc.local.md"
   printf '%s\n' "$CHECK_LINE"
   exit "$CHECK_RC"
 }
@@ -144,7 +144,7 @@ cmd_write() {
     *) usage ;;
   esac
   [ -n "$file" ] || usage
-  [ -f "$file" ] || fail "$file does not exist: run the task-flow rule node first" 2
+  [ -f "$file" ] || fail "$file does not exist: run the SDLC rule node first" 2
   if [ "$host" = other ]; then
     [ -n "$body" ] && [ -f "$body" ] && grep -q '[^[:space:]]' "$body" \
       || fail "host other needs a non-empty description file (how a candidate is opened, recorded, checked and merged); nothing was written" 2
@@ -213,7 +213,7 @@ cmd_write() {
   if cmp -s "$C" "$file"; then
     status=unchanged
   else
-    FINAL="$(mktemp "$dir/.task-flow-local.XXXXXX")" || fail "mktemp failed in $dir"
+    FINAL="$(mktemp "$dir/.sdlc-local.XXXXXX")" || fail "mktemp failed in $dir"
     cp -p "$file" "$FINAL" || fail "cannot prepare a temp file in $dir"
     cat "$C" > "$FINAL" || fail "cannot write the temp file in $dir"
     [ -s "$FINAL" ] || fail "the new $file came out empty, nothing was changed"

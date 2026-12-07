@@ -31,7 +31,7 @@ an optional call to the second provider only if the uncertainty persists and the
 
 Read, in order:
 
-- `.claude/rules/task-flow.local.md` for repository board and branch deltas;
+- `.claude/rules/sdlc.local.md` for repository board and branch deltas;
 - `docs/agents/issue-tracker.md`, which owns where issues live and how to create, read and comment on them;
 - the issue, when `$ARGUMENTS` names one;
 - `CLAUDE.md`, `AGENTS.md`, and applicable `.claude/rules/`;
@@ -88,7 +88,7 @@ On an existing branch, confirm it belongs to the task. Check any previous PR whe
 Keep task commits off the integration branch.
 
 **Commit message format, including any attribution trailers, comes from the repository's
-conventions**, resolved in the order [task-flow.md](../run/references/task-flow.md#commit-conventions) gives under Commit conventions.
+conventions**, resolved in the order [sdlc.md](../run/references/sdlc.md#commit-conventions) gives under Commit conventions.
 
 ## 3. Grill the problem
 
@@ -225,7 +225,7 @@ to the tracker.
 
 Present the spec decisions and proposed slices as one concise review: title, delivery, owned paths,
 and blockers, plus the card's Priority when a board is named and neither the issue nor
-`task-flow.local.md` sets one. Ask once whether the contract, granularity, and edges are right; revise until approved.
+`sdlc.local.md` sets one. Ask once whether the contract, granularity, and edges are right; revise until approved.
 This is the only approval before implementation.
 
 After approval, record the issue by `tracker:` when the task permits tracker writes. If a person
