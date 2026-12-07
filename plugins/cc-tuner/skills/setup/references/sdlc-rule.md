@@ -24,11 +24,10 @@ SRC="$PLUGIN/assets/sdlc/rule.template.md"
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "Not inside a git repository"; exit 1; }
 DEST="$ROOT/.claude/rules/sdlc.md"
 LOCAL="$ROOT/.claude/rules/sdlc.local.md"
-RENDERED=$(cat "$SRC") || { echo "ERROR: cannot read $SRC"; exit 1; }
-[ -n "$RENDERED" ] || { echo "ERROR: template is empty — aborting"; exit 1; }
+[ -s "$SRC" ] || { echo "ERROR: template is empty or unreadable — aborting"; exit 1; }
 ```
 
-The template carries no substitution tokens; it installs verbatim.
+The template carries no substitution tokens; it installs verbatim, byte for byte (`cp`, `cmp -s`).
 
 ## doctor
 
@@ -46,17 +45,17 @@ The template carries no substitution tokens; it installs verbatim.
    ```bash
    mkdir -p "$ROOT/.claude/rules" || { echo "ERROR: cannot create $ROOT/.claude/rules"; exit 1; }
    TMP=$(mktemp "$ROOT/.claude/rules/.sdlc.XXXXXX") || { echo "ERROR: mktemp failed"; exit 1; }
-   if printf '%s\n' "$RENDERED" > "$TMP" && [ -s "$TMP" ] && mv "$TMP" "$DEST"; then
+   if cp "$SRC" "$TMP" && cmp -s "$SRC" "$TMP" && mv "$TMP" "$DEST"; then
      echo "Installed $DEST"
    else
      rm -f "$TMP"; echo "ERROR: failed to write $DEST"; exit 1
    fi
    ```
-2. **Existing file, content identical to `$RENDERED`** → report "up to date" and **skip only the
+2. **Existing file, `cmp -s "$SRC" "$DEST"` succeeds** → report "up to date" and **skip only the
    destination write** — still run steps 5–6 below (a clone that committed the canonical file but
    git-ignored the deltas file would otherwise never get `sdlc.local.md`).
 3. **Existing file with our marker** (first line contains the `cc-tuner:sdlc v` marker) but different
-   content → show `diff "$DEST" <(printf '%s\n' "$RENDERED")` to the user. Hand-edits would be lost
+   content → show `diff "$DEST" "$SRC"` to the user. Hand-edits would be lost
    — they belong in `sdlc.local.md`. Ask before overwriting (AskUserQuestion: overwrite /
    keep). On **overwrite**, write via the same guarded tmp+`mv` writer as branch 1 and suggest
    moving any local edits visible in the diff into `$LOCAL`. On **keep**, report "kept existing

@@ -36,7 +36,7 @@ ok()   { say "ok   $1"; }
 warn() { say "WARN $1"; }
 bad()  { say "MISS $1"; miss=1; }
 
-# bounded <seconds> <outfile> <command...>: run the command with stdout and stderr in <outfile> and stop
+# bounded <seconds> <outfile> <command...>: run the command with stdout in <outfile> (stderr in <outfile>.err) and stop
 # it at the bound; exit 124 then, the command's own status otherwise. macOS has no `timeout`, so this
 # polls a background job and kills it. Both callers reach a network or a model-adjacent process that can
 # sit forever, and a doctor that hangs is worse than one that says it could not ask.
@@ -44,7 +44,7 @@ bounded() {
   local secs="$1" out="$2" pid ticks=0 limit
   shift 2
   limit=$((secs * 5))
-  "$@" >"$out" 2>&1 &
+  "$@" >"$out" 2>"$out.err" &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     if [ "$ticks" -ge "$limit" ]; then
@@ -408,7 +408,7 @@ if [ -n "$INSTALLED_VER" ]; then
         case "$tag" in *[!0-9.]*|*..*|*.) continue ;; esac
         if [ -z "$newest" ] || version_gt "$tag" "$newest"; then newest="$tag"; fi
       done < "$tags_file"
-      rm -f "$tags_file"
+      rm -f "$tags_file" "$tags_file.err"
     fi
     case "$INSTALLED_VER" in
       ""|*[!0-9.]*) say "     cc-tuner $INSTALLED_VER ($INSTALLED_SCOPE) is not a plain version, so it is not compared with the newest release" ;;
@@ -553,7 +553,10 @@ if [ -n "$REPO_ROOT" ]; then
       rn_i=0
       while [ "$rn_i" -lt "${#rn_names[@]}" ]; do
         rn_name="${rn_names[$rn_i]}"
-        grep -nF -e "$rn_name" "$rn_file" 2>/dev/null | while IFS= read -r rn_hit; do
+        # A whole name only: a neighbouring letter, digit, _, - or : makes it part of another name
+        # (team-cc-tuner:verify-feature, codex-tuner:verify-feature), which is not ours to flag.
+        rn_re="$(printf '%s' "$rn_name" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
+        grep -nE -e "(^|[^A-Za-z0-9_:-])$rn_re($|[^A-Za-z0-9_:-])" "$rn_file" 2>/dev/null | while IFS= read -r rn_hit; do
           warn "removed name '$rn_name' in $rn_rel:${rn_hit%%:*} — edit by hand"
         done
         rn_i=$((rn_i + 1))
@@ -567,20 +570,7 @@ EOF
   # One line in sdlc.local.md, `docs: <path|url|none> [(entry <page>)]`, written by `install docs`. A path
   # that does not exist is a blocker because specs would be filed under a folder nobody has; a URL or
   # none is the owner's answer and not checked further. The last such line wins, as for the other keys.
-  LOCAL_RULE="$REPO_ROOT/.claude/rules/sdlc.local.md"
-  docs_line=""
-  if [ -f "$LOCAL_RULE" ]; then
-    while IFS= read -r l || [ -n "$l" ]; do
-      l="${l%$'\r'}"
-      case "$l" in docs:*) docs_line="$l" ;; esac
-    done < "$LOCAL_RULE"
-  fi
-  docs_val="${docs_line#docs:}"
-  docs_val="${docs_val#"${docs_val%%[![:space:]]*}"}"
-  docs_val="${docs_val%% (entry *}"
-  docs_val="${docs_val%"${docs_val##*[![:space:]]}"}"
-  # The same normalisation plan-path.sh applies, so both read one answer: no ./ prefix, no trailing /.
-  docs_val="${docs_val#./}"; docs_val="${docs_val%/}"
+  docs_val="$(bash "$PLUGIN_ROOT/scripts/setup/docs-pointer.sh" "$REPO_ROOT")"
   case "$docs_val" in
     "") warn "docs pointer not set — /cc-tuner:setup install docs" ;;
     none|http://*|https://*) ok "docs pointer: $docs_val" ;;
@@ -611,19 +601,25 @@ EOF
       elif [ "$cx_rc" -ne 0 ]; then
         warn "codex debug prompt-input failed (exit $cx_rc) — codex parity facts unavailable"
       else
-        cx_dirs=""
+        # Only the first line of a block that starts with the heading names a directory; the same words
+        # inside a loaded file's text are its content, not another block.
+        cx_dirs=""; cx_parse=0
+        cx_list="$(jq -r '.[] | .content[]? | select(.type == "input_text") | .text
+            | select(startswith("# AGENTS.md instructions for ")) | split("\n")[0]
+            | ltrimstr("# AGENTS.md instructions for ")' "$cx_file" 2>/dev/null)" || cx_parse=$?
         while IFS= read -r cx_dir; do
           [ -n "$cx_dir" ] || continue
           cx_dirs="${cx_dirs:+$cx_dirs, }$cx_dir"
         done <<EOF
-$(jq -r '.[] | .content[]? | select(.type == "input_text") | .text' "$cx_file" 2>/dev/null | sed -n 's/^# AGENTS\.md instructions for //p')
+$cx_list
 EOF
         # Codex names the directory of each project instruction block, not the file (an override or a
         # fallback name may be the one it read); the parity node reads the blocks themselves.
-        if [ -n "$cx_dirs" ]; then ok "codex receives project instructions from: $cx_dirs"
+        if [ "$cx_parse" -ne 0 ]; then warn "codex debug prompt-input printed no readable JSON — codex parity facts unavailable"
+        elif [ -n "$cx_dirs" ]; then ok "codex receives project instructions from: $cx_dirs"
         else warn "codex receives no project instructions here"; fi
       fi
-      rm -f "$cx_file"
+      rm -f "$cx_file" "$cx_file.err"
     fi
   fi
 else

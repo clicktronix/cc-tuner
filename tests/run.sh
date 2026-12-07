@@ -198,7 +198,9 @@ for pat in 'assets/delegate' 'skills/smoke-verify/' 'skills/task-flow/' '../task
   for f in $(grep -rlF --exclude=removed-names.txt --exclude-dir=eval "$pat" "$PLUGIN" "$ROOT/README.md" 2>/dev/null || true); do
     history='^$'
     case "$f" in */README.md) history='replace|removed|old |superseded|predates|no longer' ;; esac
-    if grep -F "$pat" "$f" | grep -qvE "$history"; then
+    # A whole name only, as doctor.sh matches it: codex-tuner:verify-feature is another plugin's name.
+    pat_re="$(printf '%s' "$pat" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
+    if grep -E "(^|[^A-Za-z0-9_:-])$pat_re($|[^A-Za-z0-9_:-])" "$f" | grep -qvE "$history"; then
       bad "${f#$ROOT/} still instructs the use of '$pat' (removed)"
       removed_hits=$((removed_hits + 1))
     fi

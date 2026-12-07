@@ -33,7 +33,7 @@ mkenv() { # builds $STUB (PATH) + $H (home) + $R (repo, physical path in $RP)
   printf 'a1\trefs/tags/v0.28.0\nb2\trefs/tags/v0.29.0\nc3\trefs/tags/v0.29.0^{}\nd4\trefs/tags/v0.30.0-rc1\ne5\trefs/tags/v0.9.0\n' > "$LSREMOTE"
   mkdir -p "$CLONE/.claude-plugin"
   printf '{"plugins":[{"name":"cc-tuner","version":"0.27.0"}]}\n' > "$CLONE/.claude-plugin/marketplace.json"
-  for u in sed tr grep head dirname bash cat sleep mktemp rm cmp find; do
+  for u in sed tr grep head tail dirname bash cat sleep mktemp rm cmp find; do
     src="$(command -v "$u")" && ln -s "$src" "$STUB/$u"
   done
   ( cd "$R" && git init -q -b main 2>/dev/null && git remote add origin git@github.com:acme/app.git ) || true
@@ -904,6 +904,8 @@ printf 'use codex-tuner:verify''-feature\n' > "$R/.claude/rules/other-plugin.md"
 OUT="$(run)"
 check  "removed-name-symlinked-rules-dir" "WARN removed name '$OLD_EXEC' in .claude/rules/shared/s.md:1" "$OUT"
 absent "removed-name-other-namespace-not-flagged" "other-plugin.md" "$OUT"
+printf 'use team-%s\n' "$OLD_VERIFY" > "$R/.claude/rules/other-plugin.md"
+absent "removed-name-prefixed-name-not-flagged" "other-plugin.md" "$(run)"
 rm -rf "$T"
 
 # the docs pointer in sdlc.local.md
@@ -930,6 +932,8 @@ printf 'docs: ./docs/guide/\n' > "$R/.claude/rules/sdlc.local.md"
 check  "docs-pointer-normalised" "ok   docs pointer: docs/guide" "$(run)"
 printf 'docs: docs/guide\ndocs: docs/missing\n' > "$R/.claude/rules/sdlc.local.md"
 check  "docs-pointer-last-line-wins" "MISS docs pointer names docs/missing" "$(run)"
+printf 'docs: ./none\n' > "$R/.claude/rules/sdlc.local.md"
+check  "docs-pointer-dot-none-is-a-path" "MISS docs pointer names ./none, which does not exist" "$(run)"
 absent "docs-pointer-path-no-miss" "^MISS " "$OUT"
 rm -rf "$T"
 
@@ -942,6 +946,14 @@ absent "codex-global-heading-not-a-project-file" "from: .*global" "$OUT"
 check  "codex-asked-where-doctor-runs" "/repo/sub$" "$(cat "$T/codex-cwd")"
 prompt_input; codexstub 0
 check  "codex-none-warns" "WARN codex receives no project instructions here" "$(run)"
+# a loaded file that quotes the heading is content, not another block; a warning on stderr is not JSON
+printf '[{"type":"message","role":"user","content":[{"type":"input_text","text":"# AGENTS.md instructions for %s\\n\\nexample:\\n# AGENTS.md instructions for /example"}]}]\n' "$RP" > "$PROMPT"
+CODEX_DEBUG_PRE="echo 'warning: something' >&2"; codexstub 0
+OUT="$(run)"
+check  "codex-quoted-heading-is-content" "ok   codex receives project instructions from: $RP$" "$OUT"
+absent "codex-quoted-heading-not-a-dir" "/example" "$OUT"
+printf 'not json\n' > "$PROMPT"; CODEX_DEBUG_PRE=""; codexstub 0
+check  "codex-unreadable-output-says-so" "WARN codex debug prompt-input printed no readable JSON" "$(run)"
 CODEX_DEBUG_PRE="sleep 30"; codexstub 0; NET_TIMEOUT=1; start=$SECONDS
 OUT="$(run)"
 check  "codex-hung-warns" "WARN codex debug prompt-input did not answer" "$OUT"

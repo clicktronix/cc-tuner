@@ -71,13 +71,13 @@ Modules: scripts/setup/doctor.sh (new rows), assets/removed-names.txt (new, read
 ## Acceptance criteria
 - [ ] [machine] doctor.sh reports the applicable install behind the newest marketplace tag (stubbed ls-remote), an unreachable remote as WARN with the clone's version, a running root older than the install, and a dev checkout as not compared — checked by: bash plugins/cc-tuner/tests/setup/test_doctor.sh
 - [ ] [machine] doctor.sh reports an outdated agent-rules block, an outdated SDLC rule, a leftover task-flow file, a removed name with file:line in each scanned instruction file, and an absent / dangling / URL docs pointer; a clean fixture reports none — checked by: bash plugins/cc-tuner/tests/setup/test_doctor.sh
-- [ ] [machine] With codex on PATH doctor lists the AGENTS files present in `codex debug prompt-input` (stubbed); without it the row says skipped — checked by: bash plugins/cc-tuner/tests/setup/test_doctor.sh
+- [ ] [machine] With codex on PATH doctor lists the directories of the project instruction blocks in `codex debug prompt-input` (stubbed); without it the row says skipped — checked by: bash plugins/cc-tuner/tests/setup/test_doctor.sh
 - [ ] [machine] tests/run.sh 5c and doctor.sh read the same assets/removed-names.txt, and no live plugin file names a task-flow path, node or marker — checked by: bash tests/run.sh
 - [ ] [machine] route.sh and companion.sh read sdlc.local.md — checked by: bash plugins/cc-tuner/tests/setup/test_route.sh && bash plugins/cc-tuner/tests/setup/test_companion.sh
 - [ ] [machine] plan-path.sh uses a local docs: path as the spec root and keeps its guess otherwise — checked by: bash plugins/cc-tuner/tests/flow/test_plan_path.sh
 - [ ] [machine] setup names modes doctor|install|remove, has the parity and docs nodes and agent-entry-files.md, no node 7, and no live text names `setup check` — checked by: bash plugins/cc-tuner/tests/contract/test_contract.sh
 - [ ] [machine] The plugin validates and every link resolves — checked by: bash tests/run.sh
-- [ ] [eyes] doctor in cc-tuner and waymark prints a parity row naming the AGENTS files Codex loads, and the parity node's report matches the repository — checked by: owner reads the two reports in the verify record; machine replacement: none; waiver: none
+- [ ] [eyes] doctor in cc-tuner and waymark prints the directories Codex receives instructions from, and the parity node's report (prompt-input blocks against this session's Memory files) matches the repository — checked by: owner reads the two reports in the verify record; machine replacement: none; waiver: none
 
 ## Test plan
 - Regression test: test_doctor.sh cases for each new row; plan-path fixture case
