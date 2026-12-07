@@ -16,7 +16,7 @@ Skills the agent loads when they apply:
 - **`verify`** — picks the instrument each acceptance criterion needs, runs it and records what was observed.
 - **`deep-review`** — read-only review lenses for large, cross-boundary or sensitive candidates.
 
-`/cc-tuner:setup` writes the always-on `.claude/rules/task-flow.md` (plugins can't ship rules files)
+`/cc-tuner:setup` writes the always-on `.claude/rules/sdlc.md` (plugins can't ship rules files)
 and the AGENTS.md rule-loading block, copies the usage statusline script (rate-limit windows,
 context %, git, model, duration), and runs an instruction audit of `CLAUDE.md` / `AGENTS.md` on request. These were skills
 until 0.29; the old name `verify-feature` no longer exists.
@@ -87,7 +87,7 @@ it lives in three places (`marketplace.json` twice, `plugin.json` once) and 0.6.
 them disagreeing, which is why this is automated and why `tests/run.sh` asserts that every field
 release-please is configured to touch actually resolves.
 
-One thing stays manual: the `v0.x.y` marker at the top of `assets/task-flow/rule.template.md`. It
+One thing stays manual: the `v0.x.y` marker at the top of `assets/sdlc/rule.template.md`. It
 means "the plugin version when this template last changed", so bumping it every release would make
 every installed copy report itself outdated and invite a pointless rewrite. Bump it only when the
 template's content changes.

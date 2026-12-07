@@ -1,6 +1,6 @@
 ---
 description: Check or configure cc-tuner for this repository; report changes and remaining setup steps.
-argument-hint: '[check|install|remove] [companions|agent-rules|task-flow|task-tools|heavy-commands|statusline|board|delivery-route]'
+argument-hint: '[check|install|remove] [companions|agent-rules|sdlc|task-tools|heavy-commands|statusline|board|delivery-route]'
 allowed-tools: Bash, Read, Write, Edit, AskUserQuestion, Skill
 disable-model-invocation: true
 ---
@@ -56,14 +56,14 @@ nodes that depend on it; the rest still run and report.
 |---|---|---|---|
 | 0 | environment | — | nothing |
 | 0b | testing runbook | — | in install mode, missing commands/services/limits appended to an existing runbook, never a new document; after the owner approves it, `.claude/cc-tuner/heavy-commands` |
-| 0c | companions | 0, after 0b | in install mode, after one per-plugin confirmation: user-scope `claude plugin install` / `enable`, which write `enabledPlugins` in `$SETTINGS`; a declined `cc-codex-triage` adds one line to `task-flow.local.md` |
+| 0c | companions | 0, after 0b | in install mode, after one per-plugin confirmation: user-scope `claude plugin install` / `enable`, which write `enabledPlugins` in `$SETTINGS`; a declined `cc-codex-triage` adds one line to `sdlc.local.md` |
 | 1 | agent-rules discovery | 0 | one marked block in the root `AGENTS.md` (or a non-empty `AGENTS.override.md`) |
 | 2 | instruction cleanup | 1 | `AGENTS.md` / `CLAUDE.md` / `.claude/rules/*` — only on confirmation; keeps the block first |
-| 3 | task-flow rule | 0 | `.claude/rules/task-flow.md`, `task-flow.local.md` |
-| 3b | delivery route | 0 (its `host:` line), 3 | one short key block between `cc-tuner:delivery-route` markers in `task-flow.local.md`, written by `route.sh`; nothing on `github` |
+| 3 | SDLC rule | 0 | `.claude/rules/sdlc.md`, `sdlc.local.md` |
+| 3b | delivery route | 0 (its `host:` line), 3 | one short key block between `cc-tuner:delivery-route` markers in `sdlc.local.md`, written by `route.sh`; nothing on `github` |
 | 4 | session env | 0, after 0c | `$SETTINGS` — up to two `env` keys |
 | 5 | statusline | 0, after 0c; serialised after 4 | `$SETTINGS`, `$CONFIG_DIR/cc-tuner-statusline.sh` |
-| 6 | board wiring | 3, `gh` auth, a repository that uses a board | `task-flow.local.md` cached field IDs |
+| 6 | board wiring | 3, `gh` auth, a repository that uses a board | `sdlc.local.md` cached field IDs |
 | 7 | Codex audit | every applied node, and 0c's result | nothing |
 
 Nodes 0c, 4 and 5 all write `$SETTINGS`, in that order. Never do two of them in one Bash call, and
@@ -75,7 +75,7 @@ re-read the file right before each patch.
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/doctor.sh" quick
 ```
 
-Pass `full` instead of `quick` when the user asks about MCP, or when a task-flow research step
+Pass `full` instead of `quick` when the user asks about MCP, or when a research step
 failed: it adds a Context7 / chrome-devtools probe, which can wait 30 seconds on each unreachable MCP
 server.
 
@@ -127,7 +127,7 @@ needs `cc-codex-triage` and a logged-in `codex`. Read [references/companions.md]
 and run it in the current mode; `scripts/setup/companion.sh` answers every question about the two plugins.
 The node installs or enables what is missing after one confirmation per plugin, offers `cc-codex-triage`
 only when `companion.sh codex` prints `ready` and the repository has not declined it, and records a decline in
-`task-flow.local.md`. Without `claude` on PATH it prints the `/plugin` commands instead; without `jq` it
+`sdlc.local.md`. Without `claude` on PATH it prints the `/plugin` commands instead; without `jq` it
 installs nothing.
 
 ### 1. Agent-rules discovery
@@ -170,10 +170,10 @@ the audit would change.
 
 ### 3. Task-flow rule
 
-Read [references/task-flow-rule.md](references/task-flow-rule.md) and run it in the current mode,
+Read [references/sdlc-rule.md](references/sdlc-rule.md) and run it in the current mode,
 keeping its step order. A differing or legacy rule file is shown as a diff and asked about once;
 "keep" ends this node only. When node 0c held a declined `cc-codex-triage` because
-`task-flow.local.md` did not exist yet, this node records it right after creating the file (step 5
+`sdlc.local.md` did not exist yet, this node records it right after creating the file (step 5
 of the reference).
 
 ### 3b. Delivery route
@@ -190,7 +190,7 @@ the current mode. It needs node 3, takes the host from `scripts/setup/host.sh`, 
   description is the route.
 
 Writing a missing block is additive; replacing one is confirmed. The block is committed with
-`task-flow.local.md`, so task worktrees have it.
+`sdlc.local.md`, so task worktrees have it.
 
 ### 4. Session env
 
@@ -246,9 +246,9 @@ skip the step, say it was skipped and why, and do not mention the `project` scop
 GraphQL error. If doctor warned about the scope, block this node, print `gh auth refresh -s project`
 for the user to run (it is interactive) and report the board as not wired.
 
-1. Resolve the board and cache its field IDs into `.claude/rules/task-flow.local.md` with the
+1. Resolve the board and cache its field IDs into `.claude/rules/sdlc.local.md` with the
    recipes in [board.md](../run/references/board.md). Node 3 must have run: it guarantees
-   `task-flow.local.md` exists and carries any migrated IDs.
+   `sdlc.local.md` exists and carries any migrated IDs.
 2. Check whether the org has an `Epic` issue type, with the query in board.md's Epics section. When
    it is absent, tell the user an **org admin has to add it in organisation settings**, and that
    until then the skill falls back to an `[Epic]` title prefix, which is a convention, not a

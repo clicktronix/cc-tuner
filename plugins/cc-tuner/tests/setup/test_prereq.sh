@@ -355,7 +355,7 @@ case "$OUT" in *"/plugin install cc-codex-triage"*|*"marketplace add"*) fail "tr
 # companion.sh owns the record. With it, a missing or disabled bridge is a NOTE carrying the recorded
 # reason, even when codex is logged in, and a complete mattpocock-skills still passes.
 OPT_PROJECT="$W/optout-project"; mkdir -p "$OPT_PROJECT/.claude/rules"; OPT_PROJECT="$(cd "$OPT_PROJECT" && pwd -P)"
-printf 'cc-tuner-review: none:declined-in-setup\n' > "$OPT_PROJECT/.claude/rules/task-flow.local.md"
+printf 'cc-tuner-review: none:declined-in-setup\n' > "$OPT_PROJECT/.claude/rules/sdlc.local.md"
 OUT="$(RUN_PROJECT="$OPT_PROJECT" run_on "$CODEX_BIN:$NOCODEX" "$ONLY_MATT")"; rc=$?
 { [ "$rc" -eq 0 ] && case "$OUT" in *"prereqs OK"*) true ;; *) false ;; esac; } \
   && pass "optout-passes-without-triage" || fail "optout-passes-without-triage (rc=$rc $OUT)"

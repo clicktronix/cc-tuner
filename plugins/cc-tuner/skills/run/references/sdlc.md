@@ -1,9 +1,9 @@
-# Task flow — procedures
+# SDLC — procedures
 
 The invariants (prohibitions, branch and commit format, PR linking) live in the repo's
-`.claude/rules/task-flow.md`, installed by the task-flow node of `/cc-tuner:setup`. This reference carries the
+`.claude/rules/sdlc.md`, installed by the SDLC node of `/cc-tuner:setup`. This reference carries the
 procedures that do not need to sit in every session's context. Repo deltas — board name, labels,
-cached field IDs — go in `.claude/rules/task-flow.local.md`; check it first.
+cached field IDs — go in `.claude/rules/sdlc.local.md`; check it first.
 
 ## Boards and epics
 
@@ -12,7 +12,7 @@ Before any GitHub Projects command, card move, or decision about epics and sub-i
 
 ## Recording independent future work
 
-`.claude/rules/task-flow.md` defines what must be fixed in the current task and what remains an open
+`.claude/rules/sdlc.md` defines what must be fixed in the current task and what remains an open
 blocker. This procedure records work outside that obligation.
 
 For independent future work, check current code and work in flight, then search existing issues and
@@ -74,10 +74,10 @@ merge over them. Do not delete a worktree whose branch never merged: open its PR
 ## Commit conventions
 
 The message format, including attribution trailers (`Co-Authored-By:`, a session trailer), comes
-from the first of these that answers: `.claude/rules/task-flow.local.md`,
+from the first of these that answers: `.claude/rules/sdlc.local.md`,
 `AGENTS.md`/`CLAUDE.md`/`CONTRIBUTING.md`, the shape of recent history, then the defaults in
-`.claude/rules/task-flow.md`. For trailers in a repository silent in all four, ask the user once and
-record the answer in `task-flow.local.md`: the generated `task-flow.md` is rewritten on every update.
+`.claude/rules/sdlc.md`. For trailers in a repository silent in all four, ask the user once and
+record the answer in `sdlc.local.md`: the generated `sdlc.md` is rewritten on every update.
 `/spec` and `/run` point here for this order.
 
 ## Merge strategies
@@ -130,7 +130,7 @@ for resume; record later DoD evidence on the PR. For shared tasks, update compan
       with relevant checks on the resulting state; reuse an existing result only if it was obtained
       after those edits. A no-op or unaffected check can reuse earlier evidence. Do not require
       typecheck and lint universally.
-- [ ] Findings follow the scope contract in `.claude/rules/task-flow.md`, including regressions
+- [ ] Findings follow the scope contract in `.claude/rules/sdlc.md`, including regressions
       and older dependencies needed for acceptance; independent improvements remain optional
 - [ ] The verification steps and CI mode for the candidate are known. After creating or reusing the PR,
       record the observed CI result or exact-SHA local evidence as the CI policy requires.

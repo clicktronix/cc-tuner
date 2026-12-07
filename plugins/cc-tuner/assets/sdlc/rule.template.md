@@ -1,8 +1,8 @@
-<!-- cc-tuner:task-flow v0.29.0 — installed by /cc-tuner:setup install task-flow. Do not hand-edit: re-run that command to update. Repo-specific deltas belong in task-flow.local.md next to this file. -->
+<!-- cc-tuner:sdlc v0.30.0 — installed by /cc-tuner:setup install sdlc. Do not hand-edit: re-run that command to update. Repo-specific deltas belong in sdlc.local.md next to this file. -->
 
-# Task flow — invariants
+# SDLC — invariants
 
-Procedures belong to `/cc-tuner:spec` and `/cc-tuner:run`. Where `task-flow.local.md` conflicts with this
+Procedures belong to `/cc-tuner:spec` and `/cc-tuner:run`. Where `sdlc.local.md` conflicts with this
 file, the local file wins.
 
 ## Never
@@ -21,7 +21,7 @@ file, the local file wins.
 
 ## Branches and commits — repository policy first, then these defaults
 
-The repository's own convention wins: `task-flow.local.md`, `AGENTS.md`/`CLAUDE.md`, a
+The repository's own convention wins: `sdlc.local.md`, `AGENTS.md`/`CLAUDE.md`, a
 `CONTRIBUTING.md`, or the shape of its recent history. The defaults below apply only where it is
 silent.
 
@@ -47,7 +47,7 @@ Breaking change: `!` after type/scope plus a `BREAKING CHANGE:` footer carrying 
 One commit = one logical change; squash-on-merge collapses a WIP chain.
 
 **Attribution trailers:** as the repository says; if it is silent, ask once and record it in
-`task-flow.local.md`.
+`sdlc.local.md`.
 
 ## Pull requests
 

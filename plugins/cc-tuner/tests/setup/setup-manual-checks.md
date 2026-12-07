@@ -16,7 +16,7 @@ Maintainer checklist, moved out of the skill: these need a live session, so no s
       (and `cc-codex-triage` only when `codex login status` succeeds); after it,
       `claude plugin list --json` shows each with `enabled` true at user scope, and the verify column
       says to run `/reload-plugins` or restart rather than claiming the commands are loaded;
-      `.claude/rules/task-flow.local.md` holds the `local` block between `cc-tuner:delivery-route`
+      `.claude/rules/sdlc.local.md` holds the `local` block between `cc-tuner:delivery-route`
       markers; and every report row matches what `claude plugin list --json` and that file show.
 - [ ] With `claude` off PATH (the desktop app or an IDE terminal), the companions row prints the
       `/plugin marketplace add …` and `/plugin install …` commands and installs nothing; with `jq`

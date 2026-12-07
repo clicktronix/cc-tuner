@@ -5,12 +5,14 @@
 
 ## Slice 1 — The rule is the SDLC rule everywhere
 Blocked by: none
-Owned paths: plugins/cc-tuner/assets/task-flow, plugins/cc-tuner/assets/sdlc, plugins/cc-tuner/skills/run, plugins/cc-tuner/skills/spec, plugins/cc-tuner/skills/setup/references, plugins/cc-tuner/scripts/setup/route.sh, plugins/cc-tuner/scripts/setup/companion.sh, plugins/cc-tuner/tests/setup/test_route.sh, plugins/cc-tuner/tests/setup/test_companion.sh, plugins/cc-tuner/tests/setup/test_prereq.sh, plugins/cc-tuner/tests/setup/setup-manual-checks.md, plugins/cc-tuner/tests/contract, tests/scenarios
+Owned paths: README.md, plugins/cc-tuner/README.md, plugins/cc-tuner/scripts/setup/doctor.sh, plugins/cc-tuner/tests/setup/test_doctor.sh, plugins/cc-tuner/skills/setup/SKILL.md, plugins/cc-tuner/skills/deep-review/SKILL.md, plugins/cc-tuner/assets/task-flow, plugins/cc-tuner/assets/sdlc, plugins/cc-tuner/skills/run, plugins/cc-tuner/skills/spec, plugins/cc-tuner/skills/setup/references, plugins/cc-tuner/scripts/setup/route.sh, plugins/cc-tuner/scripts/setup/companion.sh, plugins/cc-tuner/tests/setup/test_route.sh, plugins/cc-tuner/tests/setup/test_companion.sh, plugins/cc-tuner/tests/setup/test_prereq.sh, plugins/cc-tuner/tests/setup/setup-manual-checks.md, plugins/cc-tuner/tests/contract, tests/scenarios
 Deciding check: bash plugins/cc-tuner/tests/setup/test_route.sh && bash plugins/cc-tuner/tests/setup/test_companion.sh && bash plugins/cc-tuner/tests/contract/test_contract.sh
 Delivers: setup installs .claude/rules/sdlc.md and sdlc.local.md, and every reader of the local file names sdlc.local.md
 
-- [ ] assets/sdlc/rule.template.md carries cc-tuner:sdlc v0.30.0; setup's node and reference are sdlc / sdlc-rule.md; run/references/sdlc.md replaces task-flow.md
-- [ ] route.sh, companion.sh, spec, run, board, hosts, companions and delivery-route name sdlc.local.md; scenarios point at sdlc.md with the provenance note
+- [x] assets/sdlc/rule.template.md carries cc-tuner:sdlc v0.30.0; setup's node and reference are sdlc / sdlc-rule.md; run/references/sdlc.md replaces task-flow.md
+- [x] route.sh, companion.sh, spec, run, board, hosts, companions and delivery-route name sdlc.local.md; scenarios point at sdlc.md (the checklist text is unchanged, so their recorded RED/GREEN still applies)
+
+Evidence: bash plugins/cc-tuner/tests/setup/test_route.sh && bash plugins/cc-tuner/tests/setup/test_companion.sh && bash plugins/cc-tuner/tests/contract/test_contract.sh → all PASS, contract 0 FAIL; test_doctor rc=0 (225 PASS); 5c "ok no references to removed commands or skills" @ worktree before commit
 
 ## Slice 2 — doctor.sh reports what is behind, stale, leftover or unreachable
 Blocked by: 1

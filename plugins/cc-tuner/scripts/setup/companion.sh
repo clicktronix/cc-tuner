@@ -21,7 +21,7 @@
 #   why     Explains an unavailable or declined review.
 #   optout  the reason this repository recorded for declining Codex review, exit 0; exit 1 when it did
 #           not. Recorded as one line, `cc-tuner-review: none:<reason>`, in
-#           <repo>/.claude/rules/task-flow.local.md (the last such line wins).
+#           <repo>/.claude/rules/sdlc.local.md (the last such line wins).
 #   state   installed | disabled | absent | unknown, with `<TAB><version><TAB><scope><TAB><found-id>`
 #           after the first two; exit 0, 0, 1, 2. <found-id> is the accepted id that is installed. Each
 #           accepted id is asked of plugin-here.sh --with-disabled, so the scope and project rules are
@@ -102,7 +102,7 @@ codex_state() {
 }
 
 optout_reason() { # optout_reason <repo-root> -> the recorded reason, rc 0; rc 1 when none
-  local f="$1/.claude/rules/task-flow.local.md" line
+  local f="$1/.claude/rules/sdlc.local.md" line
   [ -f "$f" ] || return 1
   line="$(grep '^cc-tuner-review: none:.' "$f" 2>/dev/null | sed -n '$p' | sed 's/[[:space:]]*$//')"
   [ -n "$line" ] || return 1

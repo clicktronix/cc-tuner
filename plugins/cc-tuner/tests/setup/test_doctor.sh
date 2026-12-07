@@ -240,18 +240,18 @@ check  "foreign-disabled-install-gets-install-hint" "/plugin marketplace add mat
 absent "foreign-disabled-install-no-enable-hint"    "/plugin enable"                          "$OUT"
 rm -rf "$T"
 
-# --- installed task-flow rule compared with the plugin's template ---------------------------------
+# --- installed SDLC rule compared with the plugin's template ---------------------------------
 # Presence alone reported "ok" for rules three releases old; the header carries the template version.
-TEMPLATE="$(cd "$(dirname "$0")/../../assets/task-flow" && pwd)/rule.template.md"
+TEMPLATE="$(cd "$(dirname "$0")/../../assets/sdlc" && pwd)/rule.template.md"
 mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
-mkdir -p "$R/.claude/rules"; cat "$TEMPLATE" > "$R/.claude/rules/task-flow.md"
+mkdir -p "$R/.claude/rules"; cat "$TEMPLATE" > "$R/.claude/rules/sdlc.md"
 OUT="$(run)"
-check  "task-flow-current-ok"  "ok   task-flow rule installed and current" "$OUT"
-printf '<!-- cc-tuner:task-flow v0.10.0 — installed by an older setup. -->\nold\n' > "$R/.claude/rules/task-flow.md"
+check  "sdlc-current-ok"  "ok   SDLC rule installed and current" "$OUT"
+printf '<!-- cc-tuner:sdlc v0.10.0 — installed by an older setup. -->\nold\n' > "$R/.claude/rules/sdlc.md"
 OUT="$(run)"
-check  "task-flow-stale-warned" "WARN task-flow rule v0.10.0 differs from the plugin's v" "$OUT"
-check  "task-flow-stale-hint"   "/cc-tuner:setup install task-flow" "$OUT"
-absent "task-flow-stale-no-miss" "MISS" "$OUT"
+check  "sdlc-stale-warned" "WARN SDLC rule v0.10.0 differs from the plugin's v" "$OUT"
+check  "sdlc-stale-hint"   "/cc-tuner:setup install sdlc" "$OUT"
+absent "sdlc-stale-no-miss" "MISS" "$OUT"
 rm -rf "$T"
 
 # --- MCP probe: only runs in full mode, and reads connection state not mere presence -------------
@@ -431,10 +431,10 @@ absent "triage-disabled-no-install"   "/plugin install cc-codex-triage"         
 rm -rf "$T"
 
 # --- a repository that declined Codex review ----------------------------------------------------------
-# companion.sh owns the record: `cc-tuner-review: none:<reason>` in task-flow.local.md. With it, the
+# companion.sh owns the record: `cc-tuner-review: none:<reason>` in sdlc.local.md. With it, the
 # missing bridge is a plain line carrying the recorded reason, never a blocker, even with codex ready.
 mkenv; tool git; tool jq; ghstub "'project'"; matt_only; codexstub 0
-mkdir -p "$R/.claude/rules"; printf 'cc-tuner-review: none:declined-in-setup\n' > "$R/.claude/rules/task-flow.local.md"
+mkdir -p "$R/.claude/rules"; printf 'cc-tuner-review: none:declined-in-setup\n' > "$R/.claude/rules/sdlc.local.md"
 OUT="$(run)"; rc=$?
 absent "optout-triage-not-miss"        "MISS"                                   "$OUT"
 check  "optout-names-recorded-reason"  "review: none:declined-in-setup"         "$OUT"
@@ -639,20 +639,20 @@ absent "host-not-a-repo-no-gh"     "gh "                                        
 [ $rc -eq 0 ] && echo "PASS host-not-a-repo-rc0" || { echo "FAIL host-not-a-repo-rc0 (rc=$rc)"; fails=1; }
 rm -rf "$T"
 
-# --- the delivery route key block in task-flow.local.md ------------------------------------------------
+# --- the delivery route key block in sdlc.local.md ------------------------------------------------
 # The block is produced by scripts/setup/route.sh write and read back by route.sh check, which doctor
 # calls, so every fixture here is written by the real producer. The file is first built the way setup
 # builds it (a header and a delta) and the writer appends or replaces the block; hand-made blocks appear
 # only for states the producer refuses to make (malformed, CRLF).
 ROUTE_SH="$(cd "$(dirname "$DOCTOR")" && pwd)/route.sh"
 ROUTE_CMD="/cc-tuner:setup install delivery-route"
-route_file() { mkdir -p "$R/.claude/rules"; printf '%s' "$R/.claude/rules/task-flow.local.md"; }
-# Write the route for host $1 (and body file $2 for other) into a task-flow.local.md that has prose
+route_file() { mkdir -p "$R/.claude/rules"; printf '%s' "$R/.claude/rules/sdlc.local.md"; }
+# Write the route for host $1 (and body file $2 for other) into a sdlc.local.md that has prose
 # before and after, with the real producer. The producer needs mktemp, cp and mv, which doctor's stubbed
 # PATH does not have, so it runs on the caller's PATH.
 write_route() {
   f="$(route_file)"
-  printf '# task-flow — repo-specific deltas\n\nboard: 3\n' > "$f"
+  printf '# SDLC — repo-specific deltas\n\nboard: 3\n' > "$f"
   PATH="$ORIG_PATH" bash "$ROUTE_SH" write "$1" "$f" ${2:+"$2"} >/dev/null || { echo "FAIL write_route $1"; fails=1; }
   printf '\nmore deltas\n' >> "$f"
 }
@@ -669,8 +669,8 @@ OUT="$(run)"; rc=$?
 check  "route-local-missing-warns"   "WARN delivery route not written — $ROUTE_CMD" "$OUT"
 absent "route-local-missing-no-miss" "MISS"                                          "$OUT"
 [ $rc -eq 0 ] && echo "PASS route-local-missing-rc0" || { echo "FAIL route-local-missing-rc0 (rc=$rc)"; fails=1; }
-# a task-flow.local.md that exists without a block is the same finding
-printf '# task-flow — repo-specific deltas\n' > "$(route_file)"
+# a sdlc.local.md that exists without a block is the same finding
+printf '# SDLC — repo-specific deltas\n' > "$(route_file)"
 check  "route-local-file-without-block-warns" "delivery route not written" "$(run)"
 # local, current: written by the producer, read by the checker doctor calls
 write_route local
@@ -694,7 +694,7 @@ check  "route-local-legacy-block-drifts" "delivery route (local) differs" "$(run
 write_route local
 sed '/^<!-- \/cc-tuner:delivery-route -->$/d' "$(route_file)" > "$T/open" && cp "$T/open" "$(route_file)"
 OUT="$(run)"
-check  "route-local-unclosed-is-malformed" "WARN malformed delivery-route block (1 opening, 0 closing markers) — fix .claude/rules/task-flow.local.md by hand" "$OUT"
+check  "route-local-unclosed-is-malformed" "WARN malformed delivery-route block (1 opening, 0 closing markers) — fix .claude/rules/sdlc.local.md by hand" "$OUT"
 absent "route-local-malformed-no-install-advice" "install delivery-route" "$OUT"
 write_route local; cat "$(route_file)" > "$T/twice"; sed -n '/^<!-- cc-tuner:delivery-route /,/^<!-- \/cc-tuner:delivery-route -->$/p' "$T/twice" >> "$(route_file)"
 check  "route-local-two-blocks-malformed" "malformed delivery-route block (2 opening, 2 closing markers)" "$(run)"
@@ -738,7 +738,7 @@ mkenv; tool git; tool jq; ghstub "'gist', 'project', 'repo'"; plugins_ok
 absent "route-github-says-nothing"   "delivery route" "$(run)"
 write_route gitlab
 OUT="$(run)"; rc=$?
-check  "route-github-stale-block-warns" "WARN stale delivery-route block (gitlab) in .claude/rules/task-flow.local.md on a github repository" "$OUT"
+check  "route-github-stale-block-warns" "WARN stale delivery-route block (gitlab) in .claude/rules/sdlc.local.md on a github repository" "$OUT"
 check  "route-github-stale-says-remove-by-hand" "delete the lines from its <!-- cc-tuner:delivery-route ... --> marker through <!-- /cc-tuner:delivery-route --> by hand" "$OUT"
 absent "route-github-stale-no-install-advice" "install delivery-route" "$OUT"
 [ $rc -eq 0 ] && echo "PASS route-github-stale-block-rc0" || { echo "FAIL route-github-stale-block-rc0 (rc=$rc)"; fails=1; }

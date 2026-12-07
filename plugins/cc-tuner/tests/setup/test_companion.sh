@@ -63,19 +63,19 @@ comp "$W/codex-in:$NOCODEX" "$LIST_NONE" "$MKT_NONE" codex;              eq "cod
 comp "$W/codex-out:$NOCODEX" "$LIST_NONE" "$MKT_NONE" codex;             eq "codex-nologin" nologin "$OUT"
 eq "codex-nologin-rc0" 0 "$RC"
 
-# --- optout: recorded in task-flow.local.md ---------------------------------------------------------
+# --- optout: recorded in sdlc.local.md ---------------------------------------------------------
 comp "$NOCODEX" "$LIST_NONE" "$MKT_NONE" optout "$REPO"
 eq "optout-no-file-is-rc1" 1 "$RC"; eq "optout-no-file-prints-nothing" "" "$OUT"
-printf '# local\nboard: none\n' > "$REPO/.claude/rules/task-flow.local.md"
+printf '# local\nboard: none\n' > "$REPO/.claude/rules/sdlc.local.md"
 comp "$NOCODEX" "$LIST_NONE" "$MKT_NONE" optout "$REPO"
 eq "optout-no-line-is-rc1" 1 "$RC"
-printf 'text cc-tuner-review: none:not-a-line-start\n' >> "$REPO/.claude/rules/task-flow.local.md"
+printf 'text cc-tuner-review: none:not-a-line-start\n' >> "$REPO/.claude/rules/sdlc.local.md"
 comp "$NOCODEX" "$LIST_NONE" "$MKT_NONE" optout "$REPO"
 eq "optout-mid-line-does-not-count" 1 "$RC"
-printf 'cc-tuner-review: none:declined-in-setup\n' >> "$REPO/.claude/rules/task-flow.local.md"
+printf 'cc-tuner-review: none:declined-in-setup\n' >> "$REPO/.claude/rules/sdlc.local.md"
 comp "$NOCODEX" "$LIST_NONE" "$MKT_NONE" optout "$REPO"
 eq "optout-present-is-rc0" 0 "$RC"; eq "optout-prints-the-reason" "declined-in-setup" "$OUT"
-printf 'cc-tuner-review: none:later-reason\n' >> "$REPO/.claude/rules/task-flow.local.md"
+printf 'cc-tuner-review: none:later-reason\n' >> "$REPO/.claude/rules/sdlc.local.md"
 comp "$NOCODEX" "$LIST_NONE" "$MKT_NONE" optout "$REPO"
 eq "optout-last-line-wins" "later-reason" "$OUT"
 # a repository root defaults to the working directory's repository

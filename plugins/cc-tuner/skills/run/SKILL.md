@@ -104,7 +104,7 @@ peer's claims, edits or conflicts touch, name the peer and the overlapping path.
 
 Tick the slice and proved spec criteria together. For a
 delegated slice the orchestrator owns this integration commit. In local-only mode save the ticks
-on disk. Follow [task-flow.md](references/task-flow.md#commit-conventions) for commit messages and trailers. Record DoD at delivery.
+on disk. Follow [sdlc.md](references/sdlc.md#commit-conventions) for commit messages and trailers. Record DoD at delivery.
 
 ## Who may stop the run
 
@@ -178,7 +178,7 @@ return triggers. Read it also before invoking `prototype`, `domain-modeling` or 
 
 ## Prepare the candidate
 
-For publication, follow [task-flow.md](references/task-flow.md)'s Prepare the candidate and Pre-PR checklist.
+For publication, follow [sdlc.md](references/sdlc.md)'s Prepare the candidate and Pre-PR checklist.
 Archive a completed spec and update its live links before pinning review. Keep the plan at its
 resolved path and validate the changed headers. For `tracker: local` use
 [local-issues.md](references/local-issues.md) to decide whether and where to close the issue.

@@ -27,12 +27,12 @@ same_file() { if cmp -s "$2" "$3"; then pass "$1"; else fail "$1" "files differ"
 
 T="$(mktemp -d)" || { echo "FATAL: mktemp failed"; exit 1; }
 trap 'rm -rf "$T"' EXIT
-R="$T/repo"; F="$R/.claude/rules/task-flow.local.md"
-fresh() { # fresh: a repo whose task-flow.local.md holds a header, deltas and a trailing paragraph
+R="$T/repo"; F="$R/.claude/rules/sdlc.local.md"
+fresh() { # fresh: a repo whose sdlc.local.md holds a header, deltas and a trailing paragraph
   rm -rf "$R"; mkdir -p "$R/.claude/rules"
   ( cd "$R" && git init -q -b main )
-  printf '%s\n' '# task-flow — repo-specific deltas' '' \
-    '<!-- Overrides and additions to task-flow.md live here; setup writes only between cc-tuner markers' \
+  printf '%s\n' '# SDLC — repo-specific deltas' '' \
+    '<!-- Overrides and additions to sdlc.md live here; setup writes only between cc-tuner markers' \
     '     (the delivery route) and caches board field IDs. Typical content: board name/number + cached field' \
     '     IDs, label taxonomy, merge-policy exceptions. -->' '' 'board: 3' > "$F"
 }
@@ -111,7 +111,7 @@ eq "check-drift-rc12" 12    "$(rc_of bash "$ROUTE" check gitlab "$R")"
 eq "write-repairs-drift" replaced "$(bash "$ROUTE" write gitlab "$F")"
 eq "check-repaired"   current "$(bash "$ROUTE" check gitlab "$R")"
 # no scratch left behind next to the file, and the file mode is kept
-eq "no-temp-files-left-in-rules" "task-flow.local.md" "$(ls -A "$R/.claude/rules")"
+eq "no-temp-files-left-in-rules" "sdlc.local.md" "$(ls -A "$R/.claude/rules")"
 fresh; chmod 640 "$F"; bash "$ROUTE" write gitlab "$F" >/dev/null
 eq "write-keeps-the-file-mode" "-rw-r-----" "$(ls -l "$F" | cut -c1-10)"
 # a file that does not end in a newline still gets a separate block
@@ -123,8 +123,8 @@ has "append-after-no-trailing-newline-keeps-the-line" "no newline at the end
 
 # --- the legacy header --------------------------------------------------------------------------------
 fresh
-printf '%s\n' '# task-flow — repo-specific deltas' '' \
-  '<!-- Overrides and additions to task-flow.md live here; setup never touches this file.' \
+printf '%s\n' '# SDLC — repo-specific deltas' '' \
+  '<!-- Overrides and additions to sdlc.md live here; setup never touches this file.' \
   '     Typical content: board name/number + cached field IDs, label taxonomy, merge-policy exceptions. -->' \
   '' 'board: 3' '' '<!-- cc-tuner:delivery-route local v0.23.0 -->' 'Old copied route text.' 'line two' \
   '<!-- /cc-tuner:delivery-route -->' '' 'more deltas' > "$F"
@@ -138,12 +138,12 @@ lacks "legacy-old-route-text-is-gone" "Old copied route text." "$LEGACY_OUT"
 has   "legacy-keeps-outside-text" "board: 3" "$LEGACY_OUT"
 has   "legacy-keeps-the-text-after-the-block" "more deltas" "$LEGACY_OUT"
 # Migration and new-file setup both ask the same header owner.
-REF="$PLUGIN/skills/setup/references/task-flow-rule.md"
+REF="$PLUGIN/skills/setup/references/sdlc-rule.md"
 has "migration-uses-shared-header" "$(bash "$ROUTE" header)" "$LEGACY_OUT"
 has "new-file-uses-shared-header" 'bash "$PLUGIN/scripts/setup/route.sh" header' "$(cat "$REF")"
 # only the exact legacy pair is rewritten: an edited second line is the user's text
 fresh
-printf '%s\n' '<!-- Overrides and additions to task-flow.md live here; setup never touches this file.' 'my own second line -->' > "$F"
+printf '%s\n' '<!-- Overrides and additions to sdlc.md live here; setup never touches this file.' 'my own second line -->' > "$F"
 bash "$ROUTE" write local "$F" >/dev/null
 has "edited-legacy-header-is-left-alone" "my own second line -->" "$(cat "$F")"
 
@@ -217,8 +217,8 @@ has "other-refusal-says-what-is-missing" "non-empty description file" "$ERR"
 eq "write-github-is-refused"          2 "$(rc_of bash "$ROUTE" write github "$F")"
 eq "write-into-a-missing-file-is-refused" 2 "$(rc_of bash "$ROUTE" write local "$R/.claude/rules/nope.md")"
 ERR="$(bash "$ROUTE" write local "$R/.claude/rules/nope.md" 2>&1 >/dev/null)"
-has "missing-file-refusal-names-the-node" "task-flow rule node" "$ERR"
-eq "no-file-was-created-by-a-refused-write" "task-flow.local.md" "$(ls -A "$R/.claude/rules")"
+has "missing-file-refusal-names-the-node" "SDLC rule node" "$ERR"
+eq "no-file-was-created-by-a-refused-write" "sdlc.local.md" "$(ls -A "$R/.claude/rules")"
 
 # --- the route texts: record lines are the forms merge.sh accepts, and the commands keep them literal ---
 # The routes are /run references read from the plugin (skills/run/references/route-<host>.md). Outside
@@ -353,7 +353,7 @@ bash "$ROUTE" canonical local > "$LINE1/block-first.md"
 printf '%s\n' "trailing delta" >> "$LINE1/block-first.md"
 ERR="$(bash "$ROUTE" write gitlab "$LINE1/block-first.md" 2>&1 >/dev/null)"
 eq "write-block-on-line-1-has-no-stderr" "" "$ERR"
-printf '%s\n' "<!-- Overrides and additions to task-flow.md live here; setup never touches this file." \
+printf '%s\n' "<!-- Overrides and additions to sdlc.md live here; setup never touches this file." \
   "     Typical content: board name/number + cached field IDs, label taxonomy, merge-policy exceptions. -->" > "$LINE1/header-first.md"
 ERR="$(bash "$ROUTE" write local "$LINE1/header-first.md" 2>&1 >/dev/null)"
 eq "write-legacy-header-on-line-1-has-no-stderr" "" "$ERR"
@@ -370,7 +370,7 @@ PREFLIGHT_REPO="$(mktemp -d "$T/preflight.XXXXXX")"
   printf '#!/bin/sh\n[ "$*" = "auth status --hostname github.com" ] && exit "${AUTH_RC:-0}"\nexit 1\n' > bin/gh
   chmod +x bin/gh
   export PATH="$PWD/bin:$PATH"
-  config=.claude/rules/task-flow.local.md
+  config=.claude/rules/sdlc.local.md
   : > "$config"
   bash "$ROUTE" write gitlab "$config" >/dev/null || exit 1
   result="$(bash "$ROUTE" preflight github 2>&1)"; rc=$?

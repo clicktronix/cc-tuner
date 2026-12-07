@@ -130,5 +130,5 @@ and never relabel a `REQUEST_CHANGES` as `APPROVE`.
    tip, latest records, approvals, pipeline) with the pinned command, never the merge line alone. Delivery
    stays pending until the merge is observed. `--check-only` stops here, after step 7.
 9. **After the merge.** Confirm with `glab mr view <iid> --repo "$GITLAB_REPO"` that the state is `merged`, then sync the target and
-   clean up through [task-flow.md](task-flow.md#after-the-merge), keyed on the merged head: delete a task branch or worktree only
+   clean up through [sdlc.md](sdlc.md#after-the-merge), keyed on the merged head: delete a task branch or worktree only
    while its tip is still that head.

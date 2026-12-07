@@ -100,7 +100,7 @@ esac
 # single most common reason an agent silently gives up on the board, so name it before it happens.
 # It warns rather than blocks: a spec may say `board: none` (see skills/spec/SKILL.md), and such a
 # repo never runs a board command. The refusal belongs to step 4 of /cc-tuner:setup and to the board
-# recipes in the task-flow skill, which know whether a board is in play; this tool does not.
+# recipes in /run's board reference, which know whether a board is in play; this tool does not.
 HOST=""; HOST_VIA=""; REMOTE=""; REMOTE_HOST=""
 if [ -n "$REPO_ROOT" ]; then
   host_row="$(bash "$(cd "$(dirname "$0")" && pwd)/host.sh" "$REPO_ROOT" 2>/dev/null)"
@@ -116,7 +116,7 @@ case "$HOST" in
   github)
     ok "host: github (remote $REMOTE, $REMOTE_HOST)"
     if ! command -v gh >/dev/null 2>&1; then
-      bad "gh — the GitHub delivery route and the board recipes in the task-flow skill need it; install: https://cli.github.com"
+      bad "gh — the GitHub delivery route and the board recipes in /run's board reference need it; install: https://cli.github.com"
     elif ! gh auth status --hostname "$REMOTE_HOST" >/dev/null 2>&1; then
       bad "gh is not authenticated for $REMOTE_HOST — run: gh auth login --hostname $REMOTE_HOST"
     else
@@ -171,7 +171,7 @@ esac
 
 # --- 2b. the delivery route key block for that host -----------------------------------------------------
 # Outside GitHub no script refuses a bad merge, so the route is the gate. Its text is a plugin reference
-# that /cc-tuner:run reads at Delivery; the repository holds a short key block in task-flow.local.md,
+# that /cc-tuner:run reads at Delivery; the repository holds a short key block in sdlc.local.md,
 # written and checked by scripts/setup/route.sh. This section only maps route.sh's one-line answer to a
 # finding, so the checker that writes the block and the checker that reports on it are the same program
 # (doctor used to carry its own sed extraction, and advised an install that setup refused for a malformed
@@ -189,8 +189,8 @@ case "$HOST" in
       missing)       warn "delivery route not written — $ROUTE_CMD" ;;
       mismatch)      warn "delivery route block is for host ${R_A:-unknown}, but this repository's host is $HOST — $ROUTE_CMD" ;;
       drift)         warn "delivery route ($HOST) differs from the plugin's key block — $ROUTE_CMD rewrites it" ;;
-      malformed)     warn "malformed delivery-route block (${R_A:-?} opening, ${R_B:-?} closing markers) — fix .claude/rules/task-flow.local.md by hand" ;;
-      stale-on-github) warn "stale delivery-route block (${R_A:-unknown}) in .claude/rules/task-flow.local.md on a github repository, where merge.sh is the route — setup cannot remove it; delete the lines from its <!-- cc-tuner:delivery-route ... --> marker through <!-- /cc-tuner:delivery-route --> by hand" ;;
+      malformed)     warn "malformed delivery-route block (${R_A:-?} opening, ${R_B:-?} closing markers) — fix .claude/rules/sdlc.local.md by hand" ;;
+      stale-on-github) warn "stale delivery-route block (${R_A:-unknown}) in .claude/rules/sdlc.local.md on a github repository, where merge.sh is the route — setup cannot remove it; delete the lines from its <!-- cc-tuner:delivery-route ... --> marker through <!-- /cc-tuner:delivery-route --> by hand" ;;
       *)             warn "delivery route could not be checked: ${ROUTE_OUT:-route.sh printed nothing}" ;;
     esac
     ;;
@@ -320,7 +320,7 @@ if [ "$MODE" = "full" ]; then
     for srv in context7 chrome-devtools; do
       line="$(printf '%s\n' "$mcp_out" | grep "^$srv:" | head -1)"
       if [ -z "$line" ]; then
-        warn "MCP '$srv' not configured — task-flow research steps fall back to WebFetch"
+        warn "MCP '$srv' not configured — research steps fall back to WebFetch"
       elif printf '%s' "$line" | grep -q 'Connected'; then
         ok "MCP '$srv' connected"
       else
@@ -336,17 +336,17 @@ fi
 if [ -n "$REPO_ROOT" ]; then
   # Presence alone reported "ok" for rules three releases old. The first line carries the version of
   # the template the rule was installed from, so compare the whole file and name both versions.
-  TF_RULE="$REPO_ROOT/.claude/rules/task-flow.md"
-  TF_TEMPLATE="$(cd "$(dirname "$0")/../../assets/task-flow" && pwd)/rule.template.md"
-  tf_version() { head -n 1 "$1" 2>/dev/null | sed -n 's/.*cc-tuner:task-flow \(v[0-9][0-9.]*\).*/\1/p'; }
+  TF_RULE="$REPO_ROOT/.claude/rules/sdlc.md"
+  TF_TEMPLATE="$(cd "$(dirname "$0")/../../assets/sdlc" && pwd)/rule.template.md"
+  tf_version() { head -n 1 "$1" 2>/dev/null | sed -n 's/.*cc-tuner:sdlc \(v[0-9][0-9.]*\).*/\1/p'; }
   if [ ! -f "$TF_RULE" ]; then
-    warn "task-flow rule not installed here — /cc-tuner:setup install task-flow"
+    warn "SDLC rule not installed here — /cc-tuner:setup install sdlc"
   elif [ ! -f "$TF_TEMPLATE" ]; then
-    ok "task-flow rule installed (plugin template not found, version not compared)"
+    ok "SDLC rule installed (plugin template not found, version not compared)"
   elif [ "$(cat "$TF_RULE")" = "$(cat "$TF_TEMPLATE")" ]; then
-    ok "task-flow rule installed and current"
+    ok "SDLC rule installed and current"
   else
-    warn "task-flow rule $(tf_version "$TF_RULE") differs from the plugin's $(tf_version "$TF_TEMPLATE") — /cc-tuner:setup install task-flow (task-flow.local.md is kept)"
+    warn "SDLC rule $(tf_version "$TF_RULE") differs from the plugin's $(tf_version "$TF_TEMPLATE") — /cc-tuner:setup install sdlc (sdlc.local.md is kept)"
   fi
   # The list of commands that start a heavy check (full build, full suite, e2e, container start). While a
   # run is active the mod denies a step that equals one of them. Without it the barrier has nothing to act

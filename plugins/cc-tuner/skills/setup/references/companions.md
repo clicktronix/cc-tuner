@@ -75,7 +75,7 @@ value from `bash "$C" review "$ROOT"` (`review: none:<reason>`). When `codex` ex
 tell the user to run `codex login` themselves (it is interactive) and then
 `/cc-tuner:setup install companions`. A repository that declined Codex review is reported the same way, with
 its reason; the plugin is offered again only after the `cc-tuner-review: none:` line is deleted from
-`.claude/rules/task-flow.local.md`.
+`.claude/rules/sdlc.local.md`.
 
 ## check
 
@@ -133,22 +133,22 @@ command and `/cc-tuner:setup install companions`.
 
 Declining an offered `cc-codex-triage` is a decision about this repository: doctor and the preflight then
 report the missing bridge as a note, and `/cc-tuner:spec` writes `review: none:<reason>`. The decision is one
-line in `.claude/rules/task-flow.local.md`, an additive edit the install request covers:
+line in `.claude/rules/sdlc.local.md`, an additive edit the install request covers:
 
 ```bash
-LOCAL="$ROOT/.claude/rules/task-flow.local.md"
+LOCAL="$ROOT/.claude/rules/sdlc.local.md"
 if bash "$C" optout "$ROOT" >/dev/null; then
   echo "decline already recorded"
 elif [ -f "$LOCAL" ]; then
   [ -z "$(tail -c1 "$LOCAL")" ] || printf '\n' >> "$LOCAL"
   printf '%s\n' 'cc-tuner-review: none:declined-in-setup' >> "$LOCAL" && echo "recorded in $LOCAL"
 else
-  echo "task-flow.local.md does not exist yet"
+  echo "sdlc.local.md does not exist yet"
 fi
 ```
 
-The line is committed with `task-flow.local.md`, since task worktrees read only committed files. When the
-file does not exist yet, the task-flow node (3) has not run. If it runs in this invocation, its step 5 creates
+The line is committed with `sdlc.local.md`, since task worktrees read only committed files. When the
+file does not exist yet, the SDLC node (3) has not run. If it runs in this invocation, its step 5 creates
 the file and then runs this block. Otherwise skip, and say so: the row reads "declined — review: none not
 recorded; run `/cc-tuner:setup install`". Never create the file here. When the line is
 recorded, the row reads **"declined — review: none recorded"**.
