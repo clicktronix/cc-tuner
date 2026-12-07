@@ -46,6 +46,8 @@ Delivers: READMEs describe doctor, the SDLC rule and the breaking changes; the f
 
 Evidence: bash tests/run.sh (heavy.sh) → every check green except test_profile.sh, which read the renamed "## check" section of statusline.md; fixed to "## doctor" and re-run → rc=0 @ worktree before commit
 
+Fixes: round 1 (Codex required round 1, REQUEST_CHANGES on 8491a70) → b89667b — codex row named AGENTS.md and the repo root instead of the directories Codex reports from where doctor runs; a failed ls-remote's partial tags trusted and TERM-only kill; restart advised for a newer session; trailing-newline blind compare; bare removed names flagged other plugins and missed /cc-tuner:plan; symlinked rule dirs and task-flow.local.md not scanned; doctor and plan-path read the docs pointer differently; install docs could not replace an invalid pointer; a Task-flow heading and the issue's spec path left behind — 10 new test_doctor/plan-path cases RED on 8491a70, GREEN here
+
 ## Verify
 - [ ] verify record for the candidate
 
