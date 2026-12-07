@@ -50,6 +50,8 @@ Fixes: round 1 (Codex required round 1, REQUEST_CHANGES on 8491a70) → b89667b 
 
 Fixes: round 2 (Codex required round 2, REQUEST_CHANGES on 5acc294) → 769039e — second finding of three classes, so each got one owner: scripts/setup/docs-pointer.sh reads the pointer for doctor and plan-path; removed names match as whole names in doctor and 5c; Codex directories come only from a block's first line with stderr kept out of the JSON; the rule install copies and compares bytes; the parity node asks for /context instead of assuming it — 5 new cases RED on 5acc294, GREEN here
 
+Fixes: round 3 (Codex required round 3, REQUEST_CHANGES on 8e2701b) → b2f6a02 — regressions of round 2's own fixes: the pointer reader cut a path at its first space and emptied ./ and /; plan-path resolved its helper after cd; 5c applied name boundaries to path prefixes; /cc-tuner:smoke-verify-setup fell out of the list — 4 new cases RED on 8e2701b, GREEN here; 5c probe under /bin/bash 3.2 catches a path prefix and the setup command and spares codex-tuner:verify-feature
+
 ## Verify
 - [ ] verify record for the candidate
 
