@@ -33,8 +33,8 @@ The template carries no substitution tokens; it installs verbatim.
 ## doctor
 
 - No `$DEST` → report "not installed".
-- `$DEST` exists → print its first line (the marker). If the file content equals `$RENDERED` →
-  "up to date". Differs → "outdated or locally modified — run `/cc-tuner:setup install sdlc`"
+- `$DEST` exists → print its first line (the marker). If `cmp -s "$SRC" "$DEST"` succeeds →
+  "up to date" (byte for byte: a lost final newline is a difference). Differs → "outdated or locally modified — run `/cc-tuner:setup install sdlc`"
   and show `diff` output. Also report whether `$LOCAL` exists. Take no other action.
 - Compare by content, not by marker version: the marker is the plugin version at the template's last
   change, so an older marker on an unchanged template is expected.

@@ -5,7 +5,7 @@ command that fixes each finding: plugin versions behind the marketplace or a ses
 older install, an outdated SDLC rule or agent-rules block, legacy task-flow files, live references to
 removed skills in the repository's instruction files, companions, the docs pointer, and whether
 Claude Code and Codex reach the same rules (confirmed by asking the real Codex). The installed
-task-flow rule becomes the SDLC rule; `install` migrates existing copies. `check` is gone.
+task-flow rule becomes the SDLC rule; existing copies are renamed by hand. `check` is gone.
 **Issue:** #99
 **Architecture:** setup already has a read-only mode (`check`) whose node 0 runs `doctor.sh`; the
 owner wants it named and extended as a doctor. Per docs/adr/2026-12-07-doctor-observes-agents.md,
@@ -41,7 +41,7 @@ scripts report facts and the agents are observed, never modelled.
   and reference `task-flow`/`task-flow-rule.md` → `sdlc`/`sdlc-rule.md`; `run/references/task-flow.md` →
   `sdlc.md`; every reader of the local file (route.sh, companion.sh, spec, run, board, hosts' `other`
   route, companions, delivery-route) names `sdlc.local.md`; task-flow eval scenarios point at `sdlc.md`
-  with the provenance note `tiny-doc-pr-batching.json` uses. The owner is the only user: after release
+  (the checklist text is unchanged, so their recorded RED/GREEN still applies). The owner is the only user: after release
   the owner's repositories are renamed by hand, one PR each, and doctor's leftover row proves it.
 - *Modes.* `doctor` (default), `install`, `remove` (statusline). `check` is removed: an unknown mode
   lists the three. README and every `setup check` mention move to `doctor`. Breaking: `feat!:`.

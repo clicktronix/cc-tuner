@@ -151,14 +151,15 @@ needs Python 3; if node 0 reported none, report this node as unavailable.
 A changed block reaches Codex only in a fresh Codex session: say so.
 
 Claude Code loads the block only where its [loading rules](https://code.claude.com/docs/en/memory#when-claude-code-reads-agentsmd) reach that file, and never
-discovers `AGENTS.override.md` on its own; setup does not check that. Say so once. `/cc-tuner:run`
+discovers `AGENTS.override.md` on its own; the parity node (1b) compares what each agent received. Say so once. `/cc-tuner:run`
 (before its first slice) and deep-review read the block's file directly.
 
 ### 1b. Instruction parity
 
-Every supported agent has to reach the same repository rules through its own entry files. Doctor's
-`codex loads AGENTS.md from:` line is what Codex actually receives (`codex debug prompt-input`, no
-model call); this session's own context shows what Claude Code loaded. List where the repository's
+Every supported agent has to reach the same repository rules through its own entry files. Run
+`codex debug prompt-input x` from where Codex sessions start (no model call): its project instruction
+blocks are what Codex actually receives, and doctor's `codex receives project instructions from:` line
+names their directories. `/context all` lists the Memory files this Claude Code session loaded. List where the repository's
 rules live (root and nested `AGENTS.md`, `CLAUDE.md`, `.claude/rules`, the docs pointer's folder) and
 check each location against [agent-entry-files.md](references/agent-entry-files.md). Report, per
 agent, every rule location it cannot reach by its documented entry files or by the agent-rules block,
@@ -181,7 +182,7 @@ reorganisation, or when the diff resolves a contradiction between two rules by c
 declined diff leaves every file untouched; the later nodes still run. In `doctor` mode, report what
 the audit would change.
 
-### 3. Task-flow rule
+### 3. SDLC rule
 
 Read [references/sdlc-rule.md](references/sdlc-rule.md) and run it in the current mode,
 keeping its step order. A differing or legacy rule file is shown as a diff and asked about once;
@@ -210,7 +211,8 @@ Writing a missing block is additive; replacing one is confirmed. The block is co
 Doctor reports `docs pointer not set` until `sdlc.local.md` has a `docs:` line. In install mode ask
 once whether the project keeps its documentation in a folder or at a URL, and which page to start
 from, then add `docs: <path|url> (entry <page>)`, or `docs: none` when there is none, to
-`sdlc.local.md`. A line already there is the repository's answer: keep it. Agents find it through
+`sdlc.local.md`. A valid line already there is the repository's answer: keep it. When doctor reports
+the path missing, show the line and replace it only after the user confirms the new answer. Agents find it through
 the SDLC rule; `plan-path.sh spec-dir` puts specs under it when it names `docs/` or `wiki/`.
 
 ### 4. Session env

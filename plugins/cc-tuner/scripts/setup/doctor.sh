@@ -48,7 +48,8 @@ bounded() {
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     if [ "$ticks" -ge "$limit" ]; then
-      kill "$pid" 2>/dev/null
+      # TERM, then KILL: a child that ignores TERM must not hold doctor past its deadline.
+      kill "$pid" 2>/dev/null; sleep 0.2; kill -9 "$pid" 2>/dev/null
       { wait "$pid"; } 2>/dev/null
       return 124
     fi
@@ -387,14 +388,18 @@ if [ -n "$INSTALLED_VER" ]; then
     newest=""
     tags_file="$(mktemp)" || tags_file=""
     if [ -n "$tags_file" ]; then
+      ls_rc=1
       if [ -n "${CC_TUNER_LS_REMOTE_CMD:-}" ]; then
-        bounded "$NET_TIMEOUT" "$tags_file" ${CC_TUNER_LS_REMOTE_CMD}
+        ls_rc=0; bounded "$NET_TIMEOUT" "$tags_file" ${CC_TUNER_LS_REMOTE_CMD} || ls_rc=$?
       elif [ -n "$mkt_url" ]; then
         # The low-speed pair covers a connection that opens and then stalls, which the bound alone would
         # only cut off late; no prompt, because a private repository must fail here, not ask.
+        ls_rc=0
         ( export GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME="$NET_TIMEOUT"
-          bounded "$NET_TIMEOUT" "$tags_file" git ls-remote --tags "$mkt_url" )
+          bounded "$NET_TIMEOUT" "$tags_file" git ls-remote --tags "$mkt_url" ) || ls_rc=$?
       fi
+      # A failed or cut-off listing may hold only some tags; its newest is not the newest release.
+      [ "$ls_rc" -eq 0 ] || : > "$tags_file"
       while IFS= read -r tag_line; do
         tag="${tag_line##*refs/tags/}"; [ "$tag" != "$tag_line" ] || continue
         tag="${tag%%^*}"
@@ -432,7 +437,7 @@ fi
 # to be older than.
 case "${PLUGIN_ROOT%/*}" in
   */plugins/cache/cc-tuner/cc-tuner)
-    if [ -n "$INSTALLED_VER" ] && [ "${PLUGIN_ROOT##*/}" != "$INSTALLED_VER" ]; then
+    if [ -n "$INSTALLED_VER" ] && version_gt "$INSTALLED_VER" "${PLUGIN_ROOT##*/}" 2>/dev/null; then
       warn "this session runs ${PLUGIN_ROOT##*/}, installed $INSTALLED_VER — restart the session"
     else
       ok "this session runs ${PLUGIN_ROOT##*/}"
@@ -472,7 +477,7 @@ if [ -n "$REPO_ROOT" ]; then
     warn "SDLC rule not installed here — /cc-tuner:setup install sdlc"
   elif [ ! -f "$TF_TEMPLATE" ]; then
     ok "SDLC rule installed (plugin template not found, version not compared)"
-  elif [ "$(cat "$TF_RULE")" = "$(cat "$TF_TEMPLATE")" ]; then
+  elif cmp -s "$TF_RULE" "$TF_TEMPLATE"; then
     ok "SDLC rule installed and current"
   else
     warn "SDLC rule $(tf_version "$TF_RULE") differs from the plugin's $(tf_version "$TF_TEMPLATE") — /cc-tuner:setup install sdlc (sdlc.local.md is kept)"
@@ -534,28 +539,17 @@ if [ -n "$REPO_ROOT" ]; then
   else
     say "     removed-name scan skipped (assets/removed-names.txt not found)"
   fi
-  # rules_md <dir>: every .md file below it, by recursion, because bash 3.2 has no globstar. A symlinked
-  # directory is not entered: it could loop, and what it points at is scanned where it really lives.
-  rules_md() {
-    local f
-    for f in "$1"/* "$1"/.[!.]*; do
-      [ -e "$f" ] || continue
-      if [ -d "$f" ]; then
-        [ -L "$f" ] || rules_md "$f"
-      else
-        case "$f" in *.md) printf '%s\n' "$f" ;; esac
-      fi
-    done
-  }
+  # Every .md file below .claude/rules, symlinked directories included (Claude Code follows them to share
+  # rules across projects); find -L reports a symlink loop and goes on rather than looping.
   if [ "${#rn_names[@]}" -gt 0 ]; then
     rn_files="$({ for f in AGENTS.md AGENTS.override.md CLAUDE.md CLAUDE.local.md .claude/CLAUDE.md; do
                     [ -f "$REPO_ROOT/$f" ] && printf '%s\n' "$REPO_ROOT/$f"
                   done
-                  [ -d "$REPO_ROOT/.claude/rules" ] && rules_md "$REPO_ROOT/.claude/rules"; } )"
+                  [ -d "$REPO_ROOT/.claude/rules" ] && find -L "$REPO_ROOT/.claude/rules" -type f -name '*.md' 2>/dev/null; } )"
     while IFS= read -r rn_file; do
       [ -n "$rn_file" ] || continue
       rn_rel="${rn_file#$REPO_ROOT/}"
-      case "$rn_rel" in .claude/rules/sdlc.md|.claude/rules/task-flow.md|.claude/rules/task-flow.local.md) continue ;; esac
+      case "$rn_rel" in .claude/rules/sdlc.md|.claude/rules/task-flow.md) continue ;; esac
       rn_i=0
       while [ "$rn_i" -lt "${#rn_names[@]}" ]; do
         rn_name="${rn_names[$rn_i]}"
@@ -585,13 +579,15 @@ EOF
   docs_val="${docs_val#"${docs_val%%[![:space:]]*}"}"
   docs_val="${docs_val%% (entry *}"
   docs_val="${docs_val%"${docs_val##*[![:space:]]}"}"
+  # The same normalisation plan-path.sh applies, so both read one answer: no ./ prefix, no trailing /.
+  docs_val="${docs_val#./}"; docs_val="${docs_val%/}"
   case "$docs_val" in
     "") warn "docs pointer not set — /cc-tuner:setup install docs" ;;
     none|http://*|https://*) ok "docs pointer: $docs_val" ;;
     *)
       case "$docs_val" in /*) docs_path="$docs_val" ;; *) docs_path="$REPO_ROOT/$docs_val" ;; esac
       if [ -e "$docs_path" ]; then ok "docs pointer: $docs_val"
-      else bad "docs pointer names $docs_val, which does not exist — /cc-tuner:setup install docs"; fi ;;
+      else bad "docs pointer names $docs_val, which does not exist — fix the docs: line in .claude/rules/sdlc.local.md (install docs offers to replace it)"; fi ;;
   esac
 
   # --- 5f. Codex parity facts ------------------------------------------------------------------------
@@ -608,7 +604,8 @@ EOF
     cx_file="$(mktemp)" || cx_file=""
     if [ -n "$cx_file" ]; then
       cx_rc=0
-      ( cd "$REPO_ROOT" && bounded "$NET_TIMEOUT" "$cx_file" $CODEX_CMD debug prompt-input x ) || cx_rc=$?
+      # Asked from where doctor runs, as a Codex session started here would be: nested directories count.
+      bounded "$NET_TIMEOUT" "$cx_file" $CODEX_CMD debug prompt-input x || cx_rc=$?
       if [ "$cx_rc" -eq 124 ]; then
         warn "codex debug prompt-input did not answer within ${NET_TIMEOUT}s — codex parity facts unavailable"
       elif [ "$cx_rc" -ne 0 ]; then
@@ -621,8 +618,10 @@ EOF
         done <<EOF
 $(jq -r '.[] | .content[]? | select(.type == "input_text") | .text' "$cx_file" 2>/dev/null | sed -n 's/^# AGENTS\.md instructions for //p')
 EOF
-        if [ -n "$cx_dirs" ]; then ok "codex loads AGENTS.md from: $cx_dirs"
-        else warn "codex loads no AGENTS.md here"; fi
+        # Codex names the directory of each project instruction block, not the file (an override or a
+        # fallback name may be the one it read); the parity node reads the blocks themselves.
+        if [ -n "$cx_dirs" ]; then ok "codex receives project instructions from: $cx_dirs"
+        else warn "codex receives no project instructions here"; fi
       fi
       rm -f "$cx_file"
     fi

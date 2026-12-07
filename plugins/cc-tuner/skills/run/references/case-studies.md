@@ -1,4 +1,4 @@
-# Task-flow case studies
+# SDLC case studies
 
 Incidents behind the concise rules in the parent skill, with repository, PR and issue identifiers
 removed: check the mechanism against your own history.

@@ -184,7 +184,8 @@ fi
 removed_hits=0
 # The names live in assets/removed-names.txt, the list scripts/setup/doctor.sh reports from in a
 # repository's instruction files; the path patterns below name files inside this plugin tree and are
-# only meaningful here. The list is excluded from its own scan. The installed rule's marker is
+# only meaningful here. The list is excluded from its own scan, and so are tests/eval's recorded
+# transcripts, which quote commands as they were when the run happened. The installed rule's marker is
 # cc-tuner:sdlc, so no line of a live file needs an exemption.
 removed_names=()
 while IFS= read -r line || [ -n "$line" ]; do
@@ -192,8 +193,9 @@ while IFS= read -r line || [ -n "$line" ]; do
   removed_names+=("$line")
 done < "$PLUGIN/assets/removed-names.txt"
 for pat in 'assets/delegate' 'skills/smoke-verify/' 'skills/task-flow/' '../task-flow/' 'skills/agent-rules/' \
-           'skills/statusline/' 'skills/claude-md-writer/' 'skills/verify-feature/' "${removed_names[@]}"; do
-  for f in $(grep -rlF --exclude=removed-names.txt "$pat" "$PLUGIN" "$ROOT/README.md" 2>/dev/null || true); do
+           'skills/statusline/' 'skills/claude-md-writer/' 'skills/verify-feature/' 'claude-md-writer' 'verify-feature' \
+           "${removed_names[@]}"; do
+  for f in $(grep -rlF --exclude=removed-names.txt --exclude-dir=eval "$pat" "$PLUGIN" "$ROOT/README.md" 2>/dev/null || true); do
     history='^$'
     case "$f" in */README.md) history='replace|removed|old |superseded|predates|no longer' ;; esac
     if grep -F "$pat" "$f" | grep -qvE "$history"; then

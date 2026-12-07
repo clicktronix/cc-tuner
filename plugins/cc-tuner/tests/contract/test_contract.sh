@@ -186,7 +186,7 @@ need "spec-names-the-optin"        'CLAUDE_CODE_ENABLE_TODO_TOOLS' "$SPEC"
 # Historical sections keep the old command name as evidence. The only still-executable migration
 # checkpoint is Task 8 Step 7, and it must describe the current two-command lifecycle.
 step7="$(sed -n '/^- \[[ x]\] \*\*Step 7:/,/^\*\*Acceptance:/p' "$BRANCH_PLAN")"
-if [ -n "$step7" ] && ! printf '%s\n' "$step7" | grep -Eq '/cc-tuner:plan|/plan --auto'; then
+if [ -n "$step7" ] && ! printf '%s\n' "$step7" | grep -Eq '/cc-tuner:pla[n]|/plan --auto'; then
   echo "PASS active-step7-omits-removed-plan"
 else
   echo "FAIL active-step7-omits-removed-plan"

@@ -8,7 +8,9 @@
 cc-tuner:task-flow
 cc-tuner:agent-rules
 cc-tuner:statusline
-claude-md-writer
-verify-feature
+cc-tuner:claude-md-writer
+cc-tuner:verify-feature
 install task-flow
 setup check
+/cc-tuner:plan
+/cc-tuner:smoke-verify

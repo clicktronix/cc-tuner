@@ -33,7 +33,7 @@ mkenv() { # builds $STUB (PATH) + $H (home) + $R (repo, physical path in $RP)
   printf 'a1\trefs/tags/v0.28.0\nb2\trefs/tags/v0.29.0\nc3\trefs/tags/v0.29.0^{}\nd4\trefs/tags/v0.30.0-rc1\ne5\trefs/tags/v0.9.0\n' > "$LSREMOTE"
   mkdir -p "$CLONE/.claude-plugin"
   printf '{"plugins":[{"name":"cc-tuner","version":"0.27.0"}]}\n' > "$CLONE/.claude-plugin/marketplace.json"
-  for u in sed tr grep head dirname bash cat sleep mktemp rm; do
+  for u in sed tr grep head dirname bash cat sleep mktemp rm cmp find; do
     src="$(command -v "$u")" && ln -s "$src" "$STUB/$u"
   done
   ( cd "$R" && git init -q -b main 2>/dev/null && git remote add origin git@github.com:acme/app.git ) || true
@@ -261,6 +261,9 @@ mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
 mkdir -p "$R/.claude/rules"; cat "$TEMPLATE" > "$R/.claude/rules/sdlc.md"
 OUT="$(run)"
 check  "sdlc-current-ok"  "ok   SDLC rule installed and current" "$OUT"
+printf '%s' "$(cat "$TEMPLATE")" > "$R/.claude/rules/sdlc.md"
+check  "sdlc-missing-final-newline-differs" "WARN SDLC rule .* differs" "$(run)"
+cat "$TEMPLATE" > "$R/.claude/rules/sdlc.md"
 printf '<!-- cc-tuner:sdlc v0.10.0 — installed by an older setup. -->\nold\n' > "$R/.claude/rules/sdlc.md"
 OUT="$(run)"
 check  "sdlc-stale-warned" "WARN SDLC rule v0.10.0 differs from the plugin's v" "$OUT"
@@ -774,7 +777,7 @@ rm -rf "$T"
 # Each row carries its own fix. The names a removed surface used to have never appear literally in this
 # file: tests/run.sh 5c scans the plugin tree, tests included, so fixtures build them by concatenation.
 PLUGIN_SRC="$(cd "$(dirname "$DOCTOR")/../.." && pwd)"
-OLD_FLOW="cc-tuner:task""-flow"; OLD_EXEC="/cc-tuner:execute""-task"; OLD_WRITER="claude-md""-writer"; OLD_VERIFY="verify""-feature"
+OLD_FLOW="cc-tuner:task""-flow"; OLD_EXEC="/cc-tuner:execute""-task"; OLD_WRITER="cc-tuner:claude-md""-writer"; OLD_VERIFY="cc-tuner:verify""-feature"
 tuner() { # tuner <version> <scope>: cc-tuner@cc-tuner installed at that version, plus both companions
   claude_plugins '[
     {"id":"mattpocock-skills@mattpocock","version":"1.0.0","scope":"user","enabled":true},
@@ -805,6 +808,11 @@ OUT="$(run)"
 check  "version-unreachable-warns" "WARN cc-tuner 0.28.0 (user): the newest release could not be read from the marketplace repository; the local marketplace clone lists 0.27.0 and may be stale — claude plugin marketplace update cc-tuner" "$OUT"
 absent "version-unreachable-not-behind" "is behind" "$OUT"
 absent "version-unreachable-no-miss" "^MISS " "$OUT"
+# a listing that prints a tag and then fails is not the newest release
+printf '#!/bin/sh\nprintf "a\\trefs/tags/v9.9.9\\n"\nexit 1\n' > "$T/ls-partial"; LSCMD="bash $T/ls-partial"
+OUT="$(run)"
+check  "version-partial-listing-not-trusted" "the newest release could not be read" "$OUT"
+absent "version-partial-listing-no-phantom" "9.9.9" "$OUT"
 # a hanging remote is cut off at the bound rather than hanging doctor
 LSCMD="sleep 30"; NET_TIMEOUT=1; start=$SECONDS
 OUT="$(run)"
@@ -835,6 +843,8 @@ tuner 0.28.0 user
 OUT="$(run)"
 check  "root-same-as-install-ok" "ok   this session runs 0.28.0" "$OUT"
 absent "root-same-as-install-no-restart" "restart the session" "$OUT"
+tuner 0.27.0 user
+absent "root-newer-than-install-no-restart" "restart the session" "$(run)"
 DOCTOR="$REAL_DOCTOR"
 rm -rf "$T"
 
@@ -889,6 +899,11 @@ check  "removed-name-nested-rule" "WARN removed name '$OLD_EXEC' in .claude/rule
 absent "removed-name-own-rule-exempt" ".claude/rules/sdlc.md" "$OUT"
 absent "removed-name-only-markdown" "notes.txt" "$OUT"
 absent "removed-name-not-a-blocker" "^MISS " "$OUT"
+mkdir -p "$T/shared"; printf 'shared %s\n' "$OLD_EXEC" > "$T/shared/s.md"; ln -s "$T/shared" "$R/.claude/rules/shared"
+printf 'use codex-tuner:verify''-feature\n' > "$R/.claude/rules/other-plugin.md"
+OUT="$(run)"
+check  "removed-name-symlinked-rules-dir" "WARN removed name '$OLD_EXEC' in .claude/rules/shared/s.md:1" "$OUT"
+absent "removed-name-other-namespace-not-flagged" "other-plugin.md" "$OUT"
 rm -rf "$T"
 
 # the docs pointer in sdlc.local.md
@@ -911,6 +926,10 @@ check  "docs-pointer-dangling-misses" "MISS docs pointer names docs/guide, which
 mkdir -p "$R/docs/guide"
 OUT="$(run)"
 check  "docs-pointer-path-ok" "ok   docs pointer: docs/guide" "$OUT"
+printf 'docs: ./docs/guide/\n' > "$R/.claude/rules/sdlc.local.md"
+check  "docs-pointer-normalised" "ok   docs pointer: docs/guide" "$(run)"
+printf 'docs: docs/guide\ndocs: docs/missing\n' > "$R/.claude/rules/sdlc.local.md"
+check  "docs-pointer-last-line-wins" "MISS docs pointer names docs/missing" "$(run)"
 absent "docs-pointer-path-no-miss" "^MISS " "$OUT"
 rm -rf "$T"
 
@@ -918,11 +937,11 @@ rm -rf "$T"
 mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok; prompt_input "$RP" "$RP/sub"; codexstub 0
 mkdir -p "$R/sub"
 OUT="$(run "$R/sub")"
-check  "codex-lists-loaded-agents-files" "ok   codex loads AGENTS.md from: $RP, $RP/sub" "$OUT"
+check  "codex-lists-instruction-dirs" "ok   codex receives project instructions from: $RP, $RP/sub" "$OUT"
 absent "codex-global-heading-not-a-project-file" "from: .*global" "$OUT"
-check  "codex-asked-in-the-repo-root" "^$RP$" "$(cat "$T/codex-cwd")"
+check  "codex-asked-where-doctor-runs" "/repo/sub$" "$(cat "$T/codex-cwd")"
 prompt_input; codexstub 0
-check  "codex-none-warns" "WARN codex loads no AGENTS.md here" "$(run)"
+check  "codex-none-warns" "WARN codex receives no project instructions here" "$(run)"
 CODEX_DEBUG_PRE="sleep 30"; codexstub 0; NET_TIMEOUT=1; start=$SECONDS
 OUT="$(run)"
 check  "codex-hung-warns" "WARN codex debug prompt-input did not answer" "$OUT"
@@ -931,7 +950,7 @@ CODEX_DEBUG_PRE=""; NET_TIMEOUT=""
 rm -f "$STUB/codex"
 OUT="$(run)"
 check  "codex-absent-skips-parity" "codex not on PATH — parity facts skipped" "$OUT"
-absent "codex-absent-no-parity-row" "codex loads" "$OUT"
+absent "codex-absent-no-parity-row" "codex receives" "$OUT"
 rm -rf "$T"
 
 # a clean fixture prints none of the new findings
@@ -939,7 +958,7 @@ mkenv; tool git; tool jq; tool python3; ghstub "'project'"; tuner 0.29.0 user; m
 mkdir -p "$R/.claude/rules"; cat "$TEMPLATE" > "$R/.claude/rules/sdlc.md"; printf 'docs: none\n' > "$R/.claude/rules/sdlc.local.md"
 PATH="$ORIG_PATH" python3 "$PLUGIN_SRC/scripts/agent-rules-setup.py" install --repo "$R" >/dev/null
 OUT="$(run)"
-for pat in "is behind" "could not be read" "restart the session" "agent-rules block:" "leftover" "removed name" "docs pointer not set" "which does not exist" "codex loads no AGENTS.md"; do
+for pat in "is behind" "could not be read" "restart the session" "agent-rules block:" "leftover" "removed name" "docs pointer not set" "which does not exist" "codex receives no project"; do
   absent "clean-fixture-no-$pat" "$pat" "$OUT"
 done
 check  "clean-fixture-version-ok" "ok   cc-tuner 0.29.0 (user) is current" "$OUT"
