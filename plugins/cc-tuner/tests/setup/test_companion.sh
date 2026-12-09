@@ -28,7 +28,7 @@ NOCODEX="$W/nocodex"; mkdir -p "$NOCODEX"
 for u in bash git jq grep sed head dirname cat tr; do ln -s "$(command -v "$u")" "$NOCODEX/$u"; done
 mkcodex() { mkdir -p "$W/$1"; printf '#!/bin/sh\nif [ "$1" = login ]; then\n  exit %s\nfi\nexit 0\n' "$2" > "$W/$1/codex"; chmod +x "$W/$1/codex"; }
 mkcodex codex-in 0; mkcodex codex-out 1
-# Stub a config-load failure from `codex login status`.
+# Stub a configuration error from `codex login status`.
 mkdir -p "$W/codex-cfg"
 printf '#!/bin/sh\nif [ "$1" = login ]; then\n  echo "Error loading configuration: /x/.codex/config.toml:1:1: invalid transport" >&2\n  exit 1\nfi\nexit 0\n' > "$W/codex-cfg/codex"; chmod +x "$W/codex-cfg/codex"
 

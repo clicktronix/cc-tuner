@@ -291,8 +291,8 @@ needed_by() {
 case "$(bash "$COMPANION" codex)" in
   ready)  ok "codex (logged in)" ;;
   absent) say "     codex not on PATH (optional) — the review bridge is off" ;;
-  # A config codex cannot load also fails `login status`; the file is the fix, not a login.
-  config) warn "Fix the Codex configuration — $(bash "$COMPANION" codex-error)" ;;
+  # A configuration codex cannot load also fails `login status`; report the configuration, not the login.
+  config) warn "Fix the codex configuration — $(bash "$COMPANION" codex-error)" ;;
   *)      warn "codex is installed but not logged in — run: codex login" ;;
 esac
 
@@ -478,8 +478,8 @@ if [ -n "$REPO_ROOT" ]; then
   # the template the rule was installed from, so compare the whole file and name both versions.
   TF_RULE="$REPO_ROOT/.claude/rules/sdlc.md"
   TF_TEMPLATE="$(cd "$(dirname "$0")/../../assets/sdlc" && pwd)/rule.template.md"
-  # Doctor normalizes what a formatter changes (waymark runs prettier: `*x*` becomes `_x_`): emphasis, bullets,
-  # trailing blanks, blank-line runs. Install compares bytes. A lost final newline still differs.
+  # Ignore formatter markup (prettier turns `*x*` into `_x_`), bullets, trailing blanks and blank-line runs. A lost
+  # final newline still differs.
   tf_norm() { sed -E -e 's/[[:space:]]+$//' -e 's/^([[:space:]]*)[*+] /\1- /' \
                      -e 's/(^|[^*\\])\*([^* ]|[^* ][^*]*[^* ])\*([^*]|$)/\1_\2_\3/g' \
                      -e 's/(^|[^*\\])\*([^* ]|[^* ][^*]*[^* ])\*([^*]|$)/\1_\2_\3/g' "$1" 2>/dev/null | cat -s; }
@@ -531,9 +531,9 @@ if [ -n "$REPO_ROOT" ]; then
   # 0.30 renamed the rule to sdlc.md and sdlc.local.md and ships no migration, so a repository that still
   # has the old names is running on a rule nothing updates and a local file nothing reads. A blocker, not
   # a hint: the old file looks installed and is not.
-  # A checkout behind origin shows the same leftover, and renaming there conflicts with origin's rename. Local
-  # remote-tracking refs (no fetch) detect a pending migration. Still a MISS: `install sdlc` here would write the
-  # conflicting copy.
+  # A checkout behind origin also shows the leftover, but renaming there conflicts with origin's rename, so it
+  # reports "pull or merge" instead. Local
+  # remote-tracking refs (no fetch) show whether origin has already migrated.
   rm_ref=""
   for rm_cand in "$(git -C "$REPO_ROOT" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)" origin/main origin/master; do
     [ -n "$rm_cand" ] || continue
@@ -544,7 +544,6 @@ if [ -n "$REPO_ROOT" ]; then
     new="sdlc.${old#task-flow.}"
     if [ -n "$rm_ref" ]; then
       rm_full="refs/remotes/$rm_ref"
-      # Behind: the old file is tracked here, HEAD is a strict ancestor of origin, and origin has the new name only.
       rm_tree="$(git -C "$REPO_ROOT" ls-tree --name-only "$rm_full" ".claude/rules/$new" ".claude/rules/$old" 2>/dev/null)"
       if git -C "$REPO_ROOT" cat-file -e "HEAD:.claude/rules/$old" 2>/dev/null \
          && git -C "$REPO_ROOT" merge-base --is-ancestor HEAD "$rm_full" 2>/dev/null \
@@ -673,9 +672,9 @@ EOF
   fi
 
   # --- 5g. hook commands with a missing path or a masked exit status --------------------------------
-  # Heuristic, WARN only; exit 2 blocks on the HK_BLOCKING events (docs: hooks, "Exit code 2 behavior per event").
-  # Path checks skip ambiguous shell syntax. A command with quotes, escapes, substitutions, other variables or
-  # mkdir is skipped whole; pipeline checks skip commands containing pipefail, masking checks those with set -e.
+  # Heuristic, WARN only. Skips a command with quotes, escapes, #, $ (other than $CLAUDE_PROJECT_DIR) or mkdir.
+  # The pipe check is off when the command has pipefail; the masking check when it has set -e or exit 2.
+  # Exit 2 blocks only on HK_BLOCKING events (docs: hooks, "Exit code 2 behavior per event").
   HK_BLOCKING=" PreToolUse UserPromptSubmit UserPromptExpansion PreSkillShellCommand Stop SubagentStop TeammateIdle TaskCreated TaskCompleted ConfigChange PostToolBatch PreCompact PreModelSwitch Elicitation ElicitationResult WorktreeCreate WorktreeRemove "
   if command -v jq >/dev/null 2>&1; then
     for hk_rel in .claude/settings.json .claude/settings.local.json; do
@@ -705,7 +704,7 @@ EOF
              done <<EOP
 $hk_found
 EOP
-             [ -z "$hk_gone" ] || hk_warn "$hk_gone does not exist (use \$CLAUDE_PROJECT_DIR for repository paths)"
+             [ -z "$hk_gone" ] || hk_warn "$hk_gone does not exist (for repository paths use \$CLAUDE_PROJECT_DIR)"
              case "$HK_BLOCKING" in *" $hk_ev "*)
                if printf '%s' "$hk_plain" | grep -Eq '(^|[^|])\|[[:space:]]*(head|tail)([[:space:]]|$)' \
                   && ! printf '%s' "$hk_plain" | grep -q pipefail; then

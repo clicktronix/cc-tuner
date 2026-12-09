@@ -16,9 +16,9 @@
 #           companion everywhere and is the one offered for install; <also> is a comma-separated list
 #           of other `plugin@marketplace` ids under which the same plugin counts as installed (empty
 #           when there is none): mattpocock-skills is also distributed by claude-plugins-official.
-#   codex   ready on success of `codex login status`, config on a config-load error, nologin on other failures,
+#   codex   ready on success of `codex login status`, config on a configuration error, nologin on other failures,
 #           absent when codex is not on PATH.
-#   codex-error  the first config-load error line, home path shown as ~; exit 1 when there is none.
+#   codex-error  first configuration error line with $HOME as ~; exit 1 if none.
 #   review  Prints the spec value (codex or none:<reason>), exit 0. With usable Codex but an
 #           unavailable bridge, prints setup:<state>, exit 2; settle setup before approving a spec.
 #   why     Explains an unavailable or declined review.
@@ -99,8 +99,8 @@ root_of() { # root_of [repo-root]
   printf '%s' "$r"
 }
 
-# in_repo <dir> <command...>: codex reads the config of the directory it runs in. Run here when here is in
-# the repository whose root is <dir>, else from <dir>.
+# in_repo <dir> <command...>: codex reads the config of its working directory. Run in the caller's directory if
+# it lies in the repo rooted at <dir>, else in <dir>.
 in_repo() {
   local d="$1" top; shift
   if [ -n "$d" ] && [ -d "$d" ]; then
@@ -110,7 +110,7 @@ in_repo() {
   else "$@"; fi
 }
 
-# codex_config_error [dir]: the first Codex config-load error, with the home path replaced by ~.
+# codex_config_error [dir]: the first Codex configuration error, with the home path replaced by ~.
 codex_config_error() {
   local out line tilde='~' h="${CC_TUNER_HOME:-${HOME:-}}"
   out="$(in_repo "${1:-}" codex login status 2>&1)" && return 1

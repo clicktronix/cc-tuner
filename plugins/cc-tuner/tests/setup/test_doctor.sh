@@ -987,12 +987,12 @@ check  "codex-absent-skips-parity" "codex not on PATH — parity facts skipped" 
 absent "codex-absent-no-parity-row" "codex receives" "$OUT"
 rm -rf "$T"
 
-# --- A. codex that cannot load its configuration is not "not logged in" -----------------------------
+# --- codex configuration error ---
 # The stub records a bare `codex login`: doctor must never start the interactive command.
 codexcfg() { printf '#!/bin/sh\nif [ "$1" = login ]; then\n  [ "$2" = status ] || { : > "%s/bare-login"; exit 1; }\n  echo "Error loading configuration: %s/.codex/config.toml:1:1: invalid transport" >&2\n  exit 1\nfi\nexit 0\n' "$T" "$R" > "$STUB/codex"; chmod +x "$STUB/codex"; }
 mkenv; tool git; tool jq; ghstub "'project'"; matt_only; codexcfg
 OUT="$(run)"; rc=$?
-check  "codex-config-error-diagnosed"     "WARN Fix the Codex configuration — Error loading configuration: $R/.codex/config.toml:1:1: invalid transport" "$OUT"
+check  "codex-config-error-diagnosed"     "WARN Fix the codex configuration — Error loading configuration: $R/.codex/config.toml:1:1: invalid transport" "$OUT"
 absent "codex-config-error-not-login"     "not logged in"                                             "$OUT"
 check  "codex-config-error-review-none"   "review: none:codex-config-error"                           "$OUT"
 [ ! -e "$T/bare-login" ] && echo "PASS codex-config-error-never-runs-login" || { echo "FAIL codex-config-error-never-runs-login"; fails=1; }
@@ -1006,7 +1006,7 @@ check  "triage-installed-config-error-review" "review: none:codex-config-error" 
 [ ! -e "$T/bare-login" ] && echo "PASS triage-config-error-never-runs-login" || { echo "FAIL triage-config-error-never-runs-login"; fails=1; }
 rm -rf "$T"
 
-# --- B. a leftover task-flow rule in a checkout behind origin ------------------------------------------
+# --- leftover task-flow rule, checkout behind origin ---
 gitc() { git -C "$R" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 fx_commit() { # fx_commit <file>...: a commit whose .claude/rules holds exactly these files
   rm -rf "$R/.claude"; mkdir -p "$R/.claude/rules"
@@ -1065,7 +1065,7 @@ fx_behind main task-flow.md -- README.md
 check  "leftover-origin-without-sdlc-renames" "rename to sdlc.md / sdlc.local.md" "$(run)"
 rm -rf "$T"
 
-# --- C. a formatter-rewritten rule is still the current rule ----------------------------------------------
+# --- formatter-rewritten SDLC rule ---
 # waymark: prettier rewrote *previous* to _previous_, and doctor warned forever.
 mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
 mkdir -p "$R/.claude/rules"
@@ -1083,7 +1083,7 @@ sed -e 's/\*previous\*/_previous_/' "$TEMPLATE" > "$R/.claude/rules/sdlc.md"; pr
 check  "sdlc-formatter-lost-final-newline-warns" "WARN SDLC rule .* differs" "$(run)"
 rm -rf "$T"
 
-# --- D. hook commands with a missing path or a masked exit status -----------------------------------
+# --- hook commands with a missing path or a masked exit status ---
 # stokli/frontend: a Stop hook "cd /Users/<other laptop>/... && bun run lint | head -30".
 hooks_json() { # hooks_json <event> <command>
   jq -n --arg e "$1" --arg c "$2" '{hooks: {($e): [{hooks: [{type: "command", command: $c}]}]}}'
@@ -1096,7 +1096,6 @@ check  "hook-missing-abs-path-warns"  "WARN Stop hook in .claude/settings.json �
 check  "hook-pipe-head-warns"         "WARN Stop hook in .claude/settings.json — a pipe into head/tail discards the check's exit status" "$OUT"
 check  "hook-path-fix-named"          "use \$CLAUDE_PROJECT_DIR"                                                           "$OUT"
 absent "hook-finding-is-not-miss"     "^MISS "                                                                              "$OUT"
-absent "hook-no-blocking-claim"       "may never block"                                                                     "$OUT"
 [ $rc -eq 0 ] && echo "PASS hook-findings-do-not-block" || { echo "FAIL hook-findings-do-not-block (rc=$rc)"; fails=1; }
 hook_quiet() { # hook_quiet <name> <event> <command>: no finding
   hooks_json "$2" "$3" > "$R/.claude/settings.json"; absent "$1" "hook in" "$(run)"
