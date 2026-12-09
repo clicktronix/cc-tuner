@@ -702,6 +702,7 @@ const SOLO_NOTE = "cc-tuner: this slice-unit ran alone. Follow /cc-tuner:run's D
 
 // The main loop's latest response: the ids of the Agent calls it streamed, how many its result lists, and `done` once it
 // ends. A response the engine delivers whole streams no tool chunks: its calls are matched by its result alone.
+// Known gap: a stream dropped after an Agent header and retried whole gets no advisory.
 let response: { agents: string[]; count: number; done: Promise<void> } | undefined
 
 // The ids of the tracked subagents running now.

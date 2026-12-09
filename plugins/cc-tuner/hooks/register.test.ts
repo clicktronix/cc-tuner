@@ -488,7 +488,7 @@ test('solo: only eligible slice-unit dispatches receive an advisory', async ($, 
   expect((await note())?.join('\n'), 'alone').toContain('solo:')
 })
 
-test('solo: the first call of a batch, back before the model streamed the next, waits for the response and gets no note', async ($, on) => {
+test('solo: waits for the full response before suppressing the batch advisory', async ($, on) => {
   // The second chunk comes only after the first call's own checks, so the call has to wait for the response.
   let lists = 0
   let listedAfter = () => {}
