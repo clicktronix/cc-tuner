@@ -542,6 +542,10 @@ if [ -n "$REPO_ROOT" ]; then
   for old in task-flow.md task-flow.local.md; do
     [ -f "$REPO_ROOT/.claude/rules/$old" ] || continue
     new="sdlc.${old#task-flow.}"
+    if [ -e "$REPO_ROOT/.claude/rules/$new" ]; then
+      bad "leftover .claude/rules/$old beside $new — reconcile the two and delete the leftover"
+      continue
+    fi
     if [ -n "$rm_ref" ]; then
       rm_full="refs/remotes/$rm_ref"
       # Behind: the old file is tracked here, HEAD is a strict ancestor of origin, and origin has the new name only.
@@ -664,67 +668,49 @@ EOF
     fi
   fi
 
-  # --- 5g. hooks that cannot block -------------------------------------------------------------------
-  # Only exit 2 blocks; exit 1 is a non-blocking error. Check project command hooks for missing paths and
-  # masked exit statuses (heuristic over the command string, WARN only). A missing path counts on every event,
-  # after `cd`, in command position, or under /Users or /home. Masking counts on the events where exit 2
-  # blocks (docs: hooks, "Exit code 2 behavior per event").
+  # --- 5g. hooks that may never block ---------------------------------------------------------------
+  # Check for missing paths and masked exit statuses (heuristic, WARN only). Exit 2 blocks on the HK_BLOCKING
+  # events (docs: hooks, "Exit code 2 behavior per event"). No warning for what it cannot read: escapes,
+  # substitutions, variables other than CLAUDE_PROJECT_DIR, mkdir, unpaired quotes, pipefail anywhere.
   HK_BLOCKING=" PreToolUse UserPromptSubmit UserPromptExpansion PreSkillShellCommand Stop SubagentStop TeammateIdle TaskCreated TaskCompleted ConfigChange PostToolBatch PreCompact PreModelSwitch Elicitation ElicitationResult WorktreeCreate WorktreeRemove "
-  # hk_split <command>: HK_W = shell words with quotes removed, HK_C = 1 for a word that starts a command.
-  hk_split() {
-    local s="$1" i=0 n ch q="" w="" has=0 cmdpos=1
-    HK_W=(); HK_C=(); n=${#s}
-    while [ "$i" -le "$n" ]; do
-      ch="${s:$i:1}"; i=$((i + 1))
-      if [ -n "$q" ]; then
-        if [ "$ch" = "$q" ]; then q=""; else w="$w$ch"; fi
-        continue
-      fi
-      case "$ch" in
-        "'"|'"') q="$ch"; has=1 ;;
-        ''|' '|$'\t'|';'|'&'|'|'|'('|')'|'<'|'>'|'`')
-          if [ "$has" -eq 1 ]; then HK_W[${#HK_W[@]}]="$w"; HK_C[${#HK_C[@]}]="$cmdpos"; cmdpos=0; w=""; has=0; fi
-          case "$ch" in ';'|'&'|'|'|'('|'`') cmdpos=1 ;; esac ;;
-        *) w="$w$ch"; has=1 ;;
-      esac
-    done
-  }
+  hk_q1='"'; hk_q2="'"
   if command -v jq >/dev/null 2>&1; then
     for hk_rel in .claude/settings.json .claude/settings.local.json; do
       [ -f "$REPO_ROOT/$hk_rel" ] || continue
       hk_rows="$(jq -r '(.hooks // {}) | to_entries[] | .key as $ev
                         | (.value[]? | .hooks[]? | select(.type == "command")
-                           | [$ev, (.onFailure // ""), ((.command // "") | gsub("\r?\n"; " ; "))] | join("\u001f"))' \
+                           | [$ev, ((.command // "") | gsub("\r?\n"; " ; "))] | join("\u001f"))' \
                    "$REPO_ROOT/$hk_rel" 2>/dev/null)" \
         || { say "     $hk_rel is not valid hook JSON — hook check skipped"; continue; }
-      while IFS="$(printf '\037')" read -r hk_ev hk_onfail hk_cmd; do
+      while IFS="$(printf '\037')" read -r hk_ev hk_cmd; do
         [ -n "$hk_ev" ] || continue
-        hk_warn() { warn "$hk_ev hook in $hk_rel — $1"; }
-        hk_split "$hk_cmd"
-        # onFailure "block" makes any failure block, so a missing path is not a finding there.
-        hk_k=0; hk_prev=""; hk_gone=""
-        while [ "$hk_onfail" != block ] && [ "$hk_k" -lt "${#HK_W[@]}" ]; do
-          hk_tok="${HK_W[$hk_k]}"; hk_c="${HK_C[$hk_k]}"; hk_k=$((hk_k + 1))
-          case "$hk_tok" in
-            *'$'*|'~'*) ;;
-            /*) hk_chk="$hk_c"; [ "$hk_prev" = cd ] && hk_chk=1
-                case "$hk_tok" in /Users/*|/home/*) hk_chk=1 ;; esac
-                if [ "$hk_chk" -eq 1 ] && [ ! -e "$hk_tok" ] && [ -z "$hk_gone" ]; then hk_gone="$hk_tok"; fi ;;
-          esac
-          hk_prev="$hk_tok"
-        done
-        [ -z "$hk_gone" ] || hk_warn "$hk_gone does not exist here, so the hook always exits 1 (non-blocking). Use \$CLAUDE_PROJECT_DIR"
+        hk_warn() { warn "$hk_ev hook in $hk_rel may never block: $1"; }
+        # Missing path: the operand of a literal cd, or a literal absolute executable, at the start or after && or ;.
+        hk_plain="$(printf '%s' "$hk_cmd" | sed -e 's/\$CLAUDE_PROJECT_DIR//g' -e 's/\$${CLAUDE_PROJECT_DIR}//g')"
+        hk_dq="${hk_plain//[^$hk_q1]/}"; hk_sq="${hk_plain//[^$hk_q2]/}"
+        case "$hk_plain" in
+          *'\'*|*'$'*|*'`'*|*mkdir*) ;;
+          *) if [ $((${#hk_dq} % 2)) -eq 0 ] && [ $((${#hk_sq} % 2)) -eq 0 ]; then
+               hk_gone=""
+               hk_found="$(printf '%s' "$hk_cmd" | grep -Eo "(^|&&|;)[[:space:]]*(cd[[:space:]]+(\"[^\"]*\"|'[^']*'|[^[:space:];&|\"'<>]+)|/[^[:space:];&|\"'<>]+)")"
+               while IFS= read -r hk_p; do
+                 [ -n "$hk_p" ] || continue
+                 hk_p="$(printf '%s' "$hk_p" | sed -E -e 's/^(&&|;)?[[:space:]]*(cd[[:space:]]+)?//' -e "s/^[\"']//" -e "s/[\"']\$//")"
+                 case "$hk_p" in /*) [ -e "$hk_p" ] || { hk_gone="$hk_p"; break; } ;; esac
+               done <<EOP
+$hk_found
+EOP
+               [ -z "$hk_gone" ] || hk_warn "$hk_gone does not exist. Fix the hook path, e.g. \$CLAUDE_PROJECT_DIR"
+             fi ;;
+        esac
         case "$HK_BLOCKING" in *" $hk_ev "*)
-          # A pipe into head/tail takes head's status unless pipefail was switched on before it.
-          hk_pre="$(printf '%s' "$hk_cmd" | sed -E 's/(^|[^|])\|[[:space:]]*(head|tail)([^[:alnum:]_-]|$).*//')"
-          if [ "$hk_pre" != "$hk_cmd" ]; then
-            hk_pf="$(printf '%s' "$hk_pre" | grep -Eo 'set[[:space:]]+[-+][a-zA-Z]*o[[:space:]]+pipefail' | tail -n 1)"
-            case "$hk_pf" in "set -"*) ;; *) hk_warn "piping the check into head/tail masks its exit status. Drop the pipe or run set -o pipefail first, and exit 2 on failure" ;; esac
+          if printf '%s' "$hk_cmd" | grep -Eq '(^|[^|])\|[[:space:]]*(head|tail)([^[:alnum:]_-]|$)' \
+             && ! printf '%s' "$hk_cmd" | grep -q pipefail; then
+            hk_warn "a pipe into head/tail hides the check's exit status. Drop it or set -o pipefail, and exit 2 on failure"
           fi
-          # A status mask that ends the command, unless the command can exit non-zero before it.
-          hk_mask="$(printf '%s' "$hk_cmd" | grep -Eo '(\|\|[[:space:]]*(true|:)|;[[:space:]]*exit[[:space:]]+0|;[[:space:]]*echo[^;&|]*\$\?)[[:space:];]*$' | head -n 1)"
-          if [ -n "$hk_mask" ] && ! printf '%s' "$hk_cmd" | grep -Eq 'exit[[:space:]]+[1-9]'; then
-            hk_warn "ending with '${hk_mask%%[ ;]}' discards the check's exit status. Exit 2 on failure, unless the command prints a JSON block decision"
+          hk_mask="$(printf '%s' "$hk_cmd" | grep -Eo '(\|\|[[:space:]]*(true|:)|;[[:space:]]*exit[[:space:]]+0|;[[:space:]]*echo[^;&|]*\$\?[^;&|]*)[[:space:];]*$' | head -n 1)"
+          if [ -n "$hk_mask" ] && ! printf '%s' "$hk_cmd" | grep -Eq 'exit[[:space:]]+2'; then
+            hk_warn "ending with '${hk_mask%%[ ;]}' discards the check's exit status. Exit 2 on failure"
           fi ;;
         esac
       done <<EOF

@@ -102,12 +102,17 @@ comp "$W/codex-cfg:$NOCODEX" "$LIST_NONE" "$MKT_NONE" why "$OTHER"
 case "$OUT" in *"config.toml:1:1: invalid transport"*) pass "why-config-error-names-file" ;; *) fail "why-config-error-names-file ($OUT)" ;; esac
 # the probe runs in the repository asked about, not in the caller's directory
 mkdir -p "$W/cfg-by-dir" "$W/badrepo/.claude/rules" "$W/goodrepo"
-printf '#!/bin/sh\nif [ "$1" = login ]; then\n  case "$(pwd)" in */badrepo) echo "Error loading configuration: x/.codex/config.toml:1:1: invalid transport" >&2; exit 1 ;; esac\n  exit 0\nfi\nexit 0\n' > "$W/cfg-by-dir/codex"; chmod +x "$W/cfg-by-dir/codex"
+printf '#!/bin/sh\nif [ "$1" = login ]; then\n  case "$(pwd)" in */badrepo|*/sub) echo "Error loading configuration: x/.codex/config.toml:1:1: invalid transport" >&2; exit 1 ;; esac\n  exit 0\nfi\nexit 0\n' > "$W/cfg-by-dir/codex"; chmod +x "$W/cfg-by-dir/codex"
 BAD="$(cd "$W/badrepo" && pwd -P)"
 OUT="$(cd "$W/goodrepo" && CC_TUNER_PLUGIN_LIST_CMD="$LIST_NONE" CC_TUNER_MARKETPLACE_LIST_CMD="$MKT_NONE" PATH="$W/cfg-by-dir:$NOCODEX" /bin/bash "$COMPANION" review "$BAD")"
 eq "review-probes-codex-in-the-target-repo" "none:codex-config-error" "$OUT"
 OUT="$(cd "$W/goodrepo" && CC_TUNER_PLUGIN_LIST_CMD="$LIST_NONE" CC_TUNER_MARKETPLACE_LIST_CMD="$MKT_NONE" PATH="$W/cfg-by-dir:$NOCODEX" /bin/bash "$COMPANION" why "$BAD")"
 case "$OUT" in *"config.toml:1:1: invalid transport"*) pass "why-probes-codex-in-the-target-repo" ;; *) fail "why-probes-codex-in-the-target-repo ($OUT)" ;; esac
+# asked from inside the target repository, the probe keeps the caller's directory (a trusted subdirectory may
+# have its own config)
+mkdir -p "$W/subrepo/sub"; SUBREPO="$(cd "$W/subrepo" && pwd -P)"
+OUT="$(cd "$SUBREPO/sub" && CC_TUNER_PLUGIN_LIST_CMD="$LIST_NONE" CC_TUNER_MARKETPLACE_LIST_CMD="$MKT_NONE" PATH="$W/cfg-by-dir:$NOCODEX" /bin/bash "$COMPANION" review "$SUBREPO")"
+eq "review-keeps-the-callers-subdirectory" "none:codex-config-error" "$OUT"
 comp "$W/codex-in:$NOCODEX" "$LIST_NONE" "$MKT_NONE" review "$OTHER"
 eq "review-needs-a-bridge-decision" 2 "$RC"; eq "logged-in-without-bridge" "setup:absent" "$OUT"
 comp "$W/codex-in:$NOCODEX" "$LIST_NONE" "$MKT_NONE" why "$OTHER"

@@ -99,8 +99,16 @@ root_of() { # root_of [repo-root]
   printf '%s' "$r"
 }
 
-# in_repo <dir> <command...>: run from <dir> when given; codex reads the config of the directory it runs in.
-in_repo() { local d="$1"; shift; if [ -n "$d" ] && [ -d "$d" ]; then ( cd "$d" && "$@" ); else "$@"; fi; }
+# in_repo <dir> <command...>: codex reads the config of the directory it runs in. Run here when here is inside
+# <dir>, else from <dir>.
+in_repo() {
+  local d="$1" top; shift
+  if [ -n "$d" ] && [ -d "$d" ]; then
+    top="$(cd "$d" && pwd -P)"
+    case "$(pwd -P)/" in "$top"/*) "$@"; return ;; esac
+    ( cd "$d" && "$@" )
+  else "$@"; fi
+}
 
 # codex_config_error [dir]: the first Codex config-load error, with the home path replaced by ~.
 codex_config_error() {
