@@ -33,12 +33,8 @@ The template carries no substitution tokens; it installs verbatim, byte for byte
 
 - No `$DEST` → report "not installed".
 - `$DEST` exists → print its first line (the marker). If `cmp -s "$SRC" "$DEST"` succeeds →
-  "up to date" (byte for byte: a lost final newline is a difference). Differs → "outdated or locally modified — run `/cc-tuner:setup install sdlc`"
-  and show `diff` output. Also report whether `$LOCAL` exists. Take no other action.
-- A repository that runs a markdown formatter (prettier rewrites `*x*` to `_x_` and `*` bullets to `-`) differs from the
-  template in markup only. `scripts/setup/doctor.sh` folds those, trailing blanks and blank-line runs before
-  comparing and reports "current"; here, say the diff is formatter-only instead of "outdated". Install stays byte-exact:
-  a formatter-only difference still takes the overwrite prompt, and the repository should exclude the rule from its formatter.
+  "up to date" (byte for byte: a lost final newline is a difference). Differs only in markup a formatter changes (emphasis and bullet markers, blank lines; `doctor.sh` folds these) → "up to date".
+  Any other difference → "outdated or locally modified — run `/cc-tuner:setup install sdlc`" and show `diff` output. Install compares bytes. Also report whether `$LOCAL` exists. Take no other action.
 - Compare by content, not by marker version: the marker is the plugin version at the template's last
   change, so an older marker on an unchanged template is expected.
 

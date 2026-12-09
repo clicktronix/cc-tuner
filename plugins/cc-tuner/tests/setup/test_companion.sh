@@ -28,7 +28,7 @@ NOCODEX="$W/nocodex"; mkdir -p "$NOCODEX"
 for u in bash git jq grep sed head dirname cat tr; do ln -s "$(command -v "$u")" "$NOCODEX/$u"; done
 mkcodex() { mkdir -p "$W/$1"; printf '#!/bin/sh\nif [ "$1" = login ]; then\n  exit %s\nfi\nexit 0\n' "$2" > "$W/$1/codex"; chmod +x "$W/$1/codex"; }
 mkcodex codex-in 0; mkcodex codex-out 1
-# codex that cannot load a config file: login status fails with codex's own error line, which is not a login problem.
+# Stub a config-load failure from `codex login status`.
 mkdir -p "$W/codex-cfg"
 printf '#!/bin/sh\nif [ "$1" = login ]; then\n  echo "Error loading configuration: /x/.codex/config.toml:1:1: invalid transport" >&2\n  exit 1\nfi\nexit 0\n' > "$W/codex-cfg/codex"; chmod +x "$W/codex-cfg/codex"
 
@@ -99,7 +99,15 @@ case "$OUT" in *"codex login"*) pass "why-not-logged-in-names-login" ;; *) fail 
 comp "$W/codex-cfg:$NOCODEX" "$LIST_NONE" "$MKT_NONE" review "$OTHER"
 eq "review-codex-config-error" "none:codex-config-error" "$OUT"
 comp "$W/codex-cfg:$NOCODEX" "$LIST_NONE" "$MKT_NONE" why "$OTHER"
-case "$OUT" in *"config.toml:1:1: invalid transport"*"codex login will not help"*) pass "why-config-error-names-file-not-login" ;; *) fail "why-config-error-names-file-not-login ($OUT)" ;; esac
+case "$OUT" in *"config.toml:1:1: invalid transport"*) pass "why-config-error-names-file" ;; *) fail "why-config-error-names-file ($OUT)" ;; esac
+# the probe runs in the repository asked about, not in the caller's directory
+mkdir -p "$W/cfg-by-dir" "$W/badrepo/.claude/rules" "$W/goodrepo"
+printf '#!/bin/sh\nif [ "$1" = login ]; then\n  case "$(pwd)" in */badrepo) echo "Error loading configuration: x/.codex/config.toml:1:1: invalid transport" >&2; exit 1 ;; esac\n  exit 0\nfi\nexit 0\n' > "$W/cfg-by-dir/codex"; chmod +x "$W/cfg-by-dir/codex"
+BAD="$(cd "$W/badrepo" && pwd -P)"
+OUT="$(cd "$W/goodrepo" && CC_TUNER_PLUGIN_LIST_CMD="$LIST_NONE" CC_TUNER_MARKETPLACE_LIST_CMD="$MKT_NONE" PATH="$W/cfg-by-dir:$NOCODEX" /bin/bash "$COMPANION" review "$BAD")"
+eq "review-probes-codex-in-the-target-repo" "none:codex-config-error" "$OUT"
+OUT="$(cd "$W/goodrepo" && CC_TUNER_PLUGIN_LIST_CMD="$LIST_NONE" CC_TUNER_MARKETPLACE_LIST_CMD="$MKT_NONE" PATH="$W/cfg-by-dir:$NOCODEX" /bin/bash "$COMPANION" why "$BAD")"
+case "$OUT" in *"config.toml:1:1: invalid transport"*) pass "why-probes-codex-in-the-target-repo" ;; *) fail "why-probes-codex-in-the-target-repo ($OUT)" ;; esac
 comp "$W/codex-in:$NOCODEX" "$LIST_NONE" "$MKT_NONE" review "$OTHER"
 eq "review-needs-a-bridge-decision" 2 "$RC"; eq "logged-in-without-bridge" "setup:absent" "$OUT"
 comp "$W/codex-in:$NOCODEX" "$LIST_NONE" "$MKT_NONE" why "$OTHER"
