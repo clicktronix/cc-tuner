@@ -110,9 +110,15 @@ OUT="$(cd "$W/goodrepo" && CC_TUNER_PLUGIN_LIST_CMD="$LIST_NONE" CC_TUNER_MARKET
 case "$OUT" in *"config.toml:1:1: invalid transport"*) pass "why-probes-codex-in-the-target-repo" ;; *) fail "why-probes-codex-in-the-target-repo ($OUT)" ;; esac
 # asked from inside the target repository, the probe keeps the caller's directory (a trusted subdirectory may
 # have its own config)
-mkdir -p "$W/subrepo/sub"; SUBREPO="$(cd "$W/subrepo" && pwd -P)"
+mkdir -p "$W/subrepo/sub"; ( cd "$W/subrepo" && git init -q . ) 2>/dev/null; SUBREPO="$(cd "$W/subrepo" && pwd -P)"
 OUT="$(cd "$SUBREPO/sub" && CC_TUNER_PLUGIN_LIST_CMD="$LIST_NONE" CC_TUNER_MARKETPLACE_LIST_CMD="$MKT_NONE" PATH="$W/cfg-by-dir:$NOCODEX" /bin/bash "$COMPANION" review "$SUBREPO")"
 eq "review-keeps-the-callers-subdirectory" "none:codex-config-error" "$OUT"
+# a nested repository is not its parent: the probe runs from the target's root
+mkdir -p "$W/outer/vendor/inner"; ( cd "$W/outer" && git init -q . ) 2>/dev/null; ( cd "$W/outer/vendor/inner" && git init -q . ) 2>/dev/null
+printf '#!/bin/sh\nif [ "$1" = login ]; then\n  case "$(pwd)" in */inner) echo "Error loading configuration: x/.codex/config.toml:1:1: invalid transport" >&2; exit 1 ;; esac\n  exit 0\nfi\nexit 0\n' > "$W/cfg-by-dir/codex"; chmod +x "$W/cfg-by-dir/codex"
+OUTER="$(cd "$W/outer" && pwd -P)"
+OUT="$(cd "$W/outer/vendor/inner" && CC_TUNER_PLUGIN_LIST_CMD="$LIST_NONE" CC_TUNER_MARKETPLACE_LIST_CMD="$MKT_NONE" PATH="$W/cfg-by-dir:$NOCODEX" /bin/bash "$COMPANION" review "$OUTER")"
+case "$OUT" in none:codex-config-error) fail "review-nested-repo-probes-the-target-root ($OUT)" ;; *) pass "review-nested-repo-probes-the-target-root" ;; esac
 comp "$W/codex-in:$NOCODEX" "$LIST_NONE" "$MKT_NONE" review "$OTHER"
 eq "review-needs-a-bridge-decision" 2 "$RC"; eq "logged-in-without-bridge" "setup:absent" "$OUT"
 comp "$W/codex-in:$NOCODEX" "$LIST_NONE" "$MKT_NONE" why "$OTHER"

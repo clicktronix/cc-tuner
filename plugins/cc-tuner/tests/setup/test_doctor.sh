@@ -1040,6 +1040,13 @@ absent "leftover-beside-sdlc-no-pull" "pull or merge" "$OUT"
 printf 'x\n' > "$R/.claude/rules/sdlc.local.md"; printf 'old\n' > "$R/.claude/rules/task-flow.local.md"
 check  "leftover-local-beside-sdlc-local-reconciles" "task-flow.local.md beside sdlc.local.md — reconcile" "$(run)"
 rm -rf "$T"
+# both names tracked here, origin's next commit removes the old one: pulling finishes the migration
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+fx_behind main "task-flow.md sdlc.md" -- sdlc.md
+OUT="$(run)"
+check  "leftover-both-tracked-origin-removes-old-says-pull" "task-flow.md — pull or merge origin/main" "$OUT"
+absent "leftover-both-tracked-origin-removes-old-no-reconcile" "reconcile" "$OUT"
+rm -rf "$T"
 # origin still has task-flow.md, or has no sdlc.md: the rename advice stands
 mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
 fx_behind main task-flow.md -- sdlc.md task-flow.md
@@ -1070,7 +1077,7 @@ sed -e 's/\*previous\*/_previous_/' "$TEMPLATE" > "$R/.claude/rules/sdlc.md"; pr
 check  "sdlc-formatter-lost-final-newline-warns" "WARN SDLC rule .* differs" "$(run)"
 rm -rf "$T"
 
-# --- D. hooks that may never block ---------------------------------------------------------------------
+# --- D. hook commands with a missing path or a masked exit status -----------------------------------
 # stokli/frontend: a Stop hook "cd /Users/<other laptop>/... && bun run lint | head -30".
 hooks_json() { # hooks_json <event> <command>
   jq -n --arg e "$1" --arg c "$2" '{hooks: {($e): [{hooks: [{type: "command", command: $c}]}]}}'
@@ -1079,46 +1086,53 @@ mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
 mkdir -p "$R/.claude" "$R/My Project"
 hooks_json Stop 'cd /Users/nobody-here/proj && bun run lint | head -30 && bun run typecheck | head -30' > "$R/.claude/settings.json"
 OUT="$(run)"; rc=$?
-check  "hook-missing-abs-path-warns"  "WARN Stop hook in .claude/settings.json may never block: /Users/nobody-here/proj does not exist" "$OUT"
-check  "hook-pipe-head-warns"         "WARN Stop hook in .claude/settings.json may never block: a pipe into head/tail"                    "$OUT"
-check  "hook-path-fix-named"          "e.g. \$CLAUDE_PROJECT_DIR"                                                                          "$OUT"
-absent "hook-finding-is-not-miss"     "^MISS "                                                                                             "$OUT"
+check  "hook-missing-abs-path-warns"  "WARN Stop hook in .claude/settings.json — /Users/nobody-here/proj does not exist" "$OUT"
+check  "hook-pipe-head-warns"         "WARN Stop hook in .claude/settings.json — a pipe into head/tail discards the check's exit status" "$OUT"
+check  "hook-path-fix-named"          "use \$CLAUDE_PROJECT_DIR"                                                           "$OUT"
+absent "hook-finding-is-not-miss"     "^MISS "                                                                              "$OUT"
+absent "hook-no-blocking-claim"       "may never block"                                                                     "$OUT"
 [ $rc -eq 0 ] && echo "PASS hook-findings-do-not-block" || { echo "FAIL hook-findings-do-not-block (rc=$rc)"; fails=1; }
 hook_quiet() { # hook_quiet <name> <event> <command>: no finding
-  hooks_json "$2" "$3" > "$R/.claude/settings.json"; absent "$1" "may never block" "$(run)"
+  hooks_json "$2" "$3" > "$R/.claude/settings.json"; absent "$1" "hook in" "$(run)"
 }
 hook_warns() { # hook_warns <name> <event> <command> <text>
-  hooks_json "$2" "$3" > "$R/.claude/settings.json"; check "$1" "WARN $2 hook in .claude/settings.json may never block: $4" "$(run)"
+  hooks_json "$2" "$3" > "$R/.claude/settings.json"; check "$1" "WARN $2 hook in .claude/settings.json — $4" "$(run)"
 }
-hook_quiet "hook-pipefail-quiet"            Stop "cd \"\$CLAUDE_PROJECT_DIR\" && set -o pipefail && bun run lint | head -30"
+hook_quiet "hook-pipefail-quiet"            Stop 'cd $CLAUDE_PROJECT_DIR && set -o pipefail && bun run lint | head -30'
 hook_quiet "hook-set-eo-pipefail-quiet"     Stop 'set -euo pipefail; bun run lint | tail -5'
 hook_quiet "hook-existing-abs-path-quiet"   Stop "cd $RP && bun run lint"
-hook_quiet "hook-quoted-existing-path-with-space-quiet" Stop "cd \"$RP/My Project\" && bun run lint"
-hook_warns "hook-quoted-missing-path-with-space-warns"  Stop "cd '$RP/Missing Dir' && bun run lint" "$RP/Missing Dir does not exist"
 hook_warns "hook-missing-executable-warns"  Stop '/opt/team-nobody/check.sh --all' "/opt/team-nobody/check.sh does not exist"
 hook_warns "hook-missing-path-after-and-warns" Stop 'git status && cd /opt/team-nobody && ./guard' "/opt/team-nobody does not exist"
 hook_quiet "hook-existing-executable-quiet" Stop '/bin/sh -c true'
-# forms it cannot read give no warning
+hook_warns "hook-project-dir-braced-path-checked" Stop 'cd /opt/team-nobody && "${CLAUDE_PROJECT_DIR}/guard"' "/opt/team-nobody does not exist"
+hook_quiet "hook-project-dir-quiet"         Stop 'cd "$CLAUDE_PROJECT_DIR" && ./guard'
+hook_quiet "hook-project-dir-executable-quiet" Stop '"$CLAUDE_PROJECT_DIR/.claude/guard.sh"'
+# forms it does not read give no warning
+hook_quiet "hook-quoted-missing-path-skipped"  Stop "cd '$RP/Missing Dir' && bun run lint"
+hook_quiet "hook-quoted-existing-path-skipped" Stop "cd \"$RP/My Project\" && bun run lint"
+hook_quiet "hook-quoted-argument-with-cd-and-pipe-skipped" Stop "echo 'Example; cd /opt/missing | head' && ./guard"
+hook_quiet "hook-quoted-argument-with-echo-status-skipped" Stop "./guard 'example; echo \$?'"
+hook_quiet "hook-quoted-status-skipped"     Stop 'bun run lint; echo "$?"'
 hook_quiet "hook-escaped-space-skipped"     Stop 'cd /opt/nobody/My\ Project && ./guard'
 hook_quiet "hook-mkdir-skipped"             Stop 'mkdir -p /home/nobody-here/cache && cd /home/nobody-here/cache && ./guard'
 hook_quiet "hook-other-variable-skipped"    Stop 'cd /opt/nobody/$TEAM && ./guard'
 hook_quiet "hook-substitution-skipped"      Stop 'cd /opt/nobody/$(whoami) && ./guard'
 hook_quiet "hook-unpaired-quote-skipped"    Stop "cd /opt/nobody && echo 'oops && ./guard"
 hook_quiet "hook-path-in-argument-skipped"  Stop 'bun run lint --config /opt/nobody/x.json'
-hook_warns "hook-echo-rc-masks-stop"        Stop 'bun run lint; echo rc=$?' "ending with '; echo rc=\$?' discards"
-hook_warns "hook-echo-quoted-status-masks"  Stop 'bun run lint; echo "$?"' "ending with '; echo \"\$?\"' discards"
-hook_warns "hook-or-true-masks-pretooluse"  PreToolUse 'bun run lint || true' "ending with '|| true' discards"
-hook_warns "hook-exit-0-masks-taskcompleted" TaskCompleted 'bun run lint; exit 0' "ending with '; exit 0' discards"
-hook_warns "hook-or-true-masks-userpromptsubmit" UserPromptSubmit './check-prompt || true' "ending with '|| true' discards"
-hook_warns "hook-exit-1-before-exit-0-warns" Stop './guard || exit 1; exit 0' "ending with '; exit 0' discards"
+hook_quiet "hook-set-e-mask-skipped"        Stop 'set -e; ./guard; exit 0'
+hook_warns "hook-echo-rc-masks-stop"        Stop 'bun run lint; echo rc=$?' "ends with '; echo rc=.*which discards the check's exit status (unless it prints a JSON decision)"
+hook_warns "hook-or-true-masks-pretooluse"  PreToolUse 'bun run lint || true' "ends with '|| true', which discards"
+hook_warns "hook-exit-0-masks-taskcompleted" TaskCompleted 'bun run lint; exit 0' "ends with '; exit 0', which discards"
+hook_warns "hook-or-true-masks-userpromptsubmit" UserPromptSubmit './check-prompt || true' "ends with '|| true', which discards"
+hook_warns "hook-exit-1-before-exit-0-warns" Stop './guard || exit 1; exit 0' "ends with '; exit 0', which discards"
 hook_quiet "hook-exit-2-before-exit-0-quiet" Stop './check || exit 2; exit 0'
 hook_quiet "hook-or-true-on-posttooluse-quiet" PostToolUse 'prettier --write "$f" || true'
 hook_quiet "hook-head-on-sessionstart-quiet" SessionStart 'git log | head -5'
 rm "$R/.claude/settings.json"
 hooks_json Stop 'cd /Users/nobody-here/proj && bun run lint' > "$R/.claude/settings.local.json"
-check  "hook-local-settings-read" "WARN Stop hook in .claude/settings.local.json may never block" "$(run)"
+check  "hook-local-settings-read" "WARN Stop hook in .claude/settings.local.json" "$(run)"
 printf '{"hooks":{"Stop":[{"hooks":[{"type":"prompt","prompt":"cd /Users/nobody-here/x | head"}]}]}}' > "$R/.claude/settings.local.json"
-absent "hook-non-command-ignored" "may never block" "$(run)"
+absent "hook-non-command-ignored" "hook in" "$(run)"
 rm -rf "$T"
 
 # a clean fixture prints none of the new findings
