@@ -694,8 +694,8 @@ async function closeBarrier($: EngineInterface, taskId: string, subject: string 
 
 const SLICE_UNIT = new Set(['slice-unit', 'cc-tuner:slice-unit'])
 const SOLO = 'solo:'
-const SOLO_NOTE = "cc-tuner: this slice-unit ran alone. Do the next solo slice yourself (Delegating a slice in /cc-tuner:run); " +
-  `to delegate anyway, start the description with \`${SOLO} <why>\`.`
+const SOLO_NOTE = 'cc-tuner: this slice-unit ran alone. Do the next such slice yourself (Delegating a slice in /cc-tuner:run), ' +
+  `or start the description with \`${SOLO} <why>\` to delegate anyway.`
 
 // The main loop's latest response: the ids of the Agent calls it streamed, how many Agent calls its result lists, and `done` once it
 // ends. A response the engine delivers whole streams no tool chunks: its calls are matched by its result alone.

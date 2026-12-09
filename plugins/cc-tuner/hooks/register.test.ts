@@ -544,7 +544,7 @@ test('solo: the run record as it stood at dispatch decides, whatever a claim or 
   expect((await note())?.join('\n'), 'released-during-the-call').toContain('solo:')
 })
 
-test('solo: an agent list that fails leaves the peers guard on', async ($, on) => {
+test('solo: a failed agent list gives no note, and the next dispatch still gets one', async ($, on) => {
   let failing = false
   agents(on, new Map(), {}, () => (failing ? Promise.reject(new Error('injected agent.list failure')) : undefined))
   mock.clock(on)
