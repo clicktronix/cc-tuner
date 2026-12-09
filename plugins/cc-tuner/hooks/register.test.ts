@@ -388,6 +388,102 @@ test('a file that cannot be written does not fail the spawn', async ($, on) => {
   expect(spawned.agentId).toBe('a1')
 })
 
+// A session that holds a run record of the plans `runs` gives: its Claude process as ps lists it, and its record in the
+// peers directory as peers_claim leaves it. Every other command the guard runs succeeds with no output.
+function inRun(on: On, runs: () => string[]) {
+  const start = 'Sat Nov 14 00:07:21 2026'
+  mock.env(on, { HOME: '/home', CC_TUNER_PEERS_DIR: '/peers' })
+  on('session.id', () => ({ value: 's1' }))
+  on('process.run', (_, e) => ({
+    value: {
+      exitCode: 0, stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
+      stdout: e.argv.join(' ') === '/bin/sh -c echo $PPID' ? '500\n' : e.argv[0] === 'ps' ? `  500     1 ${start} /usr/local/bin/claude\n` : '',
+    },
+  }))
+  const record = () => JSON.stringify({ v: 1, session_id: 's1', pid: 500, start, seen: 0, claims: {}, acks: {}, kept: [], checkouts: {}, runs: runs() })
+  on('fs.list', () => ({ value: [{ name: 's1.json', kind: 'file', size: record().length, mtimeMs: runs().length + 1, isLink: false }] }))
+  on('fs.read', () => ({ value: record() }))
+  on('fs.write', () => ({ value: undefined }))
+}
+
+// The transcript as it holds a dispatch once its message streamed: the call first among `calls` Agent calls of one
+// assistant message, or (`calls` 0) no such message at all.
+function transcript(on: On, calls: () => number) {
+  on('session.messages', () => ({
+    value: calls() === 0 ? [] : [
+      { role: 'user', content: [{ type: 'text', text: 'go on' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'dispatching' },
+        ...Array.from({ length: calls() }, (_, i) => ({ type: 'tool_use', id: i === 0 ? 't1' : `t1-${i}`, name: 'Agent', input: {} }))] },
+    ],
+  }))
+}
+
+// The engine beneath the Agent tool: the unit it starts is `own`, and `during` runs while the call is out (a unit that
+// starts or ends meanwhile).
+function agentTool(on: On, own: () => string, during: () => void = () => {}) {
+  on('tool.call', { tool: 'Agent' }, () => { during(); return { result: { status: 'async_launched', agentId: own(), description: 'd', prompt: 'p' } } })
+}
+const dispatch = (description = 'Slice 2 — parser', subagent_type = 'cc-tuner:slice-unit') =>
+  ({ tool: 'Agent' as const, tool_use_id: 't1', description, prompt: 'Implement slice 2.', subagent_type })
+
+test('solo: a slice-unit dispatched alone during a run gets a note naming the rule and its escape', async ($, on) => {
+  const status = new Map<string, AgentStatus>()
+  agents(on, status)
+  mock.clock(on)
+  inRun(on, () => ['/w/r/docs/plans/plan.md'])
+  transcript(on, () => 1)
+  // Its own unit, launched in the background, runs by the time the result is back: that is not a unit beside it.
+  agentTool(on, () => 'a1', () => status.set('a1', 'running'))
+
+  await $.agent.spawn(spawn('slice one'))
+  status.set('a1', 'completed')
+  const ran = await $.tool.call(dispatch())
+  const note = ran.context?.join('\n') ?? ''
+  expect(note).toContain('no other subagent of this session')
+  expect(note).toContain('Delegating a slice')
+  expect(note).toContain('`solo: <why>`')
+  // Either spelling of the type.
+  status.set('a1', 'completed')
+  expect((await $.tool.call(dispatch(undefined, 'slice-unit'))).context).toEqual(ran.context)
+})
+
+test('solo: no note in a parallel batch, beside a running subagent, with the marker, for another type, outside a run, or unread', async ($, on) => {
+  const status = new Map<string, AgentStatus>()
+  agents(on, status)
+  mock.clock(on)
+  let runs = ['/w/r/docs/plans/plan.md']
+  inRun(on, () => runs)
+  let calls = 2
+  transcript(on, () => calls)
+  let own = 'a1'
+  let during = () => {}
+  agentTool(on, () => own, () => during())
+  const note = async (d = dispatch()) => (await $.tool.call(d)).context
+
+  // The first call of a batch reaches the hook before the model has streamed the next, so the batch is counted from the
+  // transcript once its result is back.
+  expect(await note(), 'batch').toBeUndefined()
+  calls = 1
+  // A unit tracked as running when the call is made, or one that starts before its result is back.
+  status.set('a1', 'running')
+  await $.agent.spawn(spawn('slice one'))
+  own = 'a2'
+  expect(await note(), 'running-at-dispatch').toBeUndefined()
+  status.set('a1', 'completed')
+  during = () => status.set('a1', 'running')
+  expect(await note(), 'running-at-result').toBeUndefined()
+  during = () => status.set('a1', 'completed')
+  expect(await note(dispatch('solo: the slice is large, 9 files')), 'marker').toBeUndefined()
+  expect(await note(dispatch(undefined, 'Explore')), 'other-type').toBeUndefined()
+  runs = []
+  expect(await note(), 'no-run').toBeUndefined()
+  runs = ['/w/r/docs/plans/plan.md']
+  calls = 0
+  expect(await note(), 'transcript-without-the-call').toBeUndefined()
+  calls = 1
+  expect((await note())?.join('\n'), 'alone').toContain('solo:')
+})
+
 interface Step { words: string[]; dir: string; op: string; writes: boolean; assumed?: boolean; outputs?: string[] }
 
 // One step as the test reads it: "<dir> <op> <words>", `>` after a step that writes a file.
