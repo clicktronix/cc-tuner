@@ -1047,6 +1047,12 @@ OUT="$(run)"
 check  "leftover-both-tracked-origin-removes-old-says-pull" "task-flow.md — pull or merge origin/main" "$OUT"
 absent "leftover-both-tracked-origin-removes-old-no-reconcile" "reconcile" "$OUT"
 rm -rf "$T"
+# the destination exists untracked (or ignored): save it before pulling
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+fx_behind main task-flow.local.md -- sdlc.local.md
+printf 'mine\n' > "$R/.claude/rules/sdlc.local.md"
+check  "leftover-behind-untracked-destination-says-save" "task-flow.local.md — save the untracked sdlc.local.md first, then pull or merge origin/main" "$(run)"
+rm -rf "$T"
 # origin still has task-flow.md, or has no sdlc.md: the rename advice stands
 mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
 fx_behind main task-flow.md -- sdlc.md task-flow.md
@@ -1119,12 +1125,16 @@ hook_quiet "hook-other-variable-skipped"    Stop 'cd /opt/nobody/$TEAM && ./guar
 hook_quiet "hook-substitution-skipped"      Stop 'cd /opt/nobody/$(whoami) && ./guard'
 hook_quiet "hook-unpaired-quote-skipped"    Stop "cd /opt/nobody && echo 'oops && ./guard"
 hook_quiet "hook-path-in-argument-skipped"  Stop 'bun run lint --config /opt/nobody/x.json'
+hook_quiet "hook-var-in-quoted-argument-skipped" Stop 'echo "$CLAUDE_PROJECT_DIR; cd /opt/missing | head $CLAUDE_PROJECT_DIR" && ./guard'
+hook_quiet "hook-comment-skipped"           Stop './guard # Old version used | head; exit 0'
+hook_quiet "hook-glob-operand-skipped"      Stop 'cd /usr/bi[n] && ./guard'
+hook_quiet "hook-head-prefix-word-skipped"  Stop './guard | head.sh'
 hook_quiet "hook-set-e-mask-skipped"        Stop 'set -e; ./guard; exit 0'
-hook_warns "hook-echo-rc-masks-stop"        Stop 'bun run lint; echo rc=$?' "ends with '; echo rc=.*which discards the check's exit status (unless it prints a JSON decision)"
-hook_warns "hook-or-true-masks-pretooluse"  PreToolUse 'bun run lint || true' "ends with '|| true', which discards"
-hook_warns "hook-exit-0-masks-taskcompleted" TaskCompleted 'bun run lint; exit 0' "ends with '; exit 0', which discards"
-hook_warns "hook-or-true-masks-userpromptsubmit" UserPromptSubmit './check-prompt || true' "ends with '|| true', which discards"
-hook_warns "hook-exit-1-before-exit-0-warns" Stop './guard || exit 1; exit 0' "ends with '; exit 0', which discards"
+hook_warns "hook-echo-rc-masks-stop"        Stop 'bun run lint; echo rc=$?' "ends with '; echo rc=.*: the final command replaces the check's exit status"
+hook_warns "hook-or-true-masks-pretooluse"  PreToolUse 'bun run lint || true' "ends with '|| true': the final command replaces"
+hook_warns "hook-exit-0-masks-taskcompleted" TaskCompleted 'bun run lint; exit 0' "ends with '; exit 0': the final command replaces"
+hook_warns "hook-or-true-masks-userpromptsubmit" UserPromptSubmit './check-prompt || true' "ends with '|| true': the final command replaces"
+hook_warns "hook-exit-1-before-exit-0-warns" Stop './guard || exit 1; exit 0' "ends with '; exit 0': the final command replaces"
 hook_quiet "hook-exit-2-before-exit-0-quiet" Stop './check || exit 2; exit 0'
 hook_quiet "hook-or-true-on-posttooluse-quiet" PostToolUse 'prettier --write "$f" || true'
 hook_quiet "hook-head-on-sessionstart-quiet" SessionStart 'git log | head -5'

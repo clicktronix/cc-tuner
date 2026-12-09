@@ -551,7 +551,11 @@ if [ -n "$REPO_ROOT" ]; then
          && [ "$(git -C "$REPO_ROOT" rev-parse HEAD)" != "$(git -C "$REPO_ROOT" rev-parse "$rm_full")" ] \
          && printf '%s\n' "$rm_tree" | grep -qxF ".claude/rules/$new" \
          && ! printf '%s\n' "$rm_tree" | grep -qxF ".claude/rules/$old"; then
-        bad "leftover .claude/rules/$old — pull or merge $rm_ref for the SDLC rename"
+        rm_save=""
+        if [ -e "$REPO_ROOT/.claude/rules/$new" ] && ! git -C "$REPO_ROOT" ls-files --error-unmatch ".claude/rules/$new" >/dev/null 2>&1; then
+          rm_save="save the untracked $new first, then "
+        fi
+        bad "leftover .claude/rules/$old — ${rm_save}pull or merge $rm_ref for the SDLC rename"
         continue
       fi
     fi
@@ -684,30 +688,32 @@ EOF
       while IFS="$(printf '\037')" read -r hk_ev hk_cmd; do
         [ -n "$hk_ev" ] || continue
         hk_warn() { warn "$hk_ev hook in $hk_rel — $1"; }
-        # $CLAUDE_PROJECT_DIR (also braced, and quoted as one word) is the one accepted variable.
-        hk_plain="$(printf '%s' "$hk_cmd" | sed -E 's/"?\$\{?CLAUDE_PROJECT_DIR\}?([^"[:space:];&|]*)"?/PD\1/g')"
+        # $CLAUDE_PROJECT_DIR (also braced) is the one accepted variable, only as a complete word.
+        hk_pd='(\$CLAUDE_PROJECT_DIR|\$\{CLAUDE_PROJECT_DIR\})'
+        hk_plain="$(printf '%s' "$hk_cmd" | sed -E -e "s/(^|[[:space:];&|])\"$hk_pd(\/[^\"[:space:]]*)?\"(\$|[[:space:];&|])/\1PD\3\4/g" \
+                                                  -e "s/(^|[[:space:];&|])$hk_pd(\/[^\"'[:space:];&|\$]*)?(\$|[[:space:];&|])/\1PD\3\4/g")"
         hk_chk="${hk_plain//\$\?/}"   # a status read is not a variable
         case "$hk_chk" in
-          *'"'*|*"'"*|*'\'*|*'$'*|*'`'*|*mkdir*) ;;
+          *'"'*|*"'"*|*'\'*|*'$'*|*'`'*|*'#'*|*mkdir*) ;;
           *) # Missing path: the operand of a literal cd, or a literal absolute executable, at the start or after && or ;.
              hk_gone=""
              hk_found="$(printf '%s' "$hk_plain" | grep -Eo '(^|&&|;)[[:space:]]*(cd[[:space:]]+[^[:space:];&|<>]+|/[^[:space:];&|<>]+)')"
              while IFS= read -r hk_p; do
                [ -n "$hk_p" ] || continue
                hk_p="$(printf '%s' "$hk_p" | sed -E 's/^(&&|;)?[[:space:]]*(cd[[:space:]]+)?//')"
-               case "$hk_p" in /*) [ -e "$hk_p" ] || { hk_gone="$hk_p"; break; } ;; esac
+               case "$hk_p" in *[*?[]*) continue ;; /*) [ -e "$hk_p" ] || { hk_gone="$hk_p"; break; } ;; esac
              done <<EOP
 $hk_found
 EOP
              [ -z "$hk_gone" ] || hk_warn "$hk_gone does not exist (use \$CLAUDE_PROJECT_DIR for repository paths)"
              case "$HK_BLOCKING" in *" $hk_ev "*)
-               if printf '%s' "$hk_plain" | grep -Eq '(^|[^|])\|[[:space:]]*(head|tail)([^[:alnum:]_-]|$)' \
+               if printf '%s' "$hk_plain" | grep -Eq '(^|[^|])\|[[:space:]]*(head|tail)([[:space:]]|$)' \
                   && ! printf '%s' "$hk_plain" | grep -q pipefail; then
                  hk_warn "a pipe into head/tail discards the check's exit status (set -o pipefail keeps it)"
                fi
                hk_mask="$(printf '%s' "$hk_plain" | grep -Eo '(\|\|[[:space:]]*(true|:)|;[[:space:]]*exit[[:space:]]+0|;[[:space:]]*echo[^;&|]*\$\?[^;&|]*)[[:space:];]*$' | head -n 1)"
                if [ -n "$hk_mask" ] && ! printf '%s' "$hk_plain" | grep -Eq 'exit[[:space:]]+2|set[[:space:]]+-[a-zA-Z]*e'; then
-                 hk_warn "ends with '${hk_mask%%[ ;]}', which discards the check's exit status (unless it prints a JSON decision)"
+                 hk_warn "ends with '${hk_mask%%[ ;]}': the final command replaces the check's exit status"
                fi ;;
              esac ;;
         esac

@@ -119,6 +119,11 @@ printf '#!/bin/sh\nif [ "$1" = login ]; then\n  case "$(pwd)" in */inner) echo "
 OUTER="$(cd "$W/outer" && pwd -P)"
 OUT="$(cd "$W/outer/vendor/inner" && CC_TUNER_PLUGIN_LIST_CMD="$LIST_NONE" CC_TUNER_MARKETPLACE_LIST_CMD="$MKT_NONE" PATH="$W/cfg-by-dir:$NOCODEX" /bin/bash "$COMPANION" review "$OUTER")"
 case "$OUT" in none:codex-config-error) fail "review-nested-repo-probes-the-target-root ($OUT)" ;; *) pass "review-nested-repo-probes-the-target-root" ;; esac
+# CDPATH must not redirect a relative target
+mkdir -p "$W/cdp/a/repo" "$W/cdp/b/repo"; ( cd "$W/cdp/a/repo" && git init -q . ) 2>/dev/null; ( cd "$W/cdp/b/repo" && git init -q . ) 2>/dev/null
+printf '#!/bin/sh\nif [ "$1" = login ]; then\n  case "$(pwd -P)" in */cdp/b/repo) echo "Error loading configuration: x/.codex/config.toml:1:1: invalid transport" >&2; exit 1 ;; esac\n  exit 0\nfi\nexit 0\n' > "$W/cfg-by-dir/codex"; chmod +x "$W/cfg-by-dir/codex"
+OUT="$(cd "$W/cdp/a" && CDPATH="$W/cdp/b" CC_TUNER_PLUGIN_LIST_CMD="$LIST_NONE" CC_TUNER_MARKETPLACE_LIST_CMD="$MKT_NONE" PATH="$W/cfg-by-dir:$NOCODEX" /bin/bash "$COMPANION" review repo 2>/dev/null)"
+case "$OUT" in none:codex-config-error) fail "review-cdpath-does-not-redirect-the-target ($OUT)" ;; *) pass "review-cdpath-does-not-redirect-the-target" ;; esac
 comp "$W/codex-in:$NOCODEX" "$LIST_NONE" "$MKT_NONE" review "$OTHER"
 eq "review-needs-a-bridge-decision" 2 "$RC"; eq "logged-in-without-bridge" "setup:absent" "$OUT"
 comp "$W/codex-in:$NOCODEX" "$LIST_NONE" "$MKT_NONE" why "$OTHER"

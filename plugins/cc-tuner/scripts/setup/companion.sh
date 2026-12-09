@@ -104,9 +104,9 @@ root_of() { # root_of [repo-root]
 in_repo() {
   local d="$1" top; shift
   if [ -n "$d" ] && [ -d "$d" ]; then
-    top="$(cd "$d" && pwd -P)"
+    top="$(CDPATH= cd "$d" 2>/dev/null && pwd -P)" || { "$@"; return; }
     [ "$(git -C "$PWD" rev-parse --show-toplevel 2>/dev/null)" = "$top" ] && { "$@"; return; }
-    ( cd "$d" && "$@" )
+    ( CDPATH= cd "$top" && "$@" )
   else "$@"; fi
 }
 
