@@ -199,7 +199,7 @@ When the full suite runs is `skills/run/SKILL.md`'s Test cadence.
 Either lets the call run when it cannot read what it needs. The heavy-command match reads words, not
 meaning: a guard against forgetting, not a sandbox.
 
-During a run, cc-tuner adds an advisory to the result of a solo slice-unit. See
+During a run, a slice-unit dispatched alone gets a note in its result:
 [Delegating a slice](skills/run/SKILL.md#delegating-a-slice).
 
 ### Delivery routes and the tracker

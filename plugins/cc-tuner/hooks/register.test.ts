@@ -388,8 +388,8 @@ test('a file that cannot be written does not fail the spawn', async ($, on) => {
   expect(spawned.agentId).toBe('a1')
 })
 
-// A session that holds a run record of the plans `runs` gives: its Claude process as ps lists it, and its record in the
-// peers directory as peers_claim leaves it. Every other command the guard runs succeeds with no output.
+// A session with a run record for the plans in `runs`: a claude process in ps and a peers-directory record as peers_claim
+// writes it. Other commands succeed silently.
 function inRun(on: On, runs: () => string[]) {
   const start = 'Sat Nov 14 00:07:21 2026'
   mock.env(on, { HOME: '/home', CC_TUNER_PEERS_DIR: '/peers' })
@@ -407,8 +407,7 @@ function inRun(on: On, runs: () => string[]) {
   on('ui.log', () => ({ value: undefined }))
 }
 
-// The model's response beneath the plugin: an Agent tool chunk for each id `calls` gives, each once `gate` lets it
-// through, then the stop.
+// Stub model response: one Agent tool chunk per id in `calls`, each after `gate` resolves, then stop.
 function model(on: On, calls: () => string[], gate: (id: string) => Promise<void> = async () => {}) {
   on('turn.step', async function* (_, e) {
     const ids = calls()
@@ -425,7 +424,7 @@ async function respond($: { turn: { step: (e: typeof STEP) => AsyncIterable<unkn
   for await (const _ of $.turn.step(STEP)) continue
 }
 
-// The engine beneath the Agent tool: the unit it starts is `own`, and `during` runs while the call is out.
+// Stub Agent tool: starts unit `own` and runs `during` while the call is in flight.
 function agentTool(on: On, own: () => string, during: () => void = () => {}) {
   on('tool.call', { tool: 'Agent' }, () => { during(); return { result: { status: 'async_launched', agentId: own(), description: 'd', prompt: 'p' } } })
 }
@@ -433,13 +432,13 @@ const dispatch = (description = 'Slice 2 — parser', subagent_type = 'cc-tuner:
   ({ tool: 'Agent' as const, tool_use_id, description, prompt: 'Implement slice 2.', subagent_type })
 const PLAN = '/w/r/docs/plans/plan.md'
 
-test('solo: a slice-unit dispatched alone during a run gets a note naming the rule and its escape', async ($, on) => {
+test('solo: a slice-unit dispatched alone during a run gets a note naming the rule and the solo: marker', async ($, on) => {
   const status = new Map<string, AgentStatus>()
   agents(on, status)
   mock.clock(on)
   inRun(on, () => [PLAN])
   model(on, () => ['t1'])
-  // Its own unit, launched in the background, runs by the time the result is back: that is not a unit beside it.
+  // The dispatched unit itself shows as running when the result returns; it doesn't count as another unit.
   agentTool(on, () => 'a1', () => status.set('a1', 'running'))
 
   await $.agent.spawn(spawn('slice one'))
@@ -455,7 +454,7 @@ test('solo: a slice-unit dispatched alone during a run gets a note naming the ru
   expect((await $.tool.call(dispatch(undefined, 'slice-unit'))).context).toEqual(ran.context)
 })
 
-test('solo: only eligible slice-unit dispatches receive an advisory', async ($, on) => {
+test('solo: only eligible slice-unit dispatches get a note', async ($, on) => {
   const status = new Map<string, AgentStatus>()
   agents(on, status)
   mock.clock(on)
@@ -484,11 +483,11 @@ test('solo: only eligible slice-unit dispatches receive an advisory', async ($, 
   runs = []
   expect(await note(), 'no-run').toBeUndefined()
   runs = [PLAN]
-  expect(await note(dispatch(undefined, undefined, 't9')), 'call-of-no-response').toBeUndefined()
+  expect(await note(dispatch(undefined, undefined, 't9')), 'call-not-in-response').toBeUndefined()
   expect((await note())?.join('\n'), 'alone').toContain('solo:')
 })
 
-test('solo: waits for the full response before suppressing the batch advisory', async ($, on) => {
+test('solo: waits for the full response before suppressing the batch note', async ($, on) => {
   // The second chunk comes only after the first call's own checks, so the call has to wait for the response.
   let lists = 0
   let listedAfter = () => {}
@@ -500,11 +499,6 @@ test('solo: waits for the full response before suppressing the batch advisory', 
   const second = new Promise<void>(resolve => { release = resolve })
   model(on, () => ['t1', 't2'], id => (id === 't2' ? second : Promise.resolve()))
   agentTool(on, () => 'a1')
-  // The transcript at that moment holds only the first call.
-  on('session.messages', () => ({ value: [
-    { role: 'user', content: [{ type: 'text', text: 'go on' }] },
-    { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Agent', input: {} }] },
-  ] }))
 
   const stream = $.turn.step(STEP)
   await stream.next()

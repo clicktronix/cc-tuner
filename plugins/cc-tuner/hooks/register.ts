@@ -692,20 +692,16 @@ async function closeBarrier($: EngineInterface, taskId: string, subject: string 
   return closeDenial(named, config.text, branch, worktrees)
 }
 
-// The note on a slice-unit that ran alone during a run: no other Agent call in its message, and no other tracked
-// subagent running when it was dispatched or when its result came back. Agent calls can start before their message has
-// finished streaming, so the calls are counted once the response is complete.
 const SLICE_UNIT = new Set(['slice-unit', 'cc-tuner:slice-unit'])
 const SOLO = 'solo:'
 const SOLO_NOTE = "cc-tuner: this slice-unit ran alone. Do the next solo slice yourself (Delegating a slice in /cc-tuner:run); " +
   `to delegate anyway, start the description with \`${SOLO} <why>\`.`
 
-// The main loop's latest response: the ids of the Agent calls it streamed, how many its result lists, and `done` once it
+// The main loop's latest response: the ids of the Agent calls it streamed, how many Agent calls its result lists, and `done` once it
 // ends. A response the engine delivers whole streams no tool chunks: its calls are matched by its result alone.
-// Known gap: a stream dropped after an Agent header and retried whole gets no advisory.
+// Known gap: a stream dropped after an Agent header and retried whole gets no note.
 let response: { agents: string[]; count: number; done: Promise<void> } | undefined
 
-// The ids of the tracked subagents running now.
 const inFlight = async ($: EngineInterface) =>
   (await $.agent.list()).filter(a => models.has(a.id) && ACTIVE.has(a.status)).map(a => a.id)
 
@@ -830,7 +826,9 @@ export const register: Register = on => {
     }
   })
 
-  // The main loop's dispatches only.
+  // A note on a slice-unit that ran alone during a run: no other Agent call in its message, and no other tracked subagent
+  // running when it was dispatched or when its result came back. Agent calls can start before their message has finished
+  // streaming, so the calls are counted once the response is complete. Main loop only.
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
     const mine = response !== undefined && (response.agents.includes(e.tool_use_id) || (response.agents.length === 0 && response.count > 0)) ? response : undefined
     if (mine === undefined || e.agentId !== undefined || !SLICE_UNIT.has(e.subagent_type ?? '') || e.description.trimStart().startsWith(SOLO) || resting()) return next(e)
