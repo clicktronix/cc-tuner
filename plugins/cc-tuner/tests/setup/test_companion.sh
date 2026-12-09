@@ -28,6 +28,9 @@ NOCODEX="$W/nocodex"; mkdir -p "$NOCODEX"
 for u in bash git jq grep sed head dirname cat tr; do ln -s "$(command -v "$u")" "$NOCODEX/$u"; done
 mkcodex() { mkdir -p "$W/$1"; printf '#!/bin/sh\nif [ "$1" = login ]; then\n  exit %s\nfi\nexit 0\n' "$2" > "$W/$1/codex"; chmod +x "$W/$1/codex"; }
 mkcodex codex-in 0; mkcodex codex-out 1
+# codex that cannot load a config file: login status fails with codex's own error line, which is not a login problem.
+mkdir -p "$W/codex-cfg"
+printf '#!/bin/sh\nif [ "$1" = login ]; then\n  echo "Error loading configuration: /x/.codex/config.toml:1:1: invalid transport" >&2\n  exit 1\nfi\nexit 0\n' > "$W/codex-cfg/codex"; chmod +x "$W/codex-cfg/codex"
 
 # A fixture command: `cat <file>`. Called inside $( ), so a counter would not survive; mktemp does.
 as_json() { local f; f="$(mktemp "$W/j.XXXXXX")"; printf '%s' "$1" > "$f"; printf 'cat %s' "$f"; }
@@ -62,6 +65,9 @@ comp "$NOCODEX" "$LIST_NONE" "$MKT_NONE" codex;                          eq "cod
 comp "$W/codex-in:$NOCODEX" "$LIST_NONE" "$MKT_NONE" codex;              eq "codex-ready" ready "$OUT"
 comp "$W/codex-out:$NOCODEX" "$LIST_NONE" "$MKT_NONE" codex;             eq "codex-nologin" nologin "$OUT"
 eq "codex-nologin-rc0" 0 "$RC"
+comp "$W/codex-cfg:$NOCODEX" "$LIST_NONE" "$MKT_NONE" codex;             eq "codex-config-error" config "$OUT"
+comp "$W/codex-cfg:$NOCODEX" "$LIST_NONE" "$MKT_NONE" codex-error;       eq "codex-error-line" "Error loading configuration: /x/.codex/config.toml:1:1: invalid transport" "$OUT"
+comp "$W/codex-out:$NOCODEX" "$LIST_NONE" "$MKT_NONE" codex-error;       eq "codex-error-none-for-nologin" 1 "$RC"
 
 # --- optout: recorded in sdlc.local.md ---------------------------------------------------------
 comp "$NOCODEX" "$LIST_NONE" "$MKT_NONE" optout "$REPO"
@@ -90,6 +96,10 @@ comp "$W/codex-out:$NOCODEX" "$LIST_NONE" "$MKT_NONE" review "$OTHER"
 eq "review-codex-not-logged-in" "none:codex-not-logged-in" "$OUT"
 comp "$W/codex-out:$NOCODEX" "$LIST_NONE" "$MKT_NONE" why "$OTHER"
 case "$OUT" in *"codex login"*) pass "why-not-logged-in-names-login" ;; *) fail "why-not-logged-in-names-login ($OUT)" ;; esac
+comp "$W/codex-cfg:$NOCODEX" "$LIST_NONE" "$MKT_NONE" review "$OTHER"
+eq "review-codex-config-error" "none:codex-config-error" "$OUT"
+comp "$W/codex-cfg:$NOCODEX" "$LIST_NONE" "$MKT_NONE" why "$OTHER"
+case "$OUT" in *"config.toml:1:1: invalid transport"*"codex login will not help"*) pass "why-config-error-names-file-not-login" ;; *) fail "why-config-error-names-file-not-login ($OUT)" ;; esac
 comp "$W/codex-in:$NOCODEX" "$LIST_NONE" "$MKT_NONE" review "$OTHER"
 eq "review-needs-a-bridge-decision" 2 "$RC"; eq "logged-in-without-bridge" "setup:absent" "$OUT"
 comp "$W/codex-in:$NOCODEX" "$LIST_NONE" "$MKT_NONE" why "$OTHER"

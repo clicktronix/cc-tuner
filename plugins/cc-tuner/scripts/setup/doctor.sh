@@ -291,6 +291,11 @@ needed_by() {
 case "$(bash "$COMPANION" codex)" in
   ready)  ok "codex (logged in)" ;;
   absent) say "     codex not on PATH (optional) — the review bridge is off" ;;
+  # A configuration codex cannot load fails `login status` the same way a missing login does. Reading
+  # that as "not logged in" sent a user to `codex login` when the fix was the file named in codex's own line.
+  config) cx_err="$(bash "$COMPANION" codex-error)"
+          cx_file_named="${cx_err#*configuration: }"; cx_file_named="${cx_file_named%%:[0-9]*}"
+          warn "codex is installed but cannot load its configuration — $cx_err — fix ${cx_file_named:-that file}; `codex login` will not help" ;;
   *)      warn "codex is installed but not logged in — run: codex login" ;;
 esac
 
@@ -476,6 +481,16 @@ if [ -n "$REPO_ROOT" ]; then
   # the template the rule was installed from, so compare the whole file and name both versions.
   TF_RULE="$REPO_ROOT/.claude/rules/sdlc.md"
   TF_TEMPLATE="$(cd "$(dirname "$0")/../../assets/sdlc" && pwd)/rule.template.md"
+  # Install and doctor stay byte-exact; this only stops a formatter from reading as a content change. A repository
+  # that runs prettier over its markdown (waymark does) rewrites `*x*` to `_x_` in the committed rule, and the
+  # file then differs from the template for good. tf_norm folds exactly what prettier changes and nothing
+  # that carries meaning: single-asterisk emphasis to underscores, `*` / `+` bullets to `-`, trailing
+  # blanks, runs of blank lines. A word, a number or a line of text that differs still differs. A lost final
+  # newline is not formatter output (formatters add one), so tf_eol keeps it a difference.
+  tf_norm() { sed -E -e 's/[[:space:]]+$//' -e 's/^([[:space:]]*)[*+] /\1- /' \
+                     -e 's/(^|[^*\\])\*([^* ]|[^* ][^*]*[^* ])\*([^*]|$)/\1_\2_\3/g' \
+                     -e 's/(^|[^*\\])\*([^* ]|[^* ][^*]*[^* ])\*([^*]|$)/\1_\2_\3/g' "$1" 2>/dev/null | cat -s; }
+  tf_eol() { if [ -z "$(tail -c 1 "$1" 2>/dev/null)" ]; then echo newline; else echo none; fi; }
   tf_version() { head -n 1 "$1" 2>/dev/null | sed -n 's/.*cc-tuner:sdlc \(v[0-9][0-9.]*\).*/\1/p'; }
   if [ ! -f "$TF_RULE" ]; then
     warn "SDLC rule not installed here — /cc-tuner:setup install sdlc"
@@ -483,6 +498,8 @@ if [ -n "$REPO_ROOT" ]; then
     ok "SDLC rule installed (plugin template not found, version not compared)"
   elif cmp -s "$TF_RULE" "$TF_TEMPLATE"; then
     ok "SDLC rule installed and current"
+  elif [ "$(tf_norm "$TF_RULE")" = "$(tf_norm "$TF_TEMPLATE")" ] && [ "$(tf_eol "$TF_RULE")" = "$(tf_eol "$TF_TEMPLATE")" ]; then
+    ok "SDLC rule installed and current (differs from the template only in formatter markup)"
   else
     warn "SDLC rule $(tf_version "$TF_RULE") differs from the plugin's $(tf_version "$TF_TEMPLATE") — /cc-tuner:setup install sdlc (sdlc.local.md is kept)"
   fi
@@ -521,9 +538,29 @@ if [ -n "$REPO_ROOT" ]; then
   # 0.30 renamed the rule to sdlc.md and sdlc.local.md and ships no migration, so a repository that still
   # has the old names is running on a rule nothing updates and a local file nothing reads. A blocker, not
   # a hint: the old file looks installed and is not.
+  #
+  # A checkout that is only behind origin looks the same, and the rename advice is then wrong: another
+  # clone already renamed and committed, so renaming here makes a second, conflicting rename. The
+  # remote-tracking default branch says which case this is (no fetch: what the last fetch left is what is
+  # read). It stays a MISS either way: the old file is what a run here would obey, and `setup install sdlc`
+  # on a stale checkout would write the conflicting copy. Only the advice differs.
+  rm_ref=""
+  for rm_cand in "$(git -C "$REPO_ROOT" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)" origin/main origin/master; do
+    [ -n "$rm_cand" ] || continue
+    if git -C "$REPO_ROOT" rev-parse --verify -q "refs/remotes/$rm_cand^{commit}" >/dev/null 2>&1; then rm_ref="$rm_cand"; break; fi
+  done
   for old in task-flow.md task-flow.local.md; do
-    [ -f "$REPO_ROOT/.claude/rules/$old" ] \
-      && bad "leftover .claude/rules/$old — rename to sdlc.md / sdlc.local.md (0.30 renamed the rule)"
+    [ -f "$REPO_ROOT/.claude/rules/$old" ] || continue
+    new="sdlc.${old#task-flow.}"
+    if [ -n "$rm_ref" ]; then
+      rm_tree="$(git -C "$REPO_ROOT" ls-tree --name-only "$rm_ref" ".claude/rules/$new" ".claude/rules/$old" 2>/dev/null)"
+      if printf '%s\n' "$rm_tree" | grep -qxF ".claude/rules/$new" \
+         && ! printf '%s\n' "$rm_tree" | grep -qxF ".claude/rules/$old"; then
+        bad "leftover .claude/rules/$old — this checkout is behind $rm_ref, which already has $new and no $old; pull or merge $rm_ref instead of renaming"
+        continue
+      fi
+    fi
+    bad "leftover .claude/rules/$old — rename to sdlc.md / sdlc.local.md (0.30 renamed the rule)"
   done
 
   # --- 5d. names of removed surfaces still written into the repository's instruction files ---------------
@@ -630,6 +667,61 @@ EOF
       fi
       rm -f "$cx_file" "$cx_file.err"
     fi
+  fi
+
+  # --- 5g. hooks that can never block -----------------------------------------------------------------
+  # Claude Code blocks on exit code 2 only; exit 1 is a non-blocking error shown once and then ignored. A
+  # gate that cannot exit 2 is a gate that was never there, and nothing reports it: observed in
+  # stokli/frontend, where a Stop hook ran "cd /Users/<other laptop>/... && bun run lint | head -30 && bun run
+  # typecheck | head -30". Here the directory does not exist (the hook always exits 1, silently); on the laptop
+  # that wrote it, ` | head` makes the pipeline's status head's, which is 0, so a failing check never blocks.
+  # Three findings, all WARN (the file is the repository's and the hook may be deliberate):
+  #   1. an absolute path that does not exist on this machine, after `cd` or under /Users or /home (any event:
+  #      the hook fails whatever it was meant to do);
+  #   2. a check piped into head or tail without `pipefail` in the command;
+  #   3. `|| true`, `; exit 0` or `; echo ...$?` ending a check.
+  # 2 and 3 only on the events whose exit code gates something (Stop, SubagentStop, TaskCompleted, PreToolUse):
+  # elsewhere `| head` and `|| true` are ordinary shell and a finding would be noise. A heuristic over the
+  # command string, not a shell parser: it names what it saw and leaves the rewrite to the owner.
+  if command -v jq >/dev/null 2>&1; then
+    hk_seps=$'"\'`;&|()<>'
+    for hk_rel in .claude/settings.json .claude/settings.local.json; do
+      [ -f "$REPO_ROOT/$hk_rel" ] || continue
+      hk_rows="$(jq -r '(.hooks // {}) | to_entries[] | .key as $ev
+                        | (.value[]? | .hooks[]? | select(.type == "command")
+                           | [$ev, ((.command // "") | gsub("\r?\n"; " ; "))] | join("\u001f"))' \
+                   "$REPO_ROOT/$hk_rel" 2>/dev/null)" \
+        || { say "     $hk_rel is not valid hook JSON — hook check skipped"; continue; }
+      while IFS="$(printf '\037')" read -r hk_ev hk_cmd; do
+        [ -n "$hk_ev" ] || continue
+        hk_gate=0
+        case "$hk_ev" in Stop|SubagentStop|TaskCompleted|PreToolUse) hk_gate=1 ;; esac
+        hk_why=""; hk_prev=""; hk_gone=""
+        set -f
+        for hk_tok in $(printf '%s' "$hk_cmd" | tr "$hk_seps" ' '); do
+          case "$hk_tok" in
+            *'$'*) ;;
+            /*) if [ "$hk_prev" = cd ]; then hk_check=1; else case "$hk_tok" in /Users/*|/home/*) hk_check=1 ;; *) hk_check=0 ;; esac; fi
+                if [ "$hk_check" -eq 1 ] && [ ! -e "$hk_tok" ] && [ -z "$hk_gone" ]; then hk_gone="$hk_tok"; fi ;;
+          esac
+          hk_prev="$hk_tok"
+        done
+        set +f
+        [ -z "$hk_gone" ] || hk_why="$hk_gone does not exist on this machine, so the hook always exits 1 (a non-blocking error)"
+        if [ "$hk_gate" -eq 1 ]; then
+          if printf '%s' "$hk_cmd" | grep -Eq '(^|[^|])\|[[:space:]]*(head|tail)([^[:alnum:]_-]|$)' \
+             && ! printf '%s' "$hk_cmd" | grep -q pipefail; then
+            hk_why="${hk_why:+$hk_why; }pipes a check into head/tail, so the pipeline's status is head's, not the check's"
+          fi
+          if printf '%s' "$hk_cmd" | grep -Eq '\|\|[[:space:]]*(true|:)([^[:alnum:]_-]|$)|;[[:space:]]*exit[[:space:]]+0([^[:alnum:]_]|$)|;[[:space:]]*echo[^;&|]*\$\?'; then
+            hk_why="${hk_why:+$hk_why; }masks the exit status (|| true, ; exit 0 or ; echo \$?), so it never exits 2"
+          fi
+        fi
+        [ -z "$hk_why" ] || warn "hook can never block: $hk_rel $hk_ev — $hk_why [$(printf '%.70s' "$hk_cmd")]; fix: exit 2 on failure; drop | head or set -o pipefail; use \$CLAUDE_PROJECT_DIR"
+      done <<EOF
+$hk_rows
+EOF
+    done
   fi
 else
   warn "not inside a git repository — repo-level checks skipped"

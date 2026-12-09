@@ -987,6 +987,123 @@ check  "codex-absent-skips-parity" "codex not on PATH — parity facts skipped" 
 absent "codex-absent-no-parity-row" "codex receives" "$OUT"
 rm -rf "$T"
 
+# --- A. codex that cannot load its configuration is not "not logged in" ------------------------------
+# Observed 2026-12-09: a repo's .codex/config.toml held [mcp_servers.x] stubs, so `codex login status` printed
+# "Error loading configuration: <file>:1:1: invalid transport" and exited 1. Doctor sent the user to
+# `codex login`, which cannot help; the file is the fix.
+codexcfg() { printf '#!/bin/sh\nif [ "$1" = login ]; then\n  echo "Error loading configuration: %s/.codex/config.toml:1:1: invalid transport" >&2\n  exit 1\nfi\nexit 0\n' "$R" > "$STUB/codex"; chmod +x "$STUB/codex"; }
+mkenv; tool git; tool jq; ghstub "'project'"; matt_only; codexcfg
+OUT="$(run)"; rc=$?
+check  "codex-config-error-diagnosed"     "WARN codex is installed but cannot load its configuration" "$OUT"
+check  "codex-config-error-prints-line"   "config.toml:1:1: invalid transport"                      "$OUT"
+check  "codex-config-error-names-file"    "fix .*/.codex/config.toml"                                 "$OUT"
+absent "codex-config-error-not-login"     "run: codex login"                                          "$OUT"
+check  "codex-config-error-review-none"   "review: none:codex-config-error"                           "$OUT"
+[ $rc -eq 0 ] && echo "PASS codex-config-error-rc0" || { echo "FAIL codex-config-error-rc0 (rc=$rc)"; fails=1; }
+rm -rf "$T"
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok; codexcfg
+OUT="$(run)"
+check  "triage-installed-config-error-warns" "WARN cc-codex-triage@cc-codex-triage .*cannot load its configuration" "$OUT"
+absent "triage-installed-config-error-not-login" "not logged in"                                      "$OUT"
+check  "triage-installed-config-error-review" "review: none:codex-config-error"                       "$OUT"
+rm -rf "$T"
+
+# --- B. a leftover task-flow rule in a checkout that is only behind origin -----------------------------
+# Observed 2026-12-09: eight repositories whose origin default branch already had sdlc.md; the checkouts
+# were behind. "Rename it" would have made a second, conflicting rename. Read from the remote-tracking
+# ref only: doctor does not touch the network.
+gitc() { git -C "$R" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+origin_has() { # origin_has <ref-name> <file>...: origin/<ref-name> holds exactly these rule files
+  local ref="$1"; shift
+  gitc rm -rq --cached . >/dev/null 2>&1; rm -rf "$R/.claude"; mkdir -p "$R/.claude/rules"
+  for f in "$@"; do printf 'x\n' > "$R/.claude/rules/$f"; done
+  gitc add -A >/dev/null; gitc commit -qm base --allow-empty
+  gitc update-ref "refs/remotes/origin/$ref" HEAD
+  gitc rm -rq --cached . >/dev/null 2>&1; rm -rf "$R/.claude"; mkdir -p "$R/.claude/rules"
+}
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+origin_has main sdlc.md sdlc.local.md; gitc symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+printf 'old rule\n' > "$R/.claude/rules/task-flow.md"; printf 'old deltas\n' > "$R/.claude/rules/task-flow.local.md"
+OUT="$(run)"; rc=$?
+check  "leftover-behind-origin-says-behind" "MISS leftover .claude/rules/task-flow.md — this checkout is behind origin/main" "$OUT"
+check  "leftover-behind-origin-says-pull"   "pull or merge origin/main"                                                  "$OUT"
+absent "leftover-behind-origin-no-rename"   "task-flow.md — rename"                                                      "$OUT"
+check  "leftover-local-behind-origin"       "task-flow.local.md — this checkout is behind origin/main"                   "$OUT"
+[ $rc -eq 1 ] && echo "PASS leftover-behind-origin-still-blocks" || { echo "FAIL leftover-behind-origin-still-blocks (rc=$rc)"; fails=1; }
+rm -rf "$T"
+# no origin/HEAD symref: origin/master is found by name
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+origin_has master sdlc.md; printf 'old rule\n' > "$R/.claude/rules/task-flow.md"
+check  "leftover-behind-origin-master-fallback" "behind origin/master" "$(run)"
+rm -rf "$T"
+# origin still has task-flow.md, or has no sdlc.md: the rename advice stands
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+origin_has main sdlc.md task-flow.md; printf 'old rule\n' > "$R/.claude/rules/task-flow.md"
+OUT="$(run)"
+check  "leftover-origin-not-migrated-renames" "rename to sdlc.md / sdlc.local.md" "$OUT"
+absent "leftover-origin-not-migrated-not-behind" "behind origin" "$OUT"
+rm -rf "$T"
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+origin_has main README.md; printf 'old rule\n' > "$R/.claude/rules/task-flow.md"
+check  "leftover-origin-without-sdlc-renames" "rename to sdlc.md / sdlc.local.md" "$(run)"
+rm -rf "$T"
+
+# --- C. a formatter-rewritten rule is still the current rule ----------------------------------------------
+# Observed in waymark: prettier rewrote *previous* to _previous_ (and the repo committed that as
+# "format the generated SDLC rule"), so doctor warned forever that v0.30.0 differs from v0.30.0.
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+mkdir -p "$R/.claude/rules"
+sed 's/\*previous\*/_previous_/' "$TEMPLATE" > "$R/.claude/rules/sdlc.md"
+cmp -s "$TEMPLATE" "$R/.claude/rules/sdlc.md" && { echo "FAIL sdlc-formatter-fixture-differs (fixture identical)"; fails=1; }
+OUT="$(run)"
+check  "sdlc-formatter-equivalent-is-current" "ok   SDLC rule installed and current" "$OUT"
+absent "sdlc-formatter-equivalent-no-warn"    "WARN SDLC rule"                       "$OUT"
+sed -e 's/\*previous\*/_previous_/' -e 's/^- \*\*/* **/' -e 's/[[:space:]]*$/  /' "$TEMPLATE" > "$R/.claude/rules/sdlc.md"
+check  "sdlc-formatter-bullets-and-whitespace" "ok   SDLC rule installed and current" "$(run)"
+sed -e 's/\*previous\*/_previous_/' -e 's/destroys work/keeps work/' "$TEMPLATE" > "$R/.claude/rules/sdlc.md"
+OUT="$(run)"
+check  "sdlc-formatter-plus-real-change-warns" "WARN SDLC rule v[0-9.]* differs from the plugin's v" "$OUT"
+sed -e 's/\*previous\*/_previous_/' "$TEMPLATE" > "$R/.claude/rules/sdlc.md"; printf '%s' "$(cat "$R/.claude/rules/sdlc.md")" > "$R/.claude/rules/sdlc.md"
+check  "sdlc-formatter-lost-final-newline-warns" "WARN SDLC rule .* differs" "$(run)"
+rm -rf "$T"
+
+# --- D. hooks that can never block ------------------------------------------------------------------------
+# Only exit code 2 blocks; exit 1 is a non-blocking error. Observed in stokli/frontend: a Stop hook
+# "cd /Users/<other laptop>/... && bun run lint | head -30 && bun run typecheck | head -30" exits 1 here
+# (the directory does not exist) and 0 on the other laptop (the pipeline's status is head's).
+hooks_json() { # hooks_json <event> <command> -> a settings file with that one command hook
+  jq -n --arg e "$1" --arg c "$2" '{hooks: {($e): [{hooks: [{type: "command", command: $c}]}]}}'
+}
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+mkdir -p "$R/.claude"
+hooks_json Stop 'cd /Users/nobody-here/proj && bun run lint | head -30 && bun run typecheck | head -30' > "$R/.claude/settings.json"
+OUT="$(run)"; rc=$?
+check  "hook-missing-abs-path-warns"  "WARN hook can never block: .claude/settings.json Stop — .*/Users/nobody-here/proj does not exist on this machine" "$OUT"
+check  "hook-pipe-head-warns"         "WARN hook can never block: .claude/settings.json Stop — .*pipes a check into head" "$OUT"
+check  "hook-fix-named"               "exit 2 on failure; drop | head or set -o pipefail; use \$CLAUDE_PROJECT_DIR" "$OUT"
+absent "hook-finding-is-not-miss"     "^MISS "                                                                 "$OUT"
+[ $rc -eq 0 ] && echo "PASS hook-findings-do-not-block" || { echo "FAIL hook-findings-do-not-block (rc=$rc)"; fails=1; }
+hooks_json Stop "cd \"\$CLAUDE_PROJECT_DIR\" && set -o pipefail && bun run lint | head -30" > "$R/.claude/settings.json"
+absent "hook-pipefail-and-project-dir-quiet" "hook can never block" "$(run)"
+hooks_json Stop "cd $RP && bun run lint" > "$R/.claude/settings.json"
+absent "hook-existing-abs-path-quiet" "hook can never block" "$(run)"
+hooks_json Stop 'bun run lint; echo rc=$?' > "$R/.claude/settings.json"
+check  "hook-echo-rc-masks-stop" "WARN hook can never block: .claude/settings.json Stop — .*masks the exit status" "$(run)"
+hooks_json PreToolUse 'bun run lint || true' > "$R/.claude/settings.json"
+check  "hook-or-true-masks-pretooluse" "WARN hook can never block: .claude/settings.json PreToolUse — .*masks the exit status" "$(run)"
+hooks_json TaskCompleted 'bun run lint; exit 0' > "$R/.claude/settings.json"
+check  "hook-exit-0-masks-taskcompleted" "WARN hook can never block: .claude/settings.json TaskCompleted — .*masks the exit status" "$(run)"
+hooks_json PostToolUse 'prettier --write "$f" || true' > "$R/.claude/settings.json"
+absent "hook-or-true-on-posttooluse-quiet" "hook can never block" "$(run)"
+hooks_json SessionStart 'git log | head -5' > "$R/.claude/settings.json"
+absent "hook-head-on-sessionstart-quiet" "hook can never block" "$(run)"
+rm "$R/.claude/settings.json"
+hooks_json Stop 'cd /Users/nobody-here/proj && bun run lint' > "$R/.claude/settings.local.json"
+check  "hook-local-settings-read" "WARN hook can never block: .claude/settings.local.json Stop" "$(run)"
+printf '{"hooks":{"Stop":[{"hooks":[{"type":"prompt","prompt":"cd /Users/nobody-here/x | head"}]}]}}' > "$R/.claude/settings.local.json"
+absent "hook-non-command-ignored" "hook can never block" "$(run)"
+rm -rf "$T"
+
 # a clean fixture prints none of the new findings
 mkenv; tool git; tool jq; tool python3; ghstub "'project'"; tuner 0.29.0 user; marketplace_cc_tuner
 mkdir -p "$R/.claude/rules"; cat "$TEMPLATE" > "$R/.claude/rules/sdlc.md"; printf 'docs: none\n' > "$R/.claude/rules/sdlc.local.md"
