@@ -455,7 +455,7 @@ test('solo: a slice-unit dispatched alone during a run gets a note naming the ru
   expect((await $.tool.call(dispatch(undefined, 'slice-unit'))).context).toEqual(ran.context)
 })
 
-test('solo: no note in a parallel batch, beside a running subagent, with the marker, for another type, outside a run, or for a call of no response', async ($, on) => {
+test('solo: only eligible slice-unit dispatches receive an advisory', async ($, on) => {
   const status = new Map<string, AgentStatus>()
   agents(on, status)
   mock.clock(on)
@@ -488,14 +488,18 @@ test('solo: no note in a parallel batch, beside a running subagent, with the mar
   expect((await note())?.join('\n'), 'alone').toContain('solo:')
 })
 
-test('solo: the first call of a batch, back before the model streamed the next, gets no note', async ($, on) => {
-  agents(on, new Map())
+test('solo: the first call of a batch, back before the model streamed the next, waits for the response and gets no note', async ($, on) => {
+  // The second chunk comes only after the first call's own checks, so the call has to wait for the response.
+  let lists = 0
+  let listedAfter = () => {}
+  const after = new Promise<void>(resolve => { listedAfter = resolve })
+  agents(on, new Map(), {}, () => { if (++lists === 2) listedAfter(); return undefined })
   mock.clock(on)
   inRun(on, () => [PLAN])
-  let firstBack = () => {}
-  const back = new Promise<void>(resolve => { firstBack = resolve })
-  model(on, () => ['t1', 't2'], id => (id === 't2' ? back : Promise.resolve()))
-  agentTool(on, () => 'a1', () => firstBack())
+  let release = () => {}
+  const second = new Promise<void>(resolve => { release = resolve })
+  model(on, () => ['t1', 't2'], id => (id === 't2' ? second : Promise.resolve()))
+  agentTool(on, () => 'a1')
   // The transcript at that moment holds only the first call.
   on('session.messages', () => ({ value: [
     { role: 'user', content: [{ type: 'text', text: 'go on' }] },
@@ -504,9 +508,30 @@ test('solo: the first call of a batch, back before the model streamed the next, 
 
   const stream = $.turn.step(STEP)
   await stream.next()
-  const first = $.tool.call(dispatch())
+  let back = false
+  const first = $.tool.call(dispatch()).then(ran => { back = true; return ran })
+  await after
+  for (let k = 0; k < 200; k++) await Promise.resolve()
+  expect(back, 'pending-until-the-response-ends').toBe(false)
+  release()
   for await (const _ of stream) continue
   expect((await first).context).toBeUndefined()
+})
+
+test('solo: a response the engine delivers whole, with no tool chunks, is counted from its result', async ($, on) => {
+  agents(on, new Map())
+  mock.clock(on)
+  inRun(on, () => [PLAN])
+  let calls = 1
+  on('turn.step', async function* (_, e) {
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: Array.from({ length: calls }, () => ({ name: 'Agent', input: {} })), stopReason: 'tool_use' as const, usage: null }
+  })
+  agentTool(on, () => 'a1')
+  const note = async () => { await respond($); return (await $.tool.call(dispatch())).context }
+
+  expect((await note())?.join('\n'), 'one-call').toContain('solo:')
+  calls = 2
+  expect(await note(), 'two-calls').toBeUndefined()
 })
 
 test('solo: the run record as it stood at dispatch decides, whatever a claim or release does meanwhile', async ($, on) => {

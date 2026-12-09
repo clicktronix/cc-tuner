@@ -700,8 +700,9 @@ const SOLO = 'solo:'
 const SOLO_NOTE = "cc-tuner: this slice-unit ran alone. Follow /cc-tuner:run's Delegating a slice and do the next solo slice yourself. " +
   `If delegating is warranted, start the description with \`${SOLO} <why>\`.`
 
-// The main loop's response streaming now: the ids of its Agent calls so far, and `done` once it ends.
-let response: { agents: string[]; done: Promise<void> } | undefined
+// The main loop's latest response: the ids of the Agent calls it streamed, how many its result lists, and `done` once it
+// ends. A response the engine delivers whole streams no tool chunks: its calls are matched by its result alone.
+let response: { agents: string[]; count: number; done: Promise<void> } | undefined
 
 // The ids of the tracked subagents running now.
 const inFlight = async ($: EngineInterface) =>
@@ -812,7 +813,7 @@ export const register: Register = on => {
   on('turn.step', async function* ($, e, next) {
     if (e.agentId !== undefined) return yield* next(e)
     let end = () => {}
-    const mine = { agents: [] as string[], done: new Promise<void>(resolve => { end = resolve }) }
+    const mine = { agents: [] as string[], count: 0, done: new Promise<void>(resolve => { end = resolve }) }
     response = mine
     const stream = next(e)
     try {
@@ -820,15 +821,17 @@ export const register: Register = on => {
         if (chunk.kind === 'tool' && chunk.name === 'Agent') mine.agents.push(chunk.id)
         yield chunk
       }
+      const result = await stream.result
+      mine.count = result.toolUses.filter(use => use.name === 'Agent').length
+      return result
     } finally {
       end()
     }
-    return await stream.result
   })
 
   // The main loop's dispatches only.
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
-    const mine = response?.agents.includes(e.tool_use_id) ? response : undefined
+    const mine = response !== undefined && (response.agents.includes(e.tool_use_id) || (response.agents.length === 0 && response.count > 0)) ? response : undefined
     if (mine === undefined || e.agentId !== undefined || !SLICE_UNIT.has(e.subagent_type ?? '') || e.description.trimStart().startsWith(SOLO) || resting()) return next(e)
     const run = await peersOf($).runRecord().catch(async (err: unknown) => { await fault($, err, false); return [] })
     const list = (when: string) => inFlight($).catch((err: unknown) => {
@@ -842,7 +845,7 @@ export const register: Register = on => {
     const after = await list('after')
     if (after === undefined || after.some(id => id !== own)) return ran
     await mine.done
-    return mine.agents.length === 1 ? { ...ran, context: [...(ran.context ?? []), SOLO_NOTE] } : ran
+    return mine.count === 1 ? { ...ran, context: [...(ran.context ?? []), SOLO_NOTE] } : ran
   })
 
   // Registered after the handlers that may refuse a call, so a refused call never reaches it. A call of any tool, Read and
