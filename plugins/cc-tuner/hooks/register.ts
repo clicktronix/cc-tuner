@@ -692,39 +692,20 @@ async function closeBarrier($: EngineInterface, taskId: string, subject: string 
   return closeDenial(named, config.text, branch, worktrees)
 }
 
-// While this session runs a plan, a slice-unit that worked alone cost a fresh unit's context-gathering and the
-// orchestrator's waiting, and the run skill's rule against it ("do a slice yourself when nothing independent can run
-// beside it") did not hold as prose. So a lone dispatch gets a note, never a refusal: the reason lands after the call's
-// result, which for a foreground unit is after the slice, so it steers the next dispatch. Alone means no other Agent
-// call in the same assistant message and no other tracked subagent (the status line's models above) running when the
-// call was made or when its result came back. Calls of one message reach the hook one by one, the first before the
-// model has streamed the next, so the batch is counted from the transcript at the result; a message the transcript
-// does not hold is no evidence of solitude, and gets no note. A description that starts with SOLO says why the unit
-// is warranted. The run record is read last, being the dearest.
+// The note on a slice-unit that ran alone during a run: no other Agent call in its message, and no other tracked
+// subagent running when it was dispatched or when its result came back. Agent calls can start before their message has
+// finished streaming, so the calls are counted once the response is complete.
 const SLICE_UNIT = new Set(['slice-unit', 'cc-tuner:slice-unit'])
 const SOLO = 'solo:'
-const SOLO_NOTE = 'cc-tuner: this cc-tuner:slice-unit was dispatched with no other subagent of this session in flight. ' +
-  "Per /cc-tuner:run's Delegating a slice, a slice with nothing independent beside it is the orchestrator's to do: a fresh unit " +
-  'first gathers the context you already hold. Do the next such slice yourself. When a lone unit is warranted (the slice is large, ' +
-  `or its debugging output would flood your context), start the dispatch description with \`${SOLO} <why>\`.`
+const SOLO_NOTE = "cc-tuner: this slice-unit ran alone. Follow /cc-tuner:run's Delegating a slice and do the next solo slice yourself. " +
+  `If delegating is warranted, start the description with \`${SOLO} <why>\`.`
+
+// The main loop's response streaming now: the ids of its Agent calls so far, and `done` once it ends.
+let response: { agents: string[]; done: Promise<void> } | undefined
 
 // The ids of the tracked subagents running now.
 const inFlight = async ($: EngineInterface) =>
   (await $.agent.list()).filter(a => models.has(a.id) && ACTIVE.has(a.status)).map(a => a.id)
-
-// How many Agent calls the assistant message carrying call `id` makes, or undefined when the transcript does not hold it.
-async function agentCalls($: EngineInterface, id: string): Promise<number | undefined> {
-  const message = (await $.session.messages({ as: 'api', last: 4 }))
-    .find(m => m.role === 'assistant' && m.content.some(b => b.type === 'tool_use' && b.id === id))
-  return message?.content.filter(b => b.type === 'tool_use' && b.name === 'Agent').length
-}
-
-// Whether the slice-unit of call `id`, which started `own`, still had nothing beside it when its result came back.
-async function alone($: EngineInterface, id: string, own: string | undefined): Promise<boolean> {
-  if ((await inFlight($)).some(a => a !== own)) return false
-  if (await agentCalls($, id) !== 1) return false
-  return (await peersOf($).runRecord()).length > 0
-}
 
 const TOOLS = [
   { name: 'peers_report', description: 'Lists the live Claude sessions of a repository and its product: branch, claims, edited paths, and merge conflicts with HEAD.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'A directory in the repository; the cwd by default.' } } } },
@@ -828,16 +809,40 @@ export const register: Register = on => {
     return ran
   })
 
-  // The main loop's dispatch only: a subagent's own Agent call is not the orchestrator's choice.
+  on('turn.step', async function* ($, e, next) {
+    if (e.agentId !== undefined) return yield* next(e)
+    let end = () => {}
+    const mine = { agents: [] as string[], done: new Promise<void>(resolve => { end = resolve }) }
+    response = mine
+    const stream = next(e)
+    try {
+      for await (const chunk of stream) {
+        if (chunk.kind === 'tool' && chunk.name === 'Agent') mine.agents.push(chunk.id)
+        yield chunk
+      }
+    } finally {
+      end()
+    }
+    return await stream.result
+  })
+
+  // The main loop's dispatches only.
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
-    if (e.agentId !== undefined || !SLICE_UNIT.has(e.subagent_type ?? '') || e.description.trimStart().startsWith(SOLO) || resting()) return next(e)
-    const before = await inFlight($).catch(() => undefined)
+    const mine = response?.agents.includes(e.tool_use_id) ? response : undefined
+    if (mine === undefined || e.agentId !== undefined || !SLICE_UNIT.has(e.subagent_type ?? '') || e.description.trimStart().startsWith(SOLO) || resting()) return next(e)
+    const run = await peersOf($).runRecord().catch(async (err: unknown) => { await fault($, err, false); return [] })
+    const list = (when: string) => inFlight($).catch((err: unknown) => {
+      $.ui.log(`cc-tuner: could not list subagents ${when} a slice-unit dispatch: ${String(err)}`, { to: 'debug' })
+      return undefined
+    })
+    const before = run.length === 0 ? undefined : await list('before')
     const ran = await next(e)
     if (before?.length !== 0 || ran.deny !== undefined || ran.isError === true) return ran
     const own = (ran.result as { agentId?: unknown }).agentId
-    const solo = await alone($, e.tool_use_id, typeof own === 'string' ? own : undefined)
-      .catch(async (err: unknown) => { await fault($, err, false); return false })
-    return solo ? { ...ran, context: [...(ran.context ?? []), SOLO_NOTE] } : ran
+    const after = await list('after')
+    if (after === undefined || after.some(id => id !== own)) return ran
+    await mine.done
+    return mine.agents.length === 1 ? { ...ran, context: [...(ran.context ?? []), SOLO_NOTE] } : ran
   })
 
   // Registered after the handlers that may refuse a call, so a refused call never reaches it. A call of any tool, Read and

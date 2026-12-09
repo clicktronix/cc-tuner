@@ -404,42 +404,50 @@ function inRun(on: On, runs: () => string[]) {
   on('fs.list', () => ({ value: [{ name: 's1.json', kind: 'file', size: record().length, mtimeMs: runs().length + 1, isLink: false }] }))
   on('fs.read', () => ({ value: record() }))
   on('fs.write', () => ({ value: undefined }))
+  on('ui.log', () => ({ value: undefined }))
 }
 
-// The transcript as it holds a dispatch once its message streamed: the call first among `calls` Agent calls of one
-// assistant message, or (`calls` 0) no such message at all.
-function transcript(on: On, calls: () => number) {
-  on('session.messages', () => ({
-    value: calls() === 0 ? [] : [
-      { role: 'user', content: [{ type: 'text', text: 'go on' }] },
-      { role: 'assistant', content: [{ type: 'text', text: 'dispatching' },
-        ...Array.from({ length: calls() }, (_, i) => ({ type: 'tool_use', id: i === 0 ? 't1' : `t1-${i}`, name: 'Agent', input: {} }))] },
-    ],
-  }))
+// The model's response beneath the plugin: an Agent tool chunk for each id `calls` gives, each once `gate` lets it
+// through, then the stop.
+function model(on: On, calls: () => string[], gate: (id: string) => Promise<void> = async () => {}) {
+  on('turn.step', async function* (_, e) {
+    const ids = calls()
+    for (const [index, id] of ids.entries()) {
+      await gate(id)
+      yield { kind: 'tool' as const, index, id, name: 'Agent' }
+    }
+    yield { kind: 'stop' as const, stopReason: 'tool_use' as const, usage: null }
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: ids.map(() => ({ name: 'Agent', input: {} })), stopReason: 'tool_use' as const, usage: null }
+  })
+}
+const STEP = { turnId: 'u1', index: 0, model: 'claude-opus-5-5', messageCount: 1 }
+async function respond($: { turn: { step: (e: typeof STEP) => AsyncIterable<unknown> } }) {
+  for await (const _ of $.turn.step(STEP)) continue
 }
 
-// The engine beneath the Agent tool: the unit it starts is `own`, and `during` runs while the call is out (a unit that
-// starts or ends meanwhile).
+// The engine beneath the Agent tool: the unit it starts is `own`, and `during` runs while the call is out.
 function agentTool(on: On, own: () => string, during: () => void = () => {}) {
   on('tool.call', { tool: 'Agent' }, () => { during(); return { result: { status: 'async_launched', agentId: own(), description: 'd', prompt: 'p' } } })
 }
-const dispatch = (description = 'Slice 2 — parser', subagent_type = 'cc-tuner:slice-unit') =>
-  ({ tool: 'Agent' as const, tool_use_id: 't1', description, prompt: 'Implement slice 2.', subagent_type })
+const dispatch = (description = 'Slice 2 — parser', subagent_type = 'cc-tuner:slice-unit', tool_use_id = 't1') =>
+  ({ tool: 'Agent' as const, tool_use_id, description, prompt: 'Implement slice 2.', subagent_type })
+const PLAN = '/w/r/docs/plans/plan.md'
 
 test('solo: a slice-unit dispatched alone during a run gets a note naming the rule and its escape', async ($, on) => {
   const status = new Map<string, AgentStatus>()
   agents(on, status)
   mock.clock(on)
-  inRun(on, () => ['/w/r/docs/plans/plan.md'])
-  transcript(on, () => 1)
+  inRun(on, () => [PLAN])
+  model(on, () => ['t1'])
   // Its own unit, launched in the background, runs by the time the result is back: that is not a unit beside it.
   agentTool(on, () => 'a1', () => status.set('a1', 'running'))
 
   await $.agent.spawn(spawn('slice one'))
   status.set('a1', 'completed')
+  await respond($)
   const ran = await $.tool.call(dispatch())
   const note = ran.context?.join('\n') ?? ''
-  expect(note).toContain('no other subagent of this session')
+  expect(note).toContain('ran alone')
   expect(note).toContain('Delegating a slice')
   expect(note).toContain('`solo: <why>`')
   // Either spelling of the type.
@@ -447,23 +455,21 @@ test('solo: a slice-unit dispatched alone during a run gets a note naming the ru
   expect((await $.tool.call(dispatch(undefined, 'slice-unit'))).context).toEqual(ran.context)
 })
 
-test('solo: no note in a parallel batch, beside a running subagent, with the marker, for another type, outside a run, or unread', async ($, on) => {
+test('solo: no note in a parallel batch, beside a running subagent, with the marker, for another type, outside a run, or for a call of no response', async ($, on) => {
   const status = new Map<string, AgentStatus>()
   agents(on, status)
   mock.clock(on)
-  let runs = ['/w/r/docs/plans/plan.md']
+  let runs = [PLAN]
   inRun(on, () => runs)
-  let calls = 2
-  transcript(on, () => calls)
+  let calls = ['t1', 't2']
+  model(on, () => calls)
   let own = 'a1'
   let during = () => {}
   agentTool(on, () => own, () => during())
-  const note = async (d = dispatch()) => (await $.tool.call(d)).context
+  const note = async (d = dispatch()) => { await respond($); return (await $.tool.call(d)).context }
 
-  // The first call of a batch reaches the hook before the model has streamed the next, so the batch is counted from the
-  // transcript once its result is back.
   expect(await note(), 'batch').toBeUndefined()
-  calls = 1
+  calls = ['t1']
   // A unit tracked as running when the call is made, or one that starts before its result is back.
   status.set('a1', 'running')
   await $.agent.spawn(spawn('slice one'))
@@ -477,11 +483,61 @@ test('solo: no note in a parallel batch, beside a running subagent, with the mar
   expect(await note(dispatch(undefined, 'Explore')), 'other-type').toBeUndefined()
   runs = []
   expect(await note(), 'no-run').toBeUndefined()
-  runs = ['/w/r/docs/plans/plan.md']
-  calls = 0
-  expect(await note(), 'transcript-without-the-call').toBeUndefined()
-  calls = 1
+  runs = [PLAN]
+  expect(await note(dispatch(undefined, undefined, 't9')), 'call-of-no-response').toBeUndefined()
   expect((await note())?.join('\n'), 'alone').toContain('solo:')
+})
+
+test('solo: the first call of a batch, back before the model streamed the next, gets no note', async ($, on) => {
+  agents(on, new Map())
+  mock.clock(on)
+  inRun(on, () => [PLAN])
+  let firstBack = () => {}
+  const back = new Promise<void>(resolve => { firstBack = resolve })
+  model(on, () => ['t1', 't2'], id => (id === 't2' ? back : Promise.resolve()))
+  agentTool(on, () => 'a1', () => firstBack())
+  // The transcript at that moment holds only the first call.
+  on('session.messages', () => ({ value: [
+    { role: 'user', content: [{ type: 'text', text: 'go on' }] },
+    { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Agent', input: {} }] },
+  ] }))
+
+  const stream = $.turn.step(STEP)
+  await stream.next()
+  const first = $.tool.call(dispatch())
+  for await (const _ of stream) continue
+  expect((await first).context).toBeUndefined()
+})
+
+test('solo: the run record as it stood at dispatch decides, whatever a claim or release does meanwhile', async ($, on) => {
+  agents(on, new Map())
+  mock.clock(on)
+  let runs: string[] = []
+  inRun(on, () => runs)
+  model(on, () => ['t1'])
+  let during = () => {}
+  agentTool(on, () => 'a1', () => during())
+  const note = async () => { await respond($); return (await $.tool.call(dispatch())).context }
+
+  during = () => { runs = [PLAN] }
+  expect(await note(), 'claimed-during-the-call').toBeUndefined()
+  during = () => { runs = [] }
+  expect((await note())?.join('\n'), 'released-during-the-call').toContain('solo:')
+})
+
+test('solo: an agent list that fails leaves the peers guard on', async ($, on) => {
+  let failing = false
+  agents(on, new Map(), {}, () => (failing ? Promise.reject(new Error('injected agent.list failure')) : undefined))
+  mock.clock(on)
+  inRun(on, () => [PLAN])
+  model(on, () => ['t1'])
+  let failOnce = true
+  agentTool(on, () => 'a1', () => { failing = failOnce; failOnce = false })
+  const note = async () => { await respond($); return (await $.tool.call(dispatch())).context }
+
+  expect(await note(), 'list-failed-at-the-result').toBeUndefined()
+  failing = false
+  expect((await note())?.join('\n'), 'next-dispatch').toContain('solo:')
 })
 
 interface Step { words: string[]; dir: string; op: string; writes: boolean; assumed?: boolean; outputs?: string[] }

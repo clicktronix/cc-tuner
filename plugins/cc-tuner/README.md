@@ -199,11 +199,8 @@ When the full suite runs is `skills/run/SKILL.md`'s Test cadence.
 Either lets the call run when it cannot read what it needs. The heavy-command match reads words, not
 meaning: a guard against forgetting, not a sandbox.
 
-While the record is held the mod also notes, without refusing, a `cc-tuner:slice-unit` dispatch that
-had nothing beside it: the only Agent call of its message, with no other subagent of the session running
-when it was made or when its result came back, and no `solo:` at the start of its description. The
-note arrives with the call's result (after the slice, for a foreground unit). `skills/run/SKILL.md`,
-Delegating a slice, owns the rule and the marker.
+During a run, cc-tuner adds an advisory to the result of a solo slice-unit. See
+[Delegating a slice](skills/run/SKILL.md#delegating-a-slice).
 
 ### Delivery routes and the tracker
 

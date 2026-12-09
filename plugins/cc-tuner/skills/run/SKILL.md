@@ -135,11 +135,9 @@ While units, CI or review are running, do available work or wait for completion 
 
 You supervise the units and the task's progress, keep their environment working (worktrees, services,
 slots), and do small work yourself. Do a slice or a fix batch yourself when nothing independent can run
-beside it: a fresh unit first gathers the context you already hold. Delegate when two or more
-independent slices can run at once, or when debugging output would flood your context; a unit dispatched
-alone for either reason starts its description with `solo: <why>`. While the run record is held, the
-mod notes any other `cc-tuner:slice-unit` call that is the only Agent call of its message and has no
-other subagent running beside it; the note lands with the call's result, so it steers the next dispatch. Dispatch an
+beside it: a fresh unit first gathers the context you already hold. Delegate independent slices in
+parallel. If a solo unit is warranted, for example when debugging output would flood your context, start
+its description with `solo: <why>`; otherwise cc-tuner adds an advisory to its result. Dispatch an
 implementation unit as `cc-tuner:slice-unit`, whose turn cap makes
 a slice that does not fit come back marked partial instead of running on. If the host does not list
 that type, do the slice yourself and say so. The orchestrator retains the task list, slice
