@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.31.0](https://github.com/clicktronix/cc-tuner/compare/v0.30.0...v0.31.0) (2026-12-10)
+
+
+### Features
+
+* **hooks:** note a slice-unit dispatched with nothing beside it ([#103](https://github.com/clicktronix/cc-tuner/issues/103)) ([a1145d5](https://github.com/clicktronix/cc-tuner/commit/a1145d5e381cc4508731866e6a2b9b9d7b3f9f68))
+
+
+### Bug Fixes
+
+* **setup:** doctor diagnoses codex config errors, stale checkouts, formatted rules; reports hook commands that discard exit status ([#102](https://github.com/clicktronix/cc-tuner/issues/102)) ([258a78c](https://github.com/clicktronix/cc-tuner/commit/258a78c20e236ae66fcd88c3bab0ec2a4024c925))
+
 ## [0.30.0](https://github.com/clicktronix/cc-tuner/compare/v0.29.0...v0.30.0) (2026-12-07)
 
 
