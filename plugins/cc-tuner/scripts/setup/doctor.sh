@@ -726,10 +726,12 @@ else
 fi
 
 # --- 6. user-level statusline --------------------------------------------------------------------
-if [ -f "$CONFIG_DIR/cc-tuner-statusline.sh" ]; then
-  ok "statusline script installed"
-else
+if [ ! -f "$CONFIG_DIR/cc-tuner-statusline.sh" ]; then
   say "     statusline not installed (optional — /cc-tuner:setup install statusline)"
+elif cmp -s "$CONFIG_DIR/cc-tuner-statusline.sh" "$PLUGIN_ROOT/assets/statusline/statusline.sh"; then
+  ok "statusline script installed and current"
+else
+  warn "statusline script differs from the plugin's — /cc-tuner:setup install statusline"
 fi
 
 say ""
