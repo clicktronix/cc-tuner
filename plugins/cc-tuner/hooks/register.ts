@@ -692,6 +692,19 @@ async function closeBarrier($: EngineInterface, taskId: string, subject: string 
   return closeDenial(named, config.text, branch, worktrees)
 }
 
+const SLICE_UNIT = new Set(['slice-unit', 'cc-tuner:slice-unit'])
+const SOLO = 'solo:'
+const SOLO_NOTE = 'cc-tuner: this slice-unit ran alone. Do the next such slice yourself (Delegating a slice in /cc-tuner:run), ' +
+  `or start the description with \`${SOLO} <why>\` to delegate anyway.`
+
+// The main loop's latest response: the ids of the Agent calls it streamed, how many Agent calls its result lists, and `done` once it
+// ends. A response the engine delivers whole streams no tool chunks: its calls are matched by its result alone.
+// Known gap: a stream dropped after an Agent header and retried whole gets no note.
+let response: { agents: string[]; count: number; done: Promise<void> } | undefined
+
+const inFlight = async ($: EngineInterface) =>
+  (await $.agent.list()).filter(a => models.has(a.id) && ACTIVE.has(a.status)).map(a => a.id)
+
 const TOOLS = [
   { name: 'peers_report', description: 'Lists the live Claude sessions of a repository and its product: branch, claims, edited paths, and merge conflicts with HEAD.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'A directory in the repository; the cwd by default.' } } } },
   { name: 'peers_claim', description: 'Publishes the open Owned paths of a plan as this session\'s claim and adds the plan to the run record, which keeps the heavy-command and slice-close barriers on until peers_release {run: true}; then reports peers and their overlap with it.', inputSchema: { type: 'object', properties: { plan: { type: 'string', description: 'The plan file, relative to the cwd.' } }, required: ['plan'] } },
@@ -792,6 +805,46 @@ export const register: Register = on => {
       await withPeers($, p => p.unkeep(ran.result.task_id))
     }
     return ran
+  })
+
+  on('turn.step', async function* ($, e, next) {
+    if (e.agentId !== undefined) return yield* next(e)
+    let end = () => {}
+    const mine = { agents: [] as string[], count: 0, done: new Promise<void>(resolve => { end = resolve }) }
+    response = mine
+    const stream = next(e)
+    try {
+      for await (const chunk of stream) {
+        if (chunk.kind === 'tool' && chunk.name === 'Agent') mine.agents.push(chunk.id)
+        yield chunk
+      }
+      const result = await stream.result
+      mine.count = result.toolUses.filter(use => use.name === 'Agent').length
+      return result
+    } finally {
+      end()
+    }
+  })
+
+  // A note on a slice-unit that ran alone during a run: no other Agent call in its message, and no other tracked subagent
+  // running when it was dispatched or when its result came back. Agent calls can start before their message has finished
+  // streaming, so the calls are counted once the response is complete. Main loop only.
+  on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
+    const mine = response !== undefined && (response.agents.includes(e.tool_use_id) || (response.agents.length === 0 && response.count > 0)) ? response : undefined
+    if (mine === undefined || e.agentId !== undefined || !SLICE_UNIT.has(e.subagent_type ?? '') || e.description.trimStart().startsWith(SOLO) || resting()) return next(e)
+    const run = await peersOf($).runRecord().catch(async (err: unknown) => { await fault($, err, false); return [] })
+    const list = (when: string) => inFlight($).catch((err: unknown) => {
+      $.ui.log(`cc-tuner: could not list subagents ${when} a slice-unit dispatch: ${String(err)}`, { to: 'debug' })
+      return undefined
+    })
+    const before = run.length === 0 ? undefined : await list('before')
+    const ran = await next(e)
+    if (before?.length !== 0 || ran.deny !== undefined || ran.isError === true) return ran
+    const own = (ran.result as { agentId?: unknown }).agentId
+    const after = await list('after')
+    if (after === undefined || after.some(id => id !== own)) return ran
+    await mine.done
+    return mine.count === 1 ? { ...ran, context: [...(ran.context ?? []), SOLO_NOTE] } : ran
   })
 
   // Registered after the handlers that may refuse a call, so a refused call never reaches it. A call of any tool, Read and

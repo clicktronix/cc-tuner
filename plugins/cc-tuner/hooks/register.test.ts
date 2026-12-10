@@ -388,6 +388,177 @@ test('a file that cannot be written does not fail the spawn', async ($, on) => {
   expect(spawned.agentId).toBe('a1')
 })
 
+// A session with a run record for the plans in `runs`: a claude process in ps and a peers-directory record as peers_claim
+// writes it. Other commands succeed silently.
+function inRun(on: On, runs: () => string[]) {
+  const start = 'Sat Nov 14 00:07:21 2026'
+  mock.env(on, { HOME: '/home', CC_TUNER_PEERS_DIR: '/peers' })
+  on('session.id', () => ({ value: 's1' }))
+  on('process.run', (_, e) => ({
+    value: {
+      exitCode: 0, stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
+      stdout: e.argv.join(' ') === '/bin/sh -c echo $PPID' ? '500\n' : e.argv[0] === 'ps' ? `  500     1 ${start} /usr/local/bin/claude\n` : '',
+    },
+  }))
+  const record = () => JSON.stringify({ v: 1, session_id: 's1', pid: 500, start, seen: 0, claims: {}, acks: {}, kept: [], checkouts: {}, runs: runs() })
+  on('fs.list', () => ({ value: [{ name: 's1.json', kind: 'file', size: record().length, mtimeMs: runs().length + 1, isLink: false }] }))
+  on('fs.read', () => ({ value: record() }))
+  on('fs.write', () => ({ value: undefined }))
+  on('ui.log', () => ({ value: undefined }))
+}
+
+// Stub model response: one Agent tool chunk per id in `calls`, each after `gate` resolves, then stop.
+function model(on: On, calls: () => string[], gate: (id: string) => Promise<void> = async () => {}) {
+  on('turn.step', async function* (_, e) {
+    const ids = calls()
+    for (const [index, id] of ids.entries()) {
+      await gate(id)
+      yield { kind: 'tool' as const, index, id, name: 'Agent' }
+    }
+    yield { kind: 'stop' as const, stopReason: 'tool_use' as const, usage: null }
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: ids.map(() => ({ name: 'Agent', input: {} })), stopReason: 'tool_use' as const, usage: null }
+  })
+}
+const STEP = { turnId: 'u1', index: 0, model: 'claude-opus-5-5', messageCount: 1 }
+async function respond($: { turn: { step: (e: typeof STEP) => AsyncIterable<unknown> } }) {
+  for await (const _ of $.turn.step(STEP)) continue
+}
+
+// Stub Agent tool: starts unit `own` and runs `during` while the call is in flight.
+function agentTool(on: On, own: () => string, during: () => void = () => {}) {
+  on('tool.call', { tool: 'Agent' }, () => { during(); return { result: { status: 'async_launched', agentId: own(), description: 'd', prompt: 'p' } } })
+}
+const dispatch = (description = 'Slice 2 — parser', subagent_type = 'cc-tuner:slice-unit', tool_use_id = 't1') =>
+  ({ tool: 'Agent' as const, tool_use_id, description, prompt: 'Implement slice 2.', subagent_type })
+const PLAN = '/w/r/docs/plans/plan.md'
+
+test('solo: a slice-unit dispatched alone during a run gets a note naming the rule and the solo: marker', async ($, on) => {
+  const status = new Map<string, AgentStatus>()
+  agents(on, status)
+  mock.clock(on)
+  inRun(on, () => [PLAN])
+  model(on, () => ['t1'])
+  // The dispatched unit itself shows as running when the result returns; it doesn't count as another unit.
+  agentTool(on, () => 'a1', () => status.set('a1', 'running'))
+
+  await $.agent.spawn(spawn('slice one'))
+  status.set('a1', 'completed')
+  await respond($)
+  const ran = await $.tool.call(dispatch())
+  const note = ran.context?.join('\n') ?? ''
+  expect(note).toContain('ran alone')
+  expect(note).toContain('Delegating a slice')
+  expect(note).toContain('`solo: <why>`')
+  // Either spelling of the type.
+  status.set('a1', 'completed')
+  expect((await $.tool.call(dispatch(undefined, 'slice-unit'))).context).toEqual(ran.context)
+})
+
+test('solo: only eligible slice-unit dispatches get a note', async ($, on) => {
+  const status = new Map<string, AgentStatus>()
+  agents(on, status)
+  mock.clock(on)
+  let runs = [PLAN]
+  inRun(on, () => runs)
+  let calls = ['t1', 't2']
+  model(on, () => calls)
+  let own = 'a1'
+  let during = () => {}
+  agentTool(on, () => own, () => during())
+  const note = async (d = dispatch()) => { await respond($); return (await $.tool.call(d)).context }
+
+  expect(await note(), 'batch').toBeUndefined()
+  calls = ['t1']
+  // A unit tracked as running when the call is made, or one that starts before its result is back.
+  status.set('a1', 'running')
+  await $.agent.spawn(spawn('slice one'))
+  own = 'a2'
+  expect(await note(), 'running-at-dispatch').toBeUndefined()
+  status.set('a1', 'completed')
+  during = () => status.set('a1', 'running')
+  expect(await note(), 'running-at-result').toBeUndefined()
+  during = () => status.set('a1', 'completed')
+  expect(await note(dispatch('solo: the slice is large, 9 files')), 'marker').toBeUndefined()
+  expect(await note(dispatch(undefined, 'Explore')), 'other-type').toBeUndefined()
+  runs = []
+  expect(await note(), 'no-run').toBeUndefined()
+  runs = [PLAN]
+  expect(await note(dispatch(undefined, undefined, 't9')), 'call-not-in-response').toBeUndefined()
+  expect((await note())?.join('\n'), 'alone').toContain('solo:')
+})
+
+test('solo: waits for the full response before suppressing the batch note', async ($, on) => {
+  // The second chunk comes only after the first call's own checks, so the call has to wait for the response.
+  let lists = 0
+  let listedAfter = () => {}
+  const after = new Promise<void>(resolve => { listedAfter = resolve })
+  agents(on, new Map(), {}, () => { if (++lists === 2) listedAfter(); return undefined })
+  mock.clock(on)
+  inRun(on, () => [PLAN])
+  let release = () => {}
+  const second = new Promise<void>(resolve => { release = resolve })
+  model(on, () => ['t1', 't2'], id => (id === 't2' ? second : Promise.resolve()))
+  agentTool(on, () => 'a1')
+
+  const stream = $.turn.step(STEP)
+  await stream.next()
+  let back = false
+  const first = $.tool.call(dispatch()).then(ran => { back = true; return ran })
+  await after
+  for (let k = 0; k < 200; k++) await Promise.resolve()
+  expect(back, 'pending-until-the-response-ends').toBe(false)
+  release()
+  for await (const _ of stream) continue
+  expect((await first).context).toBeUndefined()
+})
+
+test('solo: a response the engine delivers whole, with no tool chunks, is counted from its result', async ($, on) => {
+  agents(on, new Map())
+  mock.clock(on)
+  inRun(on, () => [PLAN])
+  let calls = 1
+  on('turn.step', async function* (_, e) {
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: Array.from({ length: calls }, () => ({ name: 'Agent', input: {} })), stopReason: 'tool_use' as const, usage: null }
+  })
+  agentTool(on, () => 'a1')
+  const note = async () => { await respond($); return (await $.tool.call(dispatch())).context }
+
+  expect((await note())?.join('\n'), 'one-call').toContain('solo:')
+  calls = 2
+  expect(await note(), 'two-calls').toBeUndefined()
+})
+
+test('solo: the run record as it stood at dispatch decides, whatever a claim or release does meanwhile', async ($, on) => {
+  agents(on, new Map())
+  mock.clock(on)
+  let runs: string[] = []
+  inRun(on, () => runs)
+  model(on, () => ['t1'])
+  let during = () => {}
+  agentTool(on, () => 'a1', () => during())
+  const note = async () => { await respond($); return (await $.tool.call(dispatch())).context }
+
+  during = () => { runs = [PLAN] }
+  expect(await note(), 'claimed-during-the-call').toBeUndefined()
+  during = () => { runs = [] }
+  expect((await note())?.join('\n'), 'released-during-the-call').toContain('solo:')
+})
+
+test('solo: a failed agent list gives no note, and the next dispatch still gets one', async ($, on) => {
+  let failing = false
+  agents(on, new Map(), {}, () => (failing ? Promise.reject(new Error('injected agent.list failure')) : undefined))
+  mock.clock(on)
+  inRun(on, () => [PLAN])
+  model(on, () => ['t1'])
+  let failOnce = true
+  agentTool(on, () => 'a1', () => { failing = failOnce; failOnce = false })
+  const note = async () => { await respond($); return (await $.tool.call(dispatch())).context }
+
+  expect(await note(), 'list-failed-at-the-result').toBeUndefined()
+  failing = false
+  expect((await note())?.join('\n'), 'next-dispatch').toContain('solo:')
+})
+
 interface Step { words: string[]; dir: string; op: string; writes: boolean; assumed?: boolean; outputs?: string[] }
 
 // One step as the test reads it: "<dir> <op> <words>", `>` after a step that writes a file.
