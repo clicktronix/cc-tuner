@@ -339,16 +339,19 @@ rm -rf "$T"
 mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
 OUT="$(run)"
 check "statusline-absent" "statusline not installed" "$OUT"
-touch "$H/.claude/cc-tuner-statusline.sh"
+SL_SRC="$(dirname "$DOCTOR")/../../assets/statusline/statusline.sh"
+cat "$SL_SRC" > "$H/.claude/cc-tuner-statusline.sh"
+check "statusline-current-ok" "ok   statusline script installed and current" "$(run)"
+echo '# older' >> "$H/.claude/cc-tuner-statusline.sh"
 OUT="$(run)"
-check "statusline-present" "ok   statusline script installed" "$OUT"
+check "statusline-differs-warns" "WARN statusline script differs from the plugin's — /cc-tuner:setup install statusline" "$OUT"
+check "statusline-differs-no-block" "doctor: no blockers" "$OUT"
 PROFILE="$T/custom profile"; mkdir -p "$PROFILE"
 OUT="$(run)"
 check "custom-profile-does-not-use-default-script" "statusline not installed" "$OUT"
 check "custom-profile-env-hint" "$PROFILE/settings.json" "$OUT"
-touch "$PROFILE/cc-tuner-statusline.sh"
-OUT="$(run)"
-check "custom-profile-script-present" "ok   statusline script installed" "$OUT"
+cat "$SL_SRC" > "$PROFILE/cc-tuner-statusline.sh"
+check "custom-profile-script-present" "ok   statusline script installed and current" "$(run)"
 
 rm -rf "$T"
 
@@ -985,6 +988,163 @@ rm -f "$STUB/codex"
 OUT="$(run)"
 check  "codex-absent-skips-parity" "codex not on PATH — parity facts skipped" "$OUT"
 absent "codex-absent-no-parity-row" "codex receives" "$OUT"
+rm -rf "$T"
+
+# --- codex configuration error ---
+# The stub records a bare `codex login`: doctor must never start the interactive command.
+codexcfg() { printf '#!/bin/sh\nif [ "$1" = login ]; then\n  [ "$2" = status ] || { : > "%s/bare-login"; exit 1; }\n  echo "Error loading configuration: %s/.codex/config.toml:1:1: invalid transport" >&2\n  exit 1\nfi\nexit 0\n' "$T" "$R" > "$STUB/codex"; chmod +x "$STUB/codex"; }
+mkenv; tool git; tool jq; ghstub "'project'"; matt_only; codexcfg
+OUT="$(run)"; rc=$?
+check  "codex-config-error-diagnosed"     "WARN Fix the codex configuration — Error loading configuration: $R/.codex/config.toml:1:1: invalid transport" "$OUT"
+absent "codex-config-error-not-login"     "not logged in"                                             "$OUT"
+check  "codex-config-error-review-none"   "review: none:codex-config-error"                           "$OUT"
+[ ! -e "$T/bare-login" ] && echo "PASS codex-config-error-never-runs-login" || { echo "FAIL codex-config-error-never-runs-login"; fails=1; }
+[ $rc -eq 0 ] && echo "PASS codex-config-error-rc0" || { echo "FAIL codex-config-error-rc0 (rc=$rc)"; fails=1; }
+rm -rf "$T"
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok; codexcfg
+OUT="$(run)"
+check  "triage-installed-config-error-warns" "WARN cc-codex-triage@cc-codex-triage .*cannot load its configuration" "$OUT"
+absent "triage-installed-config-error-not-login" "not logged in"                                      "$OUT"
+check  "triage-installed-config-error-review" "review: none:codex-config-error"                       "$OUT"
+[ ! -e "$T/bare-login" ] && echo "PASS triage-config-error-never-runs-login" || { echo "FAIL triage-config-error-never-runs-login"; fails=1; }
+rm -rf "$T"
+
+# --- leftover task-flow rule, checkout behind origin ---
+gitc() { git -C "$R" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+fx_commit() { # fx_commit <file>...: a commit whose .claude/rules holds exactly these files
+  rm -rf "$R/.claude"; mkdir -p "$R/.claude/rules"
+  for f in "$@"; do printf 'x\n' > "$R/.claude/rules/$f"; done
+  gitc add -A >/dev/null; gitc commit -qm c --allow-empty
+}
+fx_behind() { # fx_behind <origin-branch> <old-files> -- <origin-files>: HEAD is the old commit, origin/<branch> the next
+  local br="$1" old="$2"; shift 3
+  fx_commit $old; fx_commit "$@"; gitc update-ref "refs/remotes/origin/$br" HEAD; gitc reset -q --hard HEAD~1
+}
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+fx_behind main "task-flow.md task-flow.local.md" -- sdlc.md sdlc.local.md; gitc symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+OUT="$(run)"; rc=$?
+check  "leftover-behind-origin-says-pull"   "MISS leftover .claude/rules/task-flow.md — pull or merge origin/main for the SDLC rename" "$OUT"
+absent "leftover-behind-origin-no-rename"   "task-flow.md — rename"                                                      "$OUT"
+check  "leftover-local-behind-origin"       "MISS leftover .claude/rules/task-flow.local.md — pull or merge origin/main" "$OUT"
+[ $rc -eq 1 ] && echo "PASS leftover-behind-origin-still-blocks" || { echo "FAIL leftover-behind-origin-still-blocks (rc=$rc)"; fails=1; }
+rm -rf "$T"
+# no origin/HEAD symref: origin/master is found by name
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+fx_behind master task-flow.md -- sdlc.md
+check  "leftover-behind-origin-master-fallback" "pull or merge origin/master" "$(run)"
+rm -rf "$T"
+# up to date with origin, sdlc.md already beside the leftover: renaming would overwrite it
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+fx_commit sdlc.md; gitc update-ref refs/remotes/origin/main HEAD; printf 'old rule\n' > "$R/.claude/rules/task-flow.md"
+OUT="$(run)"
+check  "leftover-beside-sdlc-reconciles" "MISS leftover .claude/rules/task-flow.md beside sdlc.md — reconcile the two and delete the leftover" "$OUT"
+absent "leftover-beside-sdlc-no-rename" "rename to sdlc.md" "$OUT"
+absent "leftover-beside-sdlc-no-pull" "pull or merge" "$OUT"
+printf 'x\n' > "$R/.claude/rules/sdlc.local.md"; printf 'old\n' > "$R/.claude/rules/task-flow.local.md"
+check  "leftover-local-beside-sdlc-local-reconciles" "task-flow.local.md beside sdlc.local.md — reconcile" "$(run)"
+rm -rf "$T"
+# both names tracked here, origin's next commit removes the old one: pulling finishes the migration
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+fx_behind main "task-flow.md sdlc.md" -- sdlc.md
+OUT="$(run)"
+check  "leftover-both-tracked-origin-removes-old-says-pull" "task-flow.md — pull or merge origin/main" "$OUT"
+absent "leftover-both-tracked-origin-removes-old-no-reconcile" "reconcile" "$OUT"
+rm -rf "$T"
+# the destination exists untracked (or ignored): save it before pulling
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+fx_behind main task-flow.local.md -- sdlc.local.md
+printf 'mine\n' > "$R/.claude/rules/sdlc.local.md"
+check  "leftover-behind-untracked-destination-says-save" "task-flow.local.md — save the untracked sdlc.local.md first, then pull or merge origin/main" "$(run)"
+rm -rf "$T"
+# origin still has task-flow.md, or has no sdlc.md: the rename advice stands
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+fx_behind main task-flow.md -- sdlc.md task-flow.md
+OUT="$(run)"
+check  "leftover-origin-not-migrated-renames" "rename to sdlc.md / sdlc.local.md" "$OUT"
+absent "leftover-origin-not-migrated-no-pull" "pull or merge" "$OUT"
+rm -rf "$T"
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+fx_behind main task-flow.md -- README.md
+check  "leftover-origin-without-sdlc-renames" "rename to sdlc.md / sdlc.local.md" "$(run)"
+rm -rf "$T"
+
+# --- formatter-rewritten SDLC rule ---
+# waymark: prettier rewrote *previous* to _previous_, and doctor warned forever.
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+mkdir -p "$R/.claude/rules"
+sed 's/\*previous\*/_previous_/' "$TEMPLATE" > "$R/.claude/rules/sdlc.md"
+cmp -s "$TEMPLATE" "$R/.claude/rules/sdlc.md" && { echo "FAIL sdlc-formatter-fixture-differs (fixture identical)"; fails=1; }
+OUT="$(run)"
+check  "sdlc-formatter-equivalent-is-current" "ok   SDLC rule installed and current" "$OUT"
+absent "sdlc-formatter-equivalent-no-warn"    "WARN SDLC rule"                       "$OUT"
+sed -e 's/\*previous\*/_previous_/' -e 's/^- \*\*/* **/' -e 's/[[:space:]]*$/  /' "$TEMPLATE" > "$R/.claude/rules/sdlc.md"
+check  "sdlc-formatter-bullets-and-whitespace" "ok   SDLC rule installed and current" "$(run)"
+sed -e 's/\*previous\*/_previous_/' -e 's/destroys work/keeps work/' "$TEMPLATE" > "$R/.claude/rules/sdlc.md"
+OUT="$(run)"
+check  "sdlc-formatter-plus-real-change-warns" "WARN SDLC rule v[0-9.]* differs from the plugin's v" "$OUT"
+sed -e 's/\*previous\*/_previous_/' "$TEMPLATE" > "$R/.claude/rules/sdlc.md"; printf '%s' "$(cat "$R/.claude/rules/sdlc.md")" > "$R/.claude/rules/sdlc.md"
+check  "sdlc-formatter-lost-final-newline-warns" "WARN SDLC rule .* differs" "$(run)"
+rm -rf "$T"
+
+# --- hook commands with a missing path or a masked exit status ---
+# stokli/frontend: a Stop hook "cd /Users/<other laptop>/... && bun run lint | head -30".
+hooks_json() { # hooks_json <event> <command>
+  jq -n --arg e "$1" --arg c "$2" '{hooks: {($e): [{hooks: [{type: "command", command: $c}]}]}}'
+}
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+mkdir -p "$R/.claude" "$R/My Project"
+hooks_json Stop 'cd /Users/nobody-here/proj && bun run lint | head -30 && bun run typecheck | head -30' > "$R/.claude/settings.json"
+OUT="$(run)"; rc=$?
+check  "hook-missing-abs-path-warns"  "WARN Stop hook in .claude/settings.json — /Users/nobody-here/proj does not exist" "$OUT"
+check  "hook-pipe-head-warns"         "WARN Stop hook in .claude/settings.json — a pipe into head/tail discards the check's exit status" "$OUT"
+check  "hook-path-fix-named"          "use \$CLAUDE_PROJECT_DIR"                                                           "$OUT"
+absent "hook-finding-is-not-miss"     "^MISS "                                                                              "$OUT"
+[ $rc -eq 0 ] && echo "PASS hook-findings-do-not-block" || { echo "FAIL hook-findings-do-not-block (rc=$rc)"; fails=1; }
+hook_quiet() { # hook_quiet <name> <event> <command>: no finding
+  hooks_json "$2" "$3" > "$R/.claude/settings.json"; absent "$1" "hook in" "$(run)"
+}
+hook_warns() { # hook_warns <name> <event> <command> <text>
+  hooks_json "$2" "$3" > "$R/.claude/settings.json"; check "$1" "WARN $2 hook in .claude/settings.json — $4" "$(run)"
+}
+hook_quiet "hook-pipefail-quiet"            Stop 'cd $CLAUDE_PROJECT_DIR && set -o pipefail && bun run lint | head -30'
+hook_quiet "hook-set-eo-pipefail-quiet"     Stop 'set -euo pipefail; bun run lint | tail -5'
+hook_quiet "hook-existing-abs-path-quiet"   Stop "cd $RP && bun run lint"
+hook_warns "hook-missing-executable-warns"  Stop '/opt/team-nobody/check.sh --all' "/opt/team-nobody/check.sh does not exist"
+hook_warns "hook-missing-path-after-and-warns" Stop 'git status && cd /opt/team-nobody && ./guard' "/opt/team-nobody does not exist"
+hook_quiet "hook-existing-executable-quiet" Stop '/bin/sh -c true'
+hook_warns "hook-project-dir-braced-path-checked" Stop 'cd /opt/team-nobody && "${CLAUDE_PROJECT_DIR}/guard"' "/opt/team-nobody does not exist"
+hook_quiet "hook-project-dir-quiet"         Stop 'cd "$CLAUDE_PROJECT_DIR" && ./guard'
+hook_quiet "hook-project-dir-executable-quiet" Stop '"$CLAUDE_PROJECT_DIR/.claude/guard.sh"'
+# forms it does not read give no warning
+hook_quiet "hook-quoted-missing-path-skipped"  Stop "cd '$RP/Missing Dir' && bun run lint"
+hook_quiet "hook-quoted-existing-path-skipped" Stop "cd \"$RP/My Project\" && bun run lint"
+hook_quiet "hook-quoted-argument-with-cd-and-pipe-skipped" Stop "echo 'Example; cd /opt/missing | head' && ./guard"
+hook_quiet "hook-quoted-argument-with-echo-status-skipped" Stop "./guard 'example; echo \$?'"
+hook_quiet "hook-quoted-status-skipped"     Stop 'bun run lint; echo "$?"'
+hook_quiet "hook-escaped-space-skipped"     Stop 'cd /opt/nobody/My\ Project && ./guard'
+hook_quiet "hook-mkdir-skipped"             Stop 'mkdir -p /home/nobody-here/cache && cd /home/nobody-here/cache && ./guard'
+hook_quiet "hook-other-variable-skipped"    Stop 'cd /opt/nobody/$TEAM && ./guard'
+hook_quiet "hook-substitution-skipped"      Stop 'cd /opt/nobody/$(whoami) && ./guard'
+hook_quiet "hook-unpaired-quote-skipped"    Stop "cd /opt/nobody && echo 'oops && ./guard"
+hook_quiet "hook-path-in-argument-skipped"  Stop 'bun run lint --config /opt/nobody/x.json'
+hook_quiet "hook-var-in-quoted-argument-skipped" Stop 'echo "$CLAUDE_PROJECT_DIR; cd /opt/missing | head $CLAUDE_PROJECT_DIR" && ./guard'
+hook_quiet "hook-comment-skipped"           Stop './guard # Old version used | head; exit 0'
+hook_quiet "hook-glob-operand-skipped"      Stop 'cd /usr/bi[n] && ./guard'
+hook_quiet "hook-head-prefix-word-skipped"  Stop './guard | head.sh'
+hook_quiet "hook-set-e-mask-skipped"        Stop 'set -e; ./guard; exit 0'
+hook_warns "hook-echo-rc-masks-stop"        Stop 'bun run lint; echo rc=$?' "ends with '; echo rc=.*: the final command replaces the check's exit status"
+hook_warns "hook-or-true-masks-pretooluse"  PreToolUse 'bun run lint || true' "ends with '|| true': the final command replaces"
+hook_warns "hook-exit-0-masks-taskcompleted" TaskCompleted 'bun run lint; exit 0' "ends with '; exit 0': the final command replaces"
+hook_warns "hook-or-true-masks-userpromptsubmit" UserPromptSubmit './check-prompt || true' "ends with '|| true': the final command replaces"
+hook_warns "hook-exit-1-before-exit-0-warns" Stop './guard || exit 1; exit 0' "ends with '; exit 0': the final command replaces"
+hook_quiet "hook-exit-2-before-exit-0-quiet" Stop './check || exit 2; exit 0'
+hook_quiet "hook-or-true-on-posttooluse-quiet" PostToolUse 'prettier --write "$f" || true'
+hook_quiet "hook-head-on-sessionstart-quiet" SessionStart 'git log | head -5'
+rm "$R/.claude/settings.json"
+hooks_json Stop 'cd /Users/nobody-here/proj && bun run lint' > "$R/.claude/settings.local.json"
+check  "hook-local-settings-read" "WARN Stop hook in .claude/settings.local.json" "$(run)"
+printf '{"hooks":{"Stop":[{"hooks":[{"type":"prompt","prompt":"cd /Users/nobody-here/x | head"}]}]}}' > "$R/.claude/settings.local.json"
+absent "hook-non-command-ignored" "hook in" "$(run)"
 rm -rf "$T"
 
 # a clean fixture prints none of the new findings

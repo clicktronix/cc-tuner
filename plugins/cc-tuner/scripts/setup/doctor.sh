@@ -291,6 +291,8 @@ needed_by() {
 case "$(bash "$COMPANION" codex)" in
   ready)  ok "codex (logged in)" ;;
   absent) say "     codex not on PATH (optional) — the review bridge is off" ;;
+  # A configuration codex cannot load also fails `login status`; report the configuration, not the login.
+  config) warn "Fix the codex configuration — $(bash "$COMPANION" codex-error)" ;;
   *)      warn "codex is installed but not logged in — run: codex login" ;;
 esac
 
@@ -476,6 +478,12 @@ if [ -n "$REPO_ROOT" ]; then
   # the template the rule was installed from, so compare the whole file and name both versions.
   TF_RULE="$REPO_ROOT/.claude/rules/sdlc.md"
   TF_TEMPLATE="$(cd "$(dirname "$0")/../../assets/sdlc" && pwd)/rule.template.md"
+  # Ignore formatter markup (prettier turns `*x*` into `_x_`), bullets, trailing blanks and blank-line runs. A lost
+  # final newline still differs.
+  tf_norm() { sed -E -e 's/[[:space:]]+$//' -e 's/^([[:space:]]*)[*+] /\1- /' \
+                     -e 's/(^|[^*\\])\*([^* ]|[^* ][^*]*[^* ])\*([^*]|$)/\1_\2_\3/g' \
+                     -e 's/(^|[^*\\])\*([^* ]|[^* ][^*]*[^* ])\*([^*]|$)/\1_\2_\3/g' "$1" 2>/dev/null | cat -s; }
+  tf_eol() { if [ -z "$(tail -c 1 "$1" 2>/dev/null)" ]; then echo newline; else echo none; fi; }
   tf_version() { head -n 1 "$1" 2>/dev/null | sed -n 's/.*cc-tuner:sdlc \(v[0-9][0-9.]*\).*/\1/p'; }
   if [ ! -f "$TF_RULE" ]; then
     warn "SDLC rule not installed here — /cc-tuner:setup install sdlc"
@@ -483,6 +491,8 @@ if [ -n "$REPO_ROOT" ]; then
     ok "SDLC rule installed (plugin template not found, version not compared)"
   elif cmp -s "$TF_RULE" "$TF_TEMPLATE"; then
     ok "SDLC rule installed and current"
+  elif [ "$(tf_norm "$TF_RULE")" = "$(tf_norm "$TF_TEMPLATE")" ] && [ "$(tf_eol "$TF_RULE")" = "$(tf_eol "$TF_TEMPLATE")" ]; then
+    ok "SDLC rule installed and current (differs from the template only in formatter markup)"
   else
     warn "SDLC rule $(tf_version "$TF_RULE") differs from the plugin's $(tf_version "$TF_TEMPLATE") — /cc-tuner:setup install sdlc (sdlc.local.md is kept)"
   fi
@@ -521,9 +531,38 @@ if [ -n "$REPO_ROOT" ]; then
   # 0.30 renamed the rule to sdlc.md and sdlc.local.md and ships no migration, so a repository that still
   # has the old names is running on a rule nothing updates and a local file nothing reads. A blocker, not
   # a hint: the old file looks installed and is not.
+  # A checkout behind origin also shows the leftover, but renaming there conflicts with origin's rename, so it
+  # reports "pull or merge" instead. Local
+  # remote-tracking refs (no fetch) show whether origin has already migrated.
+  rm_ref=""
+  for rm_cand in "$(git -C "$REPO_ROOT" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)" origin/main origin/master; do
+    [ -n "$rm_cand" ] || continue
+    if git -C "$REPO_ROOT" rev-parse --verify -q "refs/remotes/$rm_cand^{commit}" >/dev/null 2>&1; then rm_ref="$rm_cand"; break; fi
+  done
   for old in task-flow.md task-flow.local.md; do
-    [ -f "$REPO_ROOT/.claude/rules/$old" ] \
-      && bad "leftover .claude/rules/$old — rename to sdlc.md / sdlc.local.md (0.30 renamed the rule)"
+    [ -f "$REPO_ROOT/.claude/rules/$old" ] || continue
+    new="sdlc.${old#task-flow.}"
+    if [ -n "$rm_ref" ]; then
+      rm_full="refs/remotes/$rm_ref"
+      rm_tree="$(git -C "$REPO_ROOT" ls-tree --name-only "$rm_full" ".claude/rules/$new" ".claude/rules/$old" 2>/dev/null)"
+      if git -C "$REPO_ROOT" cat-file -e "HEAD:.claude/rules/$old" 2>/dev/null \
+         && git -C "$REPO_ROOT" merge-base --is-ancestor HEAD "$rm_full" 2>/dev/null \
+         && [ "$(git -C "$REPO_ROOT" rev-parse HEAD)" != "$(git -C "$REPO_ROOT" rev-parse "$rm_full")" ] \
+         && printf '%s\n' "$rm_tree" | grep -qxF ".claude/rules/$new" \
+         && ! printf '%s\n' "$rm_tree" | grep -qxF ".claude/rules/$old"; then
+        rm_save=""
+        if [ -e "$REPO_ROOT/.claude/rules/$new" ] && ! git -C "$REPO_ROOT" ls-files --error-unmatch ".claude/rules/$new" >/dev/null 2>&1; then
+          rm_save="save the untracked $new first, then "
+        fi
+        bad "leftover .claude/rules/$old — ${rm_save}pull or merge $rm_ref for the SDLC rename"
+        continue
+      fi
+    fi
+    if [ -e "$REPO_ROOT/.claude/rules/$new" ]; then
+      bad "leftover .claude/rules/$old beside $new — reconcile the two and delete the leftover"
+      continue
+    fi
+    bad "leftover .claude/rules/$old — rename to sdlc.md / sdlc.local.md (0.30 renamed the rule)"
   done
 
   # --- 5d. names of removed surfaces still written into the repository's instruction files ---------------
@@ -631,15 +670,68 @@ EOF
       rm -f "$cx_file" "$cx_file.err"
     fi
   fi
+
+  # --- 5g. hook commands with a missing path or a masked exit status --------------------------------
+  # Heuristic, WARN only. Skips a command with quotes, escapes, #, $ (other than $CLAUDE_PROJECT_DIR) or mkdir.
+  # The pipe check is off when the command has pipefail; the masking check when it has set -e or exit 2.
+  # Exit 2 blocks only on HK_BLOCKING events (docs: hooks, "Exit code 2 behavior per event").
+  HK_BLOCKING=" PreToolUse UserPromptSubmit UserPromptExpansion PreSkillShellCommand Stop SubagentStop TeammateIdle TaskCreated TaskCompleted ConfigChange PostToolBatch PreCompact PreModelSwitch Elicitation ElicitationResult WorktreeCreate WorktreeRemove "
+  if command -v jq >/dev/null 2>&1; then
+    for hk_rel in .claude/settings.json .claude/settings.local.json; do
+      [ -f "$REPO_ROOT/$hk_rel" ] || continue
+      hk_rows="$(jq -r '(.hooks // {}) | to_entries[] | .key as $ev
+                        | (.value[]? | .hooks[]? | select(.type == "command")
+                           | [$ev, ((.command // "") | gsub("\r?\n"; " ; "))] | join("\u001f"))' \
+                   "$REPO_ROOT/$hk_rel" 2>/dev/null)" \
+        || { say "     $hk_rel is not valid hook JSON — hook check skipped"; continue; }
+      while IFS="$(printf '\037')" read -r hk_ev hk_cmd; do
+        [ -n "$hk_ev" ] || continue
+        hk_warn() { warn "$hk_ev hook in $hk_rel — $1"; }
+        # $CLAUDE_PROJECT_DIR (also braced) is the one accepted variable, only as a complete word.
+        hk_pd='(\$CLAUDE_PROJECT_DIR|\$\{CLAUDE_PROJECT_DIR\})'
+        hk_plain="$(printf '%s' "$hk_cmd" | sed -E -e "s/(^|[[:space:];&|])\"$hk_pd(\/[^\"[:space:]]*)?\"(\$|[[:space:];&|])/\1PD\3\4/g" \
+                                                  -e "s/(^|[[:space:];&|])$hk_pd(\/[^\"'[:space:];&|\$]*)?(\$|[[:space:];&|])/\1PD\3\4/g")"
+        hk_chk="${hk_plain//\$\?/}"   # a status read is not a variable
+        case "$hk_chk" in
+          *'"'*|*"'"*|*'\'*|*'$'*|*'`'*|*'#'*|*mkdir*) ;;
+          *) # Missing path: the operand of a literal cd, or a literal absolute executable, at the start or after && or ;.
+             hk_gone=""
+             hk_found="$(printf '%s' "$hk_plain" | grep -Eo '(^|&&|;)[[:space:]]*(cd[[:space:]]+[^[:space:];&|<>]+|/[^[:space:];&|<>]+)')"
+             while IFS= read -r hk_p; do
+               [ -n "$hk_p" ] || continue
+               hk_p="$(printf '%s' "$hk_p" | sed -E 's/^(&&|;)?[[:space:]]*(cd[[:space:]]+)?//')"
+               case "$hk_p" in *[*?[]*) continue ;; /*) [ -e "$hk_p" ] || { hk_gone="$hk_p"; break; } ;; esac
+             done <<EOP
+$hk_found
+EOP
+             [ -z "$hk_gone" ] || hk_warn "$hk_gone does not exist (for repository paths use \$CLAUDE_PROJECT_DIR)"
+             case "$HK_BLOCKING" in *" $hk_ev "*)
+               if printf '%s' "$hk_plain" | grep -Eq '(^|[^|])\|[[:space:]]*(head|tail)([[:space:]]|$)' \
+                  && ! printf '%s' "$hk_plain" | grep -q pipefail; then
+                 hk_warn "a pipe into head/tail discards the check's exit status (set -o pipefail keeps it)"
+               fi
+               hk_mask="$(printf '%s' "$hk_plain" | grep -Eo '(\|\|[[:space:]]*(true|:)|;[[:space:]]*exit[[:space:]]+0|;[[:space:]]*echo[^;&|]*\$\?[^;&|]*)[[:space:];]*$' | head -n 1)"
+               if [ -n "$hk_mask" ] && ! printf '%s' "$hk_plain" | grep -Eq 'exit[[:space:]]+2|set[[:space:]]+-[a-zA-Z]*e'; then
+                 hk_warn "ends with '${hk_mask%%[ ;]}': the final command replaces the check's exit status"
+               fi ;;
+             esac ;;
+        esac
+      done <<EOF
+$hk_rows
+EOF
+    done
+  fi
 else
   warn "not inside a git repository — repo-level checks skipped"
 fi
 
 # --- 6. user-level statusline --------------------------------------------------------------------
-if [ -f "$CONFIG_DIR/cc-tuner-statusline.sh" ]; then
-  ok "statusline script installed"
-else
+if [ ! -f "$CONFIG_DIR/cc-tuner-statusline.sh" ]; then
   say "     statusline not installed (optional — /cc-tuner:setup install statusline)"
+elif cmp -s "$CONFIG_DIR/cc-tuner-statusline.sh" "$PLUGIN_ROOT/assets/statusline/statusline.sh"; then
+  ok "statusline script installed and current"
+else
+  warn "statusline script differs from the plugin's — /cc-tuner:setup install statusline"
 fi
 
 say ""

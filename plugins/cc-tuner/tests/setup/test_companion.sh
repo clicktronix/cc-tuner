@@ -28,6 +28,9 @@ NOCODEX="$W/nocodex"; mkdir -p "$NOCODEX"
 for u in bash git jq grep sed head dirname cat tr; do ln -s "$(command -v "$u")" "$NOCODEX/$u"; done
 mkcodex() { mkdir -p "$W/$1"; printf '#!/bin/sh\nif [ "$1" = login ]; then\n  exit %s\nfi\nexit 0\n' "$2" > "$W/$1/codex"; chmod +x "$W/$1/codex"; }
 mkcodex codex-in 0; mkcodex codex-out 1
+# Stub a configuration error from `codex login status`.
+mkdir -p "$W/codex-cfg"
+printf '#!/bin/sh\nif [ "$1" = login ]; then\n  echo "Error loading configuration: /x/.codex/config.toml:1:1: invalid transport" >&2\n  exit 1\nfi\nexit 0\n' > "$W/codex-cfg/codex"; chmod +x "$W/codex-cfg/codex"
 
 # A fixture command: `cat <file>`. Called inside $( ), so a counter would not survive; mktemp does.
 as_json() { local f; f="$(mktemp "$W/j.XXXXXX")"; printf '%s' "$1" > "$f"; printf 'cat %s' "$f"; }
@@ -62,6 +65,9 @@ comp "$NOCODEX" "$LIST_NONE" "$MKT_NONE" codex;                          eq "cod
 comp "$W/codex-in:$NOCODEX" "$LIST_NONE" "$MKT_NONE" codex;              eq "codex-ready" ready "$OUT"
 comp "$W/codex-out:$NOCODEX" "$LIST_NONE" "$MKT_NONE" codex;             eq "codex-nologin" nologin "$OUT"
 eq "codex-nologin-rc0" 0 "$RC"
+comp "$W/codex-cfg:$NOCODEX" "$LIST_NONE" "$MKT_NONE" codex;             eq "codex-config-error" config "$OUT"
+comp "$W/codex-cfg:$NOCODEX" "$LIST_NONE" "$MKT_NONE" codex-error;       eq "codex-error-line" "Error loading configuration: /x/.codex/config.toml:1:1: invalid transport" "$OUT"
+comp "$W/codex-out:$NOCODEX" "$LIST_NONE" "$MKT_NONE" codex-error;       eq "codex-error-none-for-nologin" 1 "$RC"
 
 # --- optout: recorded in sdlc.local.md ---------------------------------------------------------
 comp "$NOCODEX" "$LIST_NONE" "$MKT_NONE" optout "$REPO"
@@ -90,6 +96,34 @@ comp "$W/codex-out:$NOCODEX" "$LIST_NONE" "$MKT_NONE" review "$OTHER"
 eq "review-codex-not-logged-in" "none:codex-not-logged-in" "$OUT"
 comp "$W/codex-out:$NOCODEX" "$LIST_NONE" "$MKT_NONE" why "$OTHER"
 case "$OUT" in *"codex login"*) pass "why-not-logged-in-names-login" ;; *) fail "why-not-logged-in-names-login ($OUT)" ;; esac
+comp "$W/codex-cfg:$NOCODEX" "$LIST_NONE" "$MKT_NONE" review "$OTHER"
+eq "review-codex-config-error" "none:codex-config-error" "$OUT"
+comp "$W/codex-cfg:$NOCODEX" "$LIST_NONE" "$MKT_NONE" why "$OTHER"
+case "$OUT" in *"config.toml:1:1: invalid transport"*) pass "why-config-error-names-file" ;; *) fail "why-config-error-names-file ($OUT)" ;; esac
+# the probe runs in the repository asked about, not in the caller's directory
+mkdir -p "$W/cfg-by-dir" "$W/badrepo/.claude/rules" "$W/goodrepo"
+printf '#!/bin/sh\nif [ "$1" = login ]; then\n  case "$(pwd)" in */badrepo|*/sub) echo "Error loading configuration: x/.codex/config.toml:1:1: invalid transport" >&2; exit 1 ;; esac\n  exit 0\nfi\nexit 0\n' > "$W/cfg-by-dir/codex"; chmod +x "$W/cfg-by-dir/codex"
+BAD="$(cd "$W/badrepo" && pwd -P)"
+OUT="$(cd "$W/goodrepo" && CC_TUNER_PLUGIN_LIST_CMD="$LIST_NONE" CC_TUNER_MARKETPLACE_LIST_CMD="$MKT_NONE" PATH="$W/cfg-by-dir:$NOCODEX" /bin/bash "$COMPANION" review "$BAD")"
+eq "review-probes-codex-in-the-target-repo" "none:codex-config-error" "$OUT"
+OUT="$(cd "$W/goodrepo" && CC_TUNER_PLUGIN_LIST_CMD="$LIST_NONE" CC_TUNER_MARKETPLACE_LIST_CMD="$MKT_NONE" PATH="$W/cfg-by-dir:$NOCODEX" /bin/bash "$COMPANION" why "$BAD")"
+case "$OUT" in *"config.toml:1:1: invalid transport"*) pass "why-probes-codex-in-the-target-repo" ;; *) fail "why-probes-codex-in-the-target-repo ($OUT)" ;; esac
+# asked from inside the target repository, the probe keeps the caller's directory (a trusted subdirectory may
+# have its own config)
+mkdir -p "$W/subrepo/sub"; ( cd "$W/subrepo" && git init -q . ) 2>/dev/null; SUBREPO="$(cd "$W/subrepo" && pwd -P)"
+OUT="$(cd "$SUBREPO/sub" && CC_TUNER_PLUGIN_LIST_CMD="$LIST_NONE" CC_TUNER_MARKETPLACE_LIST_CMD="$MKT_NONE" PATH="$W/cfg-by-dir:$NOCODEX" /bin/bash "$COMPANION" review "$SUBREPO")"
+eq "review-keeps-the-callers-subdirectory" "none:codex-config-error" "$OUT"
+# a nested repository is not its parent: the probe runs from the target's root
+mkdir -p "$W/outer/vendor/inner"; ( cd "$W/outer" && git init -q . ) 2>/dev/null; ( cd "$W/outer/vendor/inner" && git init -q . ) 2>/dev/null
+printf '#!/bin/sh\nif [ "$1" = login ]; then\n  case "$(pwd)" in */inner) echo "Error loading configuration: x/.codex/config.toml:1:1: invalid transport" >&2; exit 1 ;; esac\n  exit 0\nfi\nexit 0\n' > "$W/cfg-by-dir/codex"; chmod +x "$W/cfg-by-dir/codex"
+OUTER="$(cd "$W/outer" && pwd -P)"
+OUT="$(cd "$W/outer/vendor/inner" && CC_TUNER_PLUGIN_LIST_CMD="$LIST_NONE" CC_TUNER_MARKETPLACE_LIST_CMD="$MKT_NONE" PATH="$W/cfg-by-dir:$NOCODEX" /bin/bash "$COMPANION" review "$OUTER")"
+case "$OUT" in none:codex-config-error) fail "review-nested-repo-probes-the-target-root ($OUT)" ;; *) pass "review-nested-repo-probes-the-target-root" ;; esac
+# CDPATH must not redirect a relative target
+mkdir -p "$W/cdp/a/repo" "$W/cdp/b/repo"; ( cd "$W/cdp/a/repo" && git init -q . ) 2>/dev/null; ( cd "$W/cdp/b/repo" && git init -q . ) 2>/dev/null
+printf '#!/bin/sh\nif [ "$1" = login ]; then\n  case "$(pwd -P)" in */cdp/b/repo) echo "Error loading configuration: x/.codex/config.toml:1:1: invalid transport" >&2; exit 1 ;; esac\n  exit 0\nfi\nexit 0\n' > "$W/cfg-by-dir/codex"; chmod +x "$W/cfg-by-dir/codex"
+OUT="$(cd "$W/cdp/a" && CDPATH="$W/cdp/b" CC_TUNER_PLUGIN_LIST_CMD="$LIST_NONE" CC_TUNER_MARKETPLACE_LIST_CMD="$MKT_NONE" PATH="$W/cfg-by-dir:$NOCODEX" /bin/bash "$COMPANION" review repo 2>/dev/null)"
+case "$OUT" in none:codex-config-error) fail "review-cdpath-does-not-redirect-the-target ($OUT)" ;; *) pass "review-cdpath-does-not-redirect-the-target" ;; esac
 comp "$W/codex-in:$NOCODEX" "$LIST_NONE" "$MKT_NONE" review "$OTHER"
 eq "review-needs-a-bridge-decision" 2 "$RC"; eq "logged-in-without-bridge" "setup:absent" "$OUT"
 comp "$W/codex-in:$NOCODEX" "$LIST_NONE" "$MKT_NONE" why "$OTHER"

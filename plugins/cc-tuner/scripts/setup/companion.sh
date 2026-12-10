@@ -3,6 +3,7 @@
 #
 #   companion.sh table [plugin-id]
 #   companion.sh codex
+#   companion.sh codex-error
 #   companion.sh review [repo-root]
 #   companion.sh why [repo-root]
 #   companion.sh optout [repo-root]
@@ -15,7 +16,9 @@
 #           companion everywhere and is the one offered for install; <also> is a comma-separated list
 #           of other `plugin@marketplace` ids under which the same plugin counts as installed (empty
 #           when there is none): mattpocock-skills is also distributed by claude-plugins-official.
-#   codex   ready | nologin | absent: `codex` on PATH, and `codex login status` exits 0.
+#   codex   ready on success of `codex login status`, config on a configuration error, nologin on other failures,
+#           absent when codex is not on PATH.
+#   codex-error  first configuration error line with $HOME as ~; exit 1 if none.
 #   review  Prints the spec value (codex or none:<reason>), exit 0. With usable Codex but an
 #           unavailable bridge, prints setup:<state>, exit 2; settle setup before approving a spec.
 #   why     Explains an unavailable or declined review.
@@ -85,7 +88,7 @@ EOF
   return 1
 }
 
-usage() { printf 'companion: usage: companion.sh table [plugin-id] | codex | review|why|optout [repo-root] | state|root|hint <plugin-id> [repo-root] | commands <plugin-id>\n' >&2; exit 2; }
+usage() { printf 'companion: usage: companion.sh table [plugin-id] | codex | codex-error | review|why|optout [repo-root] | state|root|hint <plugin-id> [repo-root] | commands <plugin-id>\n' >&2; exit 2; }
 
 root_of() { # root_of [repo-root]
   local r="${1:-}"
@@ -96,9 +99,31 @@ root_of() { # root_of [repo-root]
   printf '%s' "$r"
 }
 
-codex_state() {
+# in_repo <dir> <command...>: codex reads the config of its working directory. Run in the caller's directory if
+# it lies in the repo rooted at <dir>, else in <dir>.
+in_repo() {
+  local d="$1" top; shift
+  if [ -n "$d" ] && [ -d "$d" ]; then
+    top="$(CDPATH= cd "$d" 2>/dev/null && pwd -P)" || { "$@"; return; }
+    [ "$(git -C "$PWD" rev-parse --show-toplevel 2>/dev/null)" = "$top" ] && { "$@"; return; }
+    ( CDPATH= cd "$top" && "$@" )
+  else "$@"; fi
+}
+
+# codex_config_error [dir]: the first Codex configuration error, with the home path replaced by ~.
+codex_config_error() {
+  local out line tilde='~' h="${CC_TUNER_HOME:-${HOME:-}}"
+  out="$(in_repo "${1:-}" codex login status 2>&1)" && return 1
+  line="$(printf '%s\n' "$out" | grep -m1 'Error loading configuration')" || return 1
+  [ -z "$h" ] || line="${line//"$h"/$tilde}"
+  printf '%.300s\n' "$line"
+}
+
+codex_state() { # codex_state [dir]
   command -v codex >/dev/null 2>&1 || { echo absent; return; }
-  if codex login status >/dev/null 2>&1; then echo ready; else echo nologin; fi
+  if in_repo "${1:-}" codex login status >/dev/null 2>&1; then echo ready
+  elif codex_config_error "${1:-}" >/dev/null; then echo config
+  else echo nologin; fi
 }
 
 optout_reason() { # optout_reason <repo-root> -> the recorded reason, rc 0; rc 1 when none
@@ -115,9 +140,10 @@ cmd_review() { # review <repo-root>; $2 = reason | sentence
     if [ "$2" = reason ]; then printf 'none:%s\n' "$reason"; else printf 'this repository opted out of Codex review (%s)\n' "$reason"; fi
     return 0
   fi
-  case "$(codex_state)" in
+  case "$(codex_state "$1")" in
     absent)  if [ "$2" = reason ]; then echo 'none:codex-not-installed'; else echo 'codex is not on PATH'; fi ;;
     nologin) if [ "$2" = reason ]; then echo 'none:codex-not-logged-in'; else echo 'codex is not logged in (run: codex login)'; fi ;;
+    config)  if [ "$2" = reason ]; then echo 'none:codex-config-error'; else echo "codex cannot load its configuration ($(codex_config_error "$1"))"; fi ;;
     ready)
       local bridge rc state root usage
       bridge="$(resolve 'cc-codex-triage@cc-codex-triage' "$1")"; rc=$?
@@ -241,6 +267,7 @@ case "$SUB" in
       table
     fi ;;
   codex)  codex_state ;;
+  codex-error) command -v codex >/dev/null 2>&1 && codex_config_error; exit $? ;;
   commands) # commands <id>: the slash commands from the table alone, for a session with no `claude` CLI to ask
     [ -n "${1:-}" ] || usage
     mkt="$(col "$1" 2)"; src="$(col "$1" 3)"
