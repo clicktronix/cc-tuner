@@ -837,18 +837,22 @@ export const register: Register = on => {
     const agent: { id?: string; slice?: string; alone: boolean } = { alone: true }
     if (e.parentAgentId === undefined) {
       if (e.subagentType === SLICE_UNIT && !e.description.trimStart().startsWith(SOLO) && !resting()) {
-        const run = await peersOf($).runRecord().catch(async (err: unknown) => { await fault($, err, false); return [] })
+        // Advice only: a record that cannot be read costs the note, not the guard.
+        const run = await peersOf($).runRecord().catch((error: unknown) => {
+          $.ui.log(`cc-tuner: could not read the run record for a slice-unit: ${String(error)}`, { to: 'debug' })
+          return []
+        })
         if (run.length > 0) agent.slice = e.description
       }
       await settle($)
       agent.alone = running.size === 0
-      for (const other of running) other.alone = false
       running.add(agent)
     }
     try {
       const spawned = await next(e)
       if (spawned.deny === undefined && spawned.agentId) {
         agent.id = spawned.agentId
+        if (e.parentAgentId === undefined) for (const other of running) if (other !== agent) other.alone = false
         models.set(spawned.agentId, family(spawned.model))
         await showModels($)
       }

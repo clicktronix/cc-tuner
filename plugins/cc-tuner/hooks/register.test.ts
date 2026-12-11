@@ -1,5 +1,5 @@
-import type { AgentSpawnInput, AgentStatus, EngineInterface, On, Settings } from 'claude-code'
-import { expect, mock, test } from 'claude-code/testing'
+import type { AgentSpawnInput, AgentStatus, On, Settings } from 'claude-code'
+import { expect, mock, test, type Engine } from 'claude-code/testing'
 import { closeDenial, evidenceOf, heavyDenial, heavyEntries, heavySteps, planOf, progressOf, runConfig, sliceOf, specOf } from './barriers'
 import { UNKNOWN } from './peers'
 import { leadAcks, steps, unacked } from './register'
@@ -206,7 +206,7 @@ const spawn = (prompt: string, model?: string): AgentSpawnInput => ({
 function agents(on: On, status: Map<string, AgentStatus>, settings: Settings = {}, held?: () => Promise<void> | undefined) {
   const lines: (string | undefined)[] = []
   let n = 0
-  on('agent.spawn', (_, e) => ({ model: e.model ?? 'claude-sonnet-5-5', agentId: `a${++n}` }))
+  on('agent.spawn', (_, e) => (e.description === 'refused' ? { deny: 'no' } : { model: e.model ?? 'claude-sonnet-5-5', agentId: `a${++n}` }))
   on('agent.list', async () => {
     const value = [...status].map(([id, s]) => ({ id, description: id, type: 'cc-tuner:slice-unit', status: s }))
     await held?.()
@@ -412,7 +412,7 @@ const ENDED_TURN = { answer: '', durationMs: 1, isAborted: false, turnId: 'u1', 
 
 // A session that spawns, ends and waits on agents: `end` is the turn.complete of an agent's loop, `note` what the main
 // loop's next tool result carries.
-function solo($: EngineInterface, on: On, runs: () => string[] = () => [PLAN]) {
+function solo($: Engine, on: On, runs: () => string[] = () => [PLAN]) {
   // The engine lists an agent as running by the time its spawn answers.
   const status = new Map<string, AgentStatus>(Array.from({ length: 12 }, (_, k) => [`a${k + 1}`, 'running']))
   agents(on, status)
@@ -423,8 +423,8 @@ function solo($: EngineInterface, on: On, runs: () => string[] = () => [PLAN]) {
   return {
     status,
     start: async (description: string, over: Partial<AgentSpawnInput> = {}) => (await $.agent.spawn({ ...spawn(description), ...over })).agentId ?? '',
-    end: async (id: string, as: AgentStatus | undefined = 'completed') => {
-      if (as === undefined) status.delete(id)
+    end: async (id: string, as: AgentStatus | 'gone' = 'completed') => {
+      if (as === 'gone') status.delete(id)
       else status.set(id, as)
       await $.turn.complete({ ...ENDED_TURN, agentId: id })
     },
@@ -444,7 +444,7 @@ test('solo: a slice-unit that ran alone is noted once, on the next main-loop too
   expect(text).toContain('`solo: <why>`')
   expect(await note(), 'said-once').toBeUndefined()
   // A foreground agent has left the list by the time its turn ends.
-  await end(await start('Slice 3'), undefined)
+  await end(await start('Slice 3'), 'gone')
   expect(await note()).toContain('"Slice 3"')
 })
 
@@ -508,6 +508,14 @@ test('solo: a unit that waits on its own work is not over, and one stopped witho
   status.set(await start('Slice 2'), 'killed')
   await end(await start('Slice 3'))
   expect(await note(), 'after-a-stopped-one').toContain('"Slice 3"')
+})
+
+test('solo: a refused spawn does not stand beside a running unit', async ($, on) => {
+  const { start, end, note } = solo($, on)
+  const id = await start('Slice 1')
+  expect(await start('refused', { subagentType: 'Explore' })).toBe('')
+  await end(id)
+  expect(await note()).toContain('"Slice 1"')
 })
 
 test('solo: a /clear drops a note that was not delivered', async ($, on) => {
