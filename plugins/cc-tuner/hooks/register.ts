@@ -765,6 +765,9 @@ export const register: Register = on => {
     const [p, cwd] = [peersOf($), await $.session.cwd()]
     if (e.tool === 'mcp__cc-tuner__peers_release') {
       if (e.run !== true) return { result: await p.release(String(e.key ?? '')) }
+      // A note belongs to the run its slice was dispatched in: the end of that run drops it, delivered or not.
+      solos = []
+      for (const agent of running) agent.slice = undefined
       const result = await p.endRun()
       await showProgress($)
       return { result }

@@ -560,16 +560,28 @@ test('solo: a refused spawn costs a running unit its note, never adds one', asyn
   expect(await note(), 'refused-one-left-no-trace').toContain('"Slice 2"')
 })
 
-test('solo: this plugin\'s own tool call, such as the progress read after a release, leaves the note to the model', async ($, on) => {
+test('solo: this plugin\'s own tool call, such as the progress read after a claim, leaves the note to the model', async ($, on) => {
   const { start, end, note } = solo($, on)
   let listed = 0
   on('tool.call', { tool: 'TaskList' }, () => { listed++; return { result: { tasks: [] } } })
   on('session.cwd', () => ({ value: '/w/r' }))
   await end(await start('Slice 1'))
-  // The release answers the model itself, then reads the tasks for the progress line through the tool chain.
-  await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })
+  // A claim answers the model itself, then reads the tasks for the progress line through the tool chain.
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: 'docs/plans/plan.md' })
   expect(listed, 'the plugin read the tasks').toBeGreaterThan(0)
   expect(await note()).toContain('"Slice 1"')
+})
+
+test('solo: a release of the run drops its notes, queued or still to come', async ($, on) => {
+  const { start, end, note } = solo($, on)
+  on('session.cwd', () => ({ value: '/w/r' }))
+  on('tool.call', { tool: 'TaskList' }, () => ({ result: { tasks: [] } }))
+  await end(await start('Slice 1'))
+  const late = await start('Slice 2')
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })
+  await end(late)
+  // The record stub still names a plan, as a new claim would.
+  expect(await note()).toBeUndefined()
 })
 
 test('solo: an agent list that fails costs the note, not the spawn', async ($, on) => {
