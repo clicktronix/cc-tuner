@@ -203,12 +203,19 @@ const spawn = (prompt: string, model?: string): AgentSpawnInput => ({
 // Stubs the engine beneath agent spawns: each spawn answers the next id with its model, the agent
 // list reports the given statuses as of the call (and answers once held settles), every status-line
 // text is recorded, and settings are as given.
-function agents(on: On, status: Map<string, AgentStatus>, settings: Settings = {}, held?: () => Promise<void> | undefined) {
+function agents(on: On, status: Map<string, AgentStatus>, settings: Settings = {}, held?: () => Promise<void> | undefined, parents = new Map<string, string>(), listSpawned = false) {
   const lines: (string | undefined)[] = []
   let n = 0
-  on('agent.spawn', (_, e) => (e.description === 'refused' ? { deny: 'no' } : { model: e.model ?? 'claude-sonnet-5-5', agentId: `a${++n}` }))
+  on('agent.spawn', (_, e) => {
+    if (e.description === 'refused') return { deny: 'no' }
+    const agentId = `a${++n}`
+    // As the engine does, the agent is listed as running by the time its spawn answers (unless a workflow's).
+    if (listSpawned && e.workflow === undefined) status.set(agentId, 'running')
+    if (listSpawned && e.parentAgentId !== undefined) parents.set(agentId, e.parentAgentId)
+    return { model: e.model ?? 'claude-sonnet-5-5', agentId }
+  })
   on('agent.list', async () => {
-    const value = [...status].map(([id, s]) => ({ id, description: id, type: 'cc-tuner:slice-unit', status: s }))
+    const value = [...status].map(([id, s]) => ({ id, description: id, type: 'cc-tuner:slice-unit', status: s, parentId: parents.get(id) }))
     await held?.()
     return { value }
   })
@@ -410,29 +417,33 @@ function inRun(on: On, runs: () => string[]) {
 const PLAN = '/w/r/docs/plans/plan.md'
 const ENDED_TURN = { answer: '', durationMs: 1, isAborted: false, turnId: 'u1', reason: 'answer' as const }
 
-// A session that spawns, ends and waits on agents: `end` is the turn.complete of an agent's loop, `note` what the main
-// loop's next tool result carries.
+// A session that spawns, ends and waits on agents: `start` lists the agent as running once its spawn answers, as the engine
+// does; `end` is the turn.complete of its loop; `note` what the model's next tool call carries.
 function solo($: Engine, on: On, runs: () => string[] = () => [PLAN]) {
-  // The engine lists an agent as running by the time its spawn answers.
-  const status = new Map<string, AgentStatus>(Array.from({ length: 12 }, (_, k) => [`a${k + 1}`, 'running']))
-  agents(on, status)
+  const status = new Map<string, AgentStatus>()
+  const parents = new Map<string, string>()
+  agents(on, status, {}, undefined, parents, true)
   mock.clock(on)
   inRun(on, runs)
   on('tool.call', { tool: 'Read' }, () => ({ result: { type: 'file_unchanged', file: { filePath: '/a' } } }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
   return {
     status,
-    start: async (description: string, over: Partial<AgentSpawnInput> = {}) => (await $.agent.spawn({ ...spawn(description), ...over })).agentId ?? '',
-    end: async (id: string, as: AgentStatus | 'gone' = 'completed') => {
+    start: async (description: string, over: Partial<AgentSpawnInput> = {}) => {
+      const { agentId } = await $.agent.spawn({ ...spawn(description), ...over })
+      return agentId ?? ''
+    },
+    end: async (id: string, as: AgentStatus | 'gone' = 'completed', reason: 'answer' | 'aborted' | 'error' = 'answer') => {
       if (as === 'gone') status.delete(id)
       else status.set(id, as)
-      await $.turn.complete({ ...ENDED_TURN, agentId: id })
+      await $.turn.complete({ ...ENDED_TURN, agentId: id, reason, isAborted: reason === 'aborted' })
     },
     note: async (agentId?: string) => (await $.tool.call({ tool: 'Read', file_path: '/a', ...(agentId === undefined ? {} : { agentId }) })).context?.join('\n'),
   }
 }
 
-test('solo: a slice-unit that ran alone is noted once, on the next main-loop tool result after it ends', async ($, on) => {
+test('solo: a slice-unit that ran alone is noted once, on the next tool call of the model after it ends', async ($, on) => {
   const { start, end, note } = solo($, on)
   // No turn.step here: under Code Mode the response never names the Agent call.
   const id = await start('Slice 2 — parser')
@@ -445,7 +456,8 @@ test('solo: a slice-unit that ran alone is noted once, on the next main-loop too
   expect(await note(), 'said-once').toBeUndefined()
   // A foreground agent has left the list by the time its turn ends.
   await end(await start('Slice 3'), 'gone')
-  expect(await note()).toContain('"Slice 3"')
+  await end(await start('Slice 4'), 'gone')
+  expect(await note(), 'two-in-one-note').toContain('"Slice 3", "Slice 4"')
 })
 
 test('solo: an agent started in a later response while the first still runs makes neither alone', async ($, on) => {
@@ -467,29 +479,56 @@ test('solo: an agent started in a later response while the first still runs make
   expect(await note(), 'after-the-others-ended').toContain('"Slice 6"')
 })
 
-test('solo: the marker, another agent type, no run, a failed or stopped unit get no note', async ($, on) => {
+test('solo: an agent no spawn announced, listed as running, and a workflow agent the list leaves out both stand beside a unit', async ($, on) => {
+  const { status, start, end, note } = solo($, on)
+  const unit = await start('Slice 1')
+  status.set('fork1', 'running')
+  status.set('fork1', 'completed')
+  await end(unit)
+  expect(await note(), 'not-seen-together').toContain('"Slice 1"')
+  const second = await start('Slice 2')
+  status.set('fork2', 'running')
+  await $.turn.start({ text: '', turnId: 'f2', agentId: 'fork2' })
+  await end('fork2')
+  await end(second)
+  expect(await note(), 'a-forked-skill-beside-it').toBeUndefined()
+  // The workflow agent starts first and is never listed: it still stands beside the unit until its own turn ends.
+  const flow = await start('step', { subagentType: 'general-purpose', workflow: { runId: 'wf_1', agentIndex: 1 } })
+  const third = await start('Slice 3')
+  await end(third)
+  await end(flow)
+  expect(await note(), 'a-workflow-agent-beside-it').toBeUndefined()
+})
+
+test('solo: the marker, another agent type, a resumed agent, a teammate, no run, a failed, stopped or interrupted unit get no note', async ($, on) => {
   let runs = [PLAN]
   const { start, end, note } = solo($, on, () => runs)
-  await end(await start('solo: debugging output'))
+  await end(await start(' solo: debugging output'))
   expect(await note(), 'marker').toBeUndefined()
   await end(await start('Slice 1', { subagentType: 'Explore' }))
   expect(await note(), 'other-type').toBeUndefined()
+  await end(await start('Slice 1', { resume: { agentId: 'a1' } }))
+  await end(await start('Slice 1', { isTeammate: true }))
+  expect(await note(), 'resumed-or-teammate').toBeUndefined()
   await end(await start('Slice 1'), 'failed')
   await end(await start('Slice 1'), 'killed')
-  expect(await note(), 'failed-or-stopped').toBeUndefined()
-  // The run record as it stood at dispatch decides.
+  await end(await start('Slice 1'), 'gone', 'aborted')
+  await end(await start('Slice 1'), 'gone', 'error')
+  expect(await note(), 'failed-stopped-or-interrupted').toBeUndefined()
+  // The run record as it stood at dispatch decides; a note whose run has ended is dropped.
   runs = []
   const before = await start('Slice 1')
   runs = [PLAN]
   await end(before)
   expect(await note(), 'claimed-while-it-ran').toBeUndefined()
-  const held = await start('Slice 2')
+  await end(await start('Slice 2'))
   runs = []
-  await end(held)
-  expect(await note(), 'released-while-it-ran').toContain('"Slice 2"')
+  expect(await note(), 'run-ended-before-delivery').toBeUndefined()
+  runs = [PLAN]
+  expect(await note(), 'not-kept-for-a-later-run').toBeUndefined()
 })
 
-test('solo: a unit\'s own subagent does not count as beside it, and a subagent\'s tool result never carries the note', async ($, on) => {
+test('solo: a unit\'s own subagent does not count as beside it, and a subagent\'s tool call never carries the note', async ($, on) => {
   const { start, end, note } = solo($, on)
   const id = await start('Slice 1')
   await end(await start('lookup', { subagentType: 'Explore', parentAgentId: id }))
@@ -498,32 +537,59 @@ test('solo: a unit\'s own subagent does not count as beside it, and a subagent\'
   expect(await note(), 'main-loop').toContain('"Slice 1"')
 })
 
-test('solo: a unit that waits on its own work is not over, and one stopped without a turn end does not stand beside the next', async ($, on) => {
+test('solo: a unit that waits on its own work is not over, and one that vanished without a turn end is no candidate', async ($, on) => {
   const { status, start, end, note } = solo($, on)
   const id = await start('Slice 1')
   await end(id, 'waiting')
   expect(await note(), 'waiting').toBeUndefined()
   await end(id)
   expect(await note(), 'ended').toContain('"Slice 1"')
-  status.set(await start('Slice 2'), 'killed')
+  const gone = await start('Slice 2')
+  status.delete(gone)
   await end(await start('Slice 3'))
-  expect(await note(), 'after-a-stopped-one').toContain('"Slice 3"')
+  expect(await note(), 'vanished-one-not-noted-and-not-beside').toContain('"Slice 3" ran')
 })
 
-test('solo: a refused spawn does not stand beside a running unit', async ($, on) => {
+test('solo: a refused spawn costs a running unit its note, never adds one', async ($, on) => {
   const { start, end, note } = solo($, on)
   const id = await start('Slice 1')
   expect(await start('refused', { subagentType: 'Explore' })).toBe('')
   await end(id)
+  expect(await note()).toBeUndefined()
+  await end(await start('Slice 2'))
+  expect(await note(), 'refused-one-left-no-trace').toContain('"Slice 2"')
+})
+
+test('solo: this plugin\'s own tool call, such as the progress read after a release, leaves the note to the model', async ($, on) => {
+  const { start, end, note } = solo($, on)
+  let listed = 0
+  on('tool.call', { tool: 'TaskList' }, () => { listed++; return { result: { tasks: [] } } })
+  on('session.cwd', () => ({ value: '/w/r' }))
+  await end(await start('Slice 1'))
+  // The release answers the model itself, then reads the tasks for the progress line through the tool chain.
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })
+  expect(listed, 'the plugin read the tasks').toBeGreaterThan(0)
   expect(await note()).toContain('"Slice 1"')
 })
 
-test('solo: a /clear drops a note that was not delivered', async ($, on) => {
+test('solo: an agent list that fails costs the note, not the spawn', async ($, on) => {
+  let failing = false
+  agents(on, new Map(), {}, () => (failing ? Promise.reject(new Error('injected agent.list failure')) : undefined))
+  mock.clock(on)
+  inRun(on, () => [PLAN])
+  failing = true
+  expect((await $.agent.spawn(spawn('Slice 1'))).agentId).toBe('a1')
+  expect((await $.agent.spawn(spawn('Slice 2'))).agentId).toBe('a2')
+})
+
+test('solo: a /clear, a resume or a logout drops a note that was not delivered', async ($, on) => {
   const { start, end, note } = solo($, on)
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
-  await end(await start('Slice 1'))
-  await $.session.end({ ...END, reason: 'clear' })
-  expect(await note()).toBeUndefined()
+  for (const reason of ['clear', 'resume', 'logout'] as const) {
+    await end(await start('Slice 1'))
+    await $.session.end({ ...END, reason })
+    expect(await note(), reason).toBeUndefined()
+  }
 })
 
 interface Step { words: string[]; dir: string; op: string; writes: boolean; assumed?: boolean; outputs?: string[] }
