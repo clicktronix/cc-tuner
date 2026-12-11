@@ -915,6 +915,7 @@ export const register: Register = on => {
       running.clear()
       endings.clear()
       solos = []
+      generation++
       await peersOf($).endRun().catch(() => undefined)
       await showProgress($)
     }

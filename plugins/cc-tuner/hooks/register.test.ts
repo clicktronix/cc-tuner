@@ -657,6 +657,11 @@ test('solo: a /clear, a resume or a logout drops a note that was not delivered',
     await $.session.end({ ...END, reason })
     expect(await note(), reason).toBeUndefined()
   }
+  // A unit of the old conversation that ends after the reset is not the new one's either.
+  const old = await start('Slice 2')
+  await $.session.end({ ...END, reason: 'clear' })
+  await end(old)
+  expect(await note(), 'ended-after-the-clear').toBeUndefined()
 })
 
 interface Step { words: string[]; dir: string; op: string; writes: boolean; assumed?: boolean; outputs?: string[] }
