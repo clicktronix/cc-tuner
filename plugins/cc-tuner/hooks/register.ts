@@ -700,12 +700,14 @@ const soloNote = (slices: string[]) => `cc-tuner: ${slices.map(s => `"${s}"`).jo
 // The agents the main loop started that still run. `slice` names a slice-unit of a run; `beside` is set once another agent
 // overlapped it. Overlap is read from lifetimes, not from the model's response:
 // under Code Mode a response shows only the script that makes the Agent calls, and a background call returns at launch.
-type Tracked = { id?: string; slice?: string; beside: boolean; workflow: boolean }
+type Tracked = { id?: string; slice?: string; run: number; beside: boolean; workflow: boolean }
 const running = new Set<Tracked>()
 // How each agent's last turn ended, by id: an agent can end before its spawn has answered with that id.
 const endings = new Map<string, boolean>()
 // Slices that ended alone, until a tool result of the model's carries the note.
-let solos: string[] = []
+let solos: { slice: string; run: number }[] = []
+// Bumped by each release of the run: a note belongs to the run its slice was dispatched in, whenever the release lands.
+let generation = 0
 
 // Ends the agents that stopped running and queues those that ran alone. The list also shows loops no agent.spawn announced
 // (a forked skill), so any two main-loop agents it lists as running overlap; it is read whenever an agent's loop starts or ends. A workflow's agents are not listed: theirs
@@ -729,7 +731,7 @@ async function settle($: EngineInterface) {
       endings.delete(id)
       // Ran to an answer: a turn.complete said so (a foreground agent has left the list by then), or the list does.
       const finished = now === undefined ? clean === true : now === 'completed' && clean !== false
-      if (finished && !agent.beside && agent.slice !== undefined) solos.push(agent.slice)
+      if (finished && !agent.beside && agent.slice !== undefined) solos.push({ slice: agent.slice, run: agent.run })
     }
   } catch (error) {
     $.ui.log(`cc-tuner: could not list subagents: ${String(error)}`, { to: 'debug' })
@@ -765,9 +767,7 @@ export const register: Register = on => {
     const [p, cwd] = [peersOf($), await $.session.cwd()]
     if (e.tool === 'mcp__cc-tuner__peers_release') {
       if (e.run !== true) return { result: await p.release(String(e.key ?? '')) }
-      // A note belongs to the run its slice was dispatched in: the end of that run drops it, delivered or not.
-      solos = []
-      for (const agent of running) agent.slice = undefined
+      generation++
       const result = await p.endRun()
       await showProgress($)
       return { result }
@@ -849,9 +849,9 @@ export const register: Register = on => {
     // The model's own calls only, a script's included: this plugin's own $.tool.call reaches here too, and its result is
     // read by code. A note that outlived its run is dropped.
     if (e.agentId !== undefined || next.origin.plugin !== 'engine' || ran.deny !== undefined || solos.length === 0) return ran
-    const slices = solos
+    const slices = solos.filter(s => s.run === generation).map(s => s.slice)
     solos = []
-    if ((await peersOf($).runRecord().catch(() => [])).length === 0) return ran
+    if (slices.length === 0 || (await peersOf($).runRecord().catch(() => [])).length === 0) return ran
     return { ...ran, context: [...(ran.context ?? []), soloNote(slices)] }
   })
 
@@ -859,7 +859,7 @@ export const register: Register = on => {
     // An agent's own subagents are part of its work, so only the main loop's agents count as beside one another. A resumed
     // agent is one already tracked, or one this module never saw.
     const top = e.parentAgentId === undefined && e.resume === undefined
-    const agent: Tracked = { beside: false, workflow: e.workflow !== undefined }
+    const agent: Tracked = { run: generation, beside: false, workflow: e.workflow !== undefined }
     if (top) {
       if (e.subagentType === SLICE_UNIT && e.isTeammate === undefined && e.workflow === undefined
           && !e.description.trimStart().startsWith(SOLO) && !resting()) {

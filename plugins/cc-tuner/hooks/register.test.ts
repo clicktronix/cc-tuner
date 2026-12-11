@@ -572,6 +572,66 @@ test('solo: this plugin\'s own tool call, such as the progress read after a clai
   expect(await note()).toContain('"Slice 1"')
 })
 
+test('solo: an agent that gets its id while a settle waits on the list is not taken for one that ended', async ($, on) => {
+  let hold: Promise<void> | undefined
+  let release = () => {}
+  let waiting = false
+  const status = new Map<string, AgentStatus>()
+  agents(on, status, {}, () => { const once = hold; hold = undefined; if (once) waiting = true; return once }, new Map(), true)
+  mock.clock(on)
+  inRun(on, () => [PLAN])
+  on('tool.call', { tool: 'Read' }, () => ({ result: { type: 'file_unchanged', file: { filePath: '/a' } } }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  await $.agent.spawn(spawn('Slice 1'))
+  // A settle reads the list; a second unit gets its id before that read answers.
+  hold = new Promise<void>(resolve => { release = resolve })
+  const settling = $.turn.complete({ ...ENDED_TURN, agentId: 'other' })
+  for (let k = 0; k < 5000 && !waiting; k++) await Promise.resolve()
+  expect(waiting, 'the settle is held on its list read').toBe(true)
+  const second = (await $.agent.spawn(spawn('Slice 2'))).agentId ?? ''
+  release()
+  await settling
+  status.set('a1', 'completed')
+  await $.turn.complete({ ...ENDED_TURN, agentId: 'a1' })
+  // The second still runs, so a third started now is beside it.
+  const third = (await $.agent.spawn(spawn('Slice 3'))).agentId ?? ''
+  status.set(third, 'completed')
+  await $.turn.complete({ ...ENDED_TURN, agentId: third })
+  status.set(second, 'completed')
+  await $.turn.complete({ ...ENDED_TURN, agentId: second })
+  expect((await $.tool.call({ tool: 'Read', file_path: '/a' })).context, 'all-overlapped').toBeUndefined()
+})
+
+test('solo: a release lands while a spawn waits on the agent list: the note stays with the old run', async ($, on) => {
+  let hold: Promise<void> | undefined
+  let release = () => {}
+  const status = new Map<string, AgentStatus>()
+  let waiting = false
+  agents(on, status, {}, () => { const once = hold; hold = undefined; if (once) waiting = true; return once }, new Map(), true)
+  mock.clock(on)
+  inRun(on, () => [PLAN])
+  on('session.cwd', () => ({ value: '/w/r' }))
+  on('tool.call', { tool: 'TaskList' }, () => ({ result: { tasks: [] } }))
+  on('tool.call', { tool: 'Read' }, () => ({ result: { type: 'file_unchanged', file: { filePath: '/a' } } }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  const before = (await $.agent.spawn(spawn('Slice 0'))).agentId ?? ''
+  hold = new Promise<void>(resolve => { release = resolve })
+  // The spawn has read run A's record and waits on the list when the release lands.
+  const spawning = $.agent.spawn(spawn('Slice 1'))
+  for (let k = 0; k < 5000 && !waiting; k++) await Promise.resolve()
+  expect(waiting, 'the spawn is held on its list read').toBe(true)
+  // Meanwhile the agent it would have stood beside ends, and the run is released.
+  status.set(before, 'completed')
+  await $.turn.complete({ ...ENDED_TURN, agentId: before })
+  await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })
+  release()
+  const id = (await spawning).agentId ?? ''
+  status.set(id, 'completed')
+  await $.turn.complete({ ...ENDED_TURN, agentId: id })
+  // The record stub still names a plan, as run B's claim would.
+  expect((await $.tool.call({ tool: 'Read', file_path: '/a' })).context).toBeUndefined()
+})
+
 test('solo: a release of the run drops its notes, queued or still to come', async ($, on) => {
   const { start, end, note } = solo($, on)
   on('session.cwd', () => ({ value: '/w/r' }))
