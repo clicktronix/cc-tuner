@@ -847,11 +847,11 @@ export const register: Register = on => {
     await withPeers($, p => p.alive())
     const ran = await next(e)
     // The model's own calls only, a script's included: this plugin's own $.tool.call reaches here too, and its result is
-    // read by code. A note that outlived its run is dropped.
+    // read by code. Only notes of the current run: a release bumps the generation. No await between the check and the reply.
     if (e.agentId !== undefined || next.origin.plugin !== 'engine' || ran.deny !== undefined || solos.length === 0) return ran
     const slices = solos.filter(s => s.run === generation).map(s => s.slice)
     solos = []
-    if (slices.length === 0 || (await peersOf($).runRecord().catch(() => [])).length === 0) return ran
+    if (slices.length === 0) return ran
     return { ...ran, context: [...(ran.context ?? []), soloNote(slices)] }
   })
 

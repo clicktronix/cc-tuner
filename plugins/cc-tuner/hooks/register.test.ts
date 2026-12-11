@@ -515,17 +515,12 @@ test('solo: the marker, another agent type, a resumed agent, a teammate, no run,
   await end(await start('Slice 1'), 'gone', 'aborted')
   await end(await start('Slice 1'), 'gone', 'error')
   expect(await note(), 'failed-stopped-or-interrupted').toBeUndefined()
-  // The run record as it stood at dispatch decides; a note whose run has ended is dropped.
+  // The run record as it stood at dispatch decides (a release is the other test's).
   runs = []
   const before = await start('Slice 1')
   runs = [PLAN]
   await end(before)
   expect(await note(), 'claimed-while-it-ran').toBeUndefined()
-  await end(await start('Slice 2'))
-  runs = []
-  expect(await note(), 'run-ended-before-delivery').toBeUndefined()
-  runs = [PLAN]
-  expect(await note(), 'not-kept-for-a-later-run').toBeUndefined()
 })
 
 test('solo: a unit\'s own subagent does not count as beside it, and a subagent\'s tool call never carries the note', async ($, on) => {
