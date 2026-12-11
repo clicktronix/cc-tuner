@@ -692,18 +692,32 @@ async function closeBarrier($: EngineInterface, taskId: string, subject: string 
   return closeDenial(named, config.text, branch, worktrees)
 }
 
-const SLICE_UNIT = new Set(['slice-unit', 'cc-tuner:slice-unit'])
+const SLICE_UNIT = 'cc-tuner:slice-unit'
 const SOLO = 'solo:'
-const SOLO_NOTE = 'cc-tuner: this slice-unit ran alone. Do the next such slice yourself (Delegating a slice in /cc-tuner:run), ' +
-  `or start the description with \`${SOLO} <why>\` to delegate anyway.`
+const soloNote = (slices: string[]) => `cc-tuner: ${slices.map(s => `"${s}"`).join(', ')} ran with no other agent beside it. Do the next such slice yourself ` +
+  `(Delegating a slice in /cc-tuner:run), or start the description with \`${SOLO} <why>\` to delegate anyway.`
 
-// The main loop's latest response: the ids of the Agent calls it streamed, how many Agent calls its result lists, and `done` once it
-// ends. A response the engine delivers whole streams no tool chunks: its calls are matched by its result alone.
-// Known gap: a stream dropped after an Agent header and retried whole gets no note.
-let response: { agents: string[]; count: number; done: Promise<void> } | undefined
+// The agents the main loop started that still run. `slice` names a slice-unit of a run, `alone` holds until another agent
+// overlaps it. Overlap is read from the agents' lifetimes, not from the model's response: under Code Mode a response shows
+// only the script that makes the Agent calls, and a background call returns as soon as its agent starts.
+const running = new Set<{ id?: string; slice?: string; alone: boolean }>()
+// Slices that ended alone, until a main-loop tool result carries the note.
+let solos: string[] = []
 
-const inFlight = async ($: EngineInterface) =>
-  (await $.agent.list()).filter(a => models.has(a.id) && ACTIVE.has(a.status)).map(a => a.id)
+async function settle($: EngineInterface) {
+  const known = [...running].filter(a => a.id !== undefined)
+  if (known.length === 0) return
+  try {
+    const status = new Map((await $.agent.list()).map(a => [a.id, a.status] as const))
+    for (const agent of known) {
+      const now = status.get(agent.id ?? '')
+      if (now !== undefined && ACTIVE.has(now)) continue
+      if (running.delete(agent) && agent.alone && agent.slice !== undefined && now !== 'failed' && now !== 'killed') solos.push(agent.slice)
+    }
+  } catch (error) {
+    $.ui.log(`cc-tuner: could not list subagents: ${String(error)}`, { to: 'debug' })
+  }
+}
 
 const TOOLS = [
   { name: 'peers_report', description: 'Lists the live Claude sessions of a repository and its product: branch, claims, edited paths, and merge conflicts with HEAD.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'A directory in the repository; the cwd by default.' } } } },
@@ -807,64 +821,46 @@ export const register: Register = on => {
     return ran
   })
 
-  on('turn.step', async function* ($, e, next) {
-    if (e.agentId !== undefined) return yield* next(e)
-    let end = () => {}
-    const mine = { agents: [] as string[], count: 0, done: new Promise<void>(resolve => { end = resolve }) }
-    response = mine
-    const stream = next(e)
-    try {
-      for await (const chunk of stream) {
-        if (chunk.kind === 'tool' && chunk.name === 'Agent') mine.agents.push(chunk.id)
-        yield chunk
-      }
-      const result = await stream.result
-      mine.count = result.toolUses.filter(use => use.name === 'Agent').length
-      return result
-    } finally {
-      end()
-    }
-  })
-
-  // A note on a slice-unit that ran alone during a run: no other Agent call in its message, and no other tracked subagent
-  // running when it was dispatched or when its result came back. Agent calls can start before their message has finished
-  // streaming, so the calls are counted once the response is complete. Main loop only.
-  on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
-    const mine = response !== undefined && (response.agents.includes(e.tool_use_id) || (response.agents.length === 0 && response.count > 0)) ? response : undefined
-    if (mine === undefined || e.agentId !== undefined || !SLICE_UNIT.has(e.subagent_type ?? '') || e.description.trimStart().startsWith(SOLO) || resting()) return next(e)
-    const run = await peersOf($).runRecord().catch(async (err: unknown) => { await fault($, err, false); return [] })
-    const list = (when: string) => inFlight($).catch((err: unknown) => {
-      $.ui.log(`cc-tuner: could not list subagents ${when} a slice-unit dispatch: ${String(err)}`, { to: 'debug' })
-      return undefined
-    })
-    const before = run.length === 0 ? undefined : await list('before')
-    const ran = await next(e)
-    if (before?.length !== 0 || ran.deny !== undefined || ran.isError === true) return ran
-    const own = (ran.result as { agentId?: unknown }).agentId
-    const after = await list('after')
-    if (after === undefined || after.some(id => id !== own)) return ran
-    await mine.done
-    return mine.count === 1 ? { ...ran, context: [...(ran.context ?? []), SOLO_NOTE] } : ran
-  })
-
   // Registered after the handlers that may refuse a call, so a refused call never reaches it. A call of any tool, Read and
   // MCP included, shows the session is in use: it stays awake for the guard.
   on('tool.call', async ($, e, next) => {
     await withPeers($, p => p.alive())
-    return next(e)
+    const ran = await next(e)
+    if (e.agentId !== undefined || ran.deny !== undefined || solos.length === 0) return ran
+    const slices = solos
+    solos = []
+    return { ...ran, context: [...(ran.context ?? []), soloNote(slices)] }
   })
 
   on('agent.spawn', async ($, e, next) => {
-    const spawned = await next(e)
-    if (spawned.deny === undefined && spawned.agentId) {
-      models.set(spawned.agentId, family(spawned.model))
-      await showModels($)
+    // An agent's own subagents are part of its work, so only the main loop's agents count as beside one another.
+    const agent: { id?: string; slice?: string; alone: boolean } = { alone: true }
+    if (e.parentAgentId === undefined) {
+      if (e.subagentType === SLICE_UNIT && !e.description.trimStart().startsWith(SOLO) && !resting()) {
+        const run = await peersOf($).runRecord().catch(async (err: unknown) => { await fault($, err, false); return [] })
+        if (run.length > 0) agent.slice = e.description
+      }
+      await settle($)
+      agent.alone = running.size === 0
+      for (const other of running) other.alone = false
+      running.add(agent)
     }
-    return spawned
+    try {
+      const spawned = await next(e)
+      if (spawned.deny === undefined && spawned.agentId) {
+        agent.id = spawned.agentId
+        models.set(spawned.agentId, family(spawned.model))
+        await showModels($)
+      }
+      return spawned
+    } finally {
+      if (agent.id === undefined) running.delete(agent)
+    }
   })
 
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
+    if (e.agentId !== undefined) await settle($)
     if (models.size > 0) await showModels($)
     return done
   })
@@ -872,6 +868,8 @@ export const register: Register = on => {
   on('session.end', async ($, e, next) => {
     // A new conversation in this process, or a sign-out, ends the run; an exit leaves it in the record for a resume to adopt.
     if (e.reason === 'clear' || e.reason === 'resume' || e.reason === 'logout') {
+      running.clear()
+      solos = []
       await peersOf($).endRun().catch(() => undefined)
       await showProgress($)
     }

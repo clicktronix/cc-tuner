@@ -199,7 +199,7 @@ When the full suite runs is `skills/run/SKILL.md`'s Test cadence.
 Either lets the call run when it cannot read what it needs. The heavy-command match reads words, not
 meaning: a guard against forgetting, not a sandbox.
 
-During a run, a slice-unit dispatched alone gets a note in its result:
+During a run, a slice-unit that ended with no other agent beside it is noted on the next tool result:
 [Delegating a slice](skills/run/SKILL.md#delegating-a-slice).
 
 ### Delivery routes and the tracker
