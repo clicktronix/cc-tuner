@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.31.1](https://github.com/clicktronix/cc-tuner/compare/v0.31.0...v0.31.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **hooks:** judge a lone slice-unit by what overlapped it ([#105](https://github.com/clicktronix/cc-tuner/issues/105)) ([2f2b620](https://github.com/clicktronix/cc-tuner/commit/2f2b620f140ccdf8653a5f5717a5a5b4c2fb4f79))
+
 ## [0.31.0](https://github.com/clicktronix/cc-tuner/compare/v0.30.0...v0.31.0) (2026-12-10)
 
 
