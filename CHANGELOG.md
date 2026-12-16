@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.31.2](https://github.com/clicktronix/cc-tuner/compare/v0.31.1...v0.31.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **setup:** share the SDLC rule across Claude Code and Codex ([#107](https://github.com/clicktronix/cc-tuner/issues/107)) ([35484ff](https://github.com/clicktronix/cc-tuner/commit/35484ff0627ecfab6c66bc3be4f6d7903fa28e6a))
+
 ## [0.31.1](https://github.com/clicktronix/cc-tuner/compare/v0.31.0...v0.31.1) (2026-12-12)
 
 
