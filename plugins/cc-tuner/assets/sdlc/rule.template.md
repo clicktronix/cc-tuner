@@ -1,23 +1,23 @@
-<!-- cc-tuner:sdlc v0.30.0 — installed by /cc-tuner:setup install sdlc. Do not hand-edit: re-run that command to update. Repo-specific deltas belong in sdlc.local.md next to this file. -->
+<!-- cc-tuner:sdlc v0.31.2 — Shared by Claude Code and Codex. Review the diff before updating. -->
 
-# SDLC — invariants
+# SDLC — repository rules
 
-Procedures belong to `/cc-tuner:spec` and `/cc-tuner:run`. Where `sdlc.local.md` conflicts with this
-file, the local file wins; its `docs:` line says where the project's documentation lives.
+Keep repository-specific decisions in `sdlc.local.md` next to this file. It takes precedence
+and its `docs:` entry locates the project documentation. The `spec` and `run` skills own task procedures.
 
 ## Never
 
-- **Force-push the repository's integration target, or any branch with open review comments.** The
-  harm is rewriting history others may have reviewed or built on; the force-push is only how it
-  happens. Force-with-lease elsewhere only with the user's or reviewer's sign-off.
+- **Force-push the repository's integration target, or any branch with open review comments.**
+  On other branches, use `--force-with-lease` only with explicit user approval.
 - **`--no-verify` / `--no-gpg-sign`.** Diagnose a failing hook; do not silence it.
 - **`git add -A` / `git add .`.** Stage by explicit path; the sweep is how `.env`, credentials, and
   unrelated WIP reach a commit.
 - **`--amend` after a hook rejected the commit.** That commit did not happen, so `--amend` rewrites
   the *previous* one and destroys work. Fix, re-stage, commit again.
 - **Commit directly to the repository's integration target.** Resolve it from repo policy or the
-  remote default branch, then branch first: `git switch -c <branch>`. On the target with uncommitted
-  work: stash → branch → pop. If cc-tuner's guard stops the switch or stash, take a worktree.
+  remote default branch. From the intended base, use `git switch -c <branch>` directly. It keeps
+  local edits. If switching would interfere with other work, use a separate worktree.
+  Leave unrelated changes untouched.
 
 ## Branches and commits — repository policy first, then these defaults
 
@@ -60,12 +60,12 @@ One commit = one logical change; squash-on-merge collapses a WIP chain.
   or explicitly waived by the user. If access or a user decision blocks it, continue available work
   and report the dependency; do not claim completion. Recording independent future work does not
   pause the run or require a new confirmation for work already authorised.
-- **Use the configured board for tracked work.** Add new issues when creating them and confirm reused
-  issues are on it. Outside `/cc-tuner:spec` and `/cc-tuner:run`, which move the card themselves, move
-  it: Todo when filed, In Progress when work starts, In review when the PR opens, Done after the merge
-  that closes it; a partial `Refs` merge returns it to In Progress.
-  With `board: none`, skip project commands.
-- **Verification is a link, not a transcript.** Point at the green CI run; command output stays in
-  the logs.
+- **Update the configured board when authorized.** Skip project commands for `board: none`,
+  local-only work or tasks without an issue. Add missing cards and preserve later statuses.
+  The `spec` and `run` skills handle cards. Outside those skills, set Todo when filed,
+  In Progress when work starts, In review when the PR opens and Done after the closing merge.
+  A partial `Refs` merge returns it to In Progress.
+- **Link verification evidence.** Link the passing CI run or the agreed local verification record.
+  Keep raw output in the logs.
 - Match the body's length to the change. Say what changed, why, and what is still open. A one-file
   fix does not need sections.

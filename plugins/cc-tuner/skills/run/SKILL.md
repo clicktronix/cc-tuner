@@ -65,8 +65,9 @@ Mark tasks completed for every ticked slice before starting; record a missing `E
 since the mod refuses to complete a slice task without one. Update statuses as stages execute. If
 native tools are absent, say so once and continue with the plan file as durable state.
 
-**The board.** For an authorized board, follow [board.md](references/board.md). Add the
-card if missing, set it In Progress before work, and move an unstarted parent epic with it.
+**The board.** Skip board commands for `--local-only`, `board: none` or tasks without an issue.
+For authorized updates follow [board.md](references/board.md). Add a missing card, set it
+In Progress before work and move an unstarted parent epic with it.
 Report failed moves now and at handoff, then continue. Delivery owns the later moves.
 
 ## The loop

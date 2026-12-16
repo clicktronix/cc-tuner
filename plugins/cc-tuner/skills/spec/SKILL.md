@@ -277,10 +277,10 @@ absent, say once that only the visible list and its edges are lost, mention
 `--allowedTools TaskCreate` for one session), and continue to the handoff. Do not add a second
 confirmation after the approved contract and slices.
 
-When board writes are authorized and the spec names a `board:`, read
-[board.md](../run/references/board.md) and put the issue's card on it: add it when missing, set Status to Todo unless it already has a later one, and Priority when
-unset (the value approved in section 6); for a sub-issue, put the epic's card on the board too.
-Report a move that failed.
+Skip board commands for local-only work, `board: none` or tasks without an issue.
+For authorized updates follow [board.md](../run/references/board.md). Ensure the issue and
+any parent epic have cards. Set Todo unless the status is later. Set an unset Priority to
+the value approved in section 6. Report failed moves.
 
 Print the spec and plan paths, branch, target, and the next command. When the user asked for the
 task to be implemented, not only planned, start `/cc-tuner:run` yourself with the spec path. Start

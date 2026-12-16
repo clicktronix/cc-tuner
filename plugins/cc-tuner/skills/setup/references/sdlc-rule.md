@@ -1,7 +1,7 @@
 # Node: the SDLC rule
 
 Procedure for the **SDLC rule** node of `/cc-tuner:setup`. Claude Code plugins cannot ship
-`.claude/rules/*`, so the canonical rule is written into the repository from the plugin's template.
+`.claude/rules/*`, so install the shared Claude Code and Codex template in the repository.
 
 Rerun **Locate** at the start of each Bash call; shell variables do not persist between calls.
 
@@ -34,7 +34,7 @@ The template carries no substitution tokens; it installs verbatim, byte for byte
 - No `$DEST` → report "not installed".
 - `$DEST` exists → print its first line (the marker). `cmp -s "$SRC" "$DEST"` succeeds → "up to date".
   Differs only in formatter markup (emphasis, bullets, trailing spaces, blank lines; a lost final newline still
-  counts; `doctor.sh` folds these) → "up to date (formatter markup only)". Any other difference → "outdated or
+  counts; `scripts/setup/sdlc-format.sh` compares these) → "up to date (formatter markup only)". Any other difference → "outdated or
   locally modified — run `/cc-tuner:setup install sdlc`" and show `diff` output. Also report whether `$LOCAL`
   exists. Take no other action.
 - Compare by content, not by marker version: the marker is the plugin version at the template's last
@@ -53,9 +53,9 @@ The template carries no substitution tokens; it installs verbatim, byte for byte
      rm -f "$TMP"; echo "ERROR: failed to write $DEST"; exit 1
    fi
    ```
-2. **Existing file, `cmp -s "$SRC" "$DEST"` succeeds** → report "up to date" and **skip only the
-   destination write** — still run steps 5–6 below (a clone that committed the canonical file but
-   git-ignored the deltas file would otherwise never get `sdlc.local.md`).
+2. **Existing file.** If `cmp -s "$SRC" "$DEST"` or
+   `bash "$PLUGIN/scripts/setup/sdlc-format.sh" "$SRC" "$DEST"` succeeds, report "up to date".
+   Preserve its formatting and continue at step 5 to check `sdlc.local.md`.
 3. **Existing file with our marker** (first line contains the `cc-tuner:sdlc v` marker) but different
    content → show `diff "$DEST" "$SRC"` to the user. Hand-edits would be lost
    — they belong in `sdlc.local.md`. Ask before overwriting (AskUserQuestion: overwrite /
@@ -87,8 +87,8 @@ The template carries no substitution tokens; it installs verbatim, byte for byte
 
 ## Verification
 
-- [ ] `$DEST` starts with the `cc-tuner:sdlc v` marker line and is byte-identical to the
-      template.
+- [ ] A new or replaced `$DEST` matches the template byte for byte. An existing file that
+      differs only in formatting stays untouched. Report an explicit keep decision separately.
 - [ ] Re-running the node reports "up to date" and writes nothing to `$DEST` (it may still create
       a missing `$LOCAL` — that is by design, branch 2).
 - [ ] A failed read/mkdir/write reports ERROR and exits non-zero — no success message is ever

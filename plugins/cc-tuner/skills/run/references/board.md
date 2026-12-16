@@ -31,8 +31,9 @@ The branch and PR attach to the **sub-issue**. The epic closes when its children
 ## Board recipes (GitHub Projects)
 
 Boards are GitHub-only: outside GitHub the spec says `board: none`. Use these recipes only when the
-repository has a configured board. With `board: none`, omit `--project` from issue creation and skip
-project commands, fields and project-scope setup.
+repository has a configured board and the user permits updates. For local-only work, `board: none`
+or tasks without an issue, skip project commands, fields and project-scope setup. Omit `--project`
+when creating an issue without a board.
 
 **Create an issue directly on the board (preferred):**
 

@@ -478,12 +478,6 @@ if [ -n "$REPO_ROOT" ]; then
   # the template the rule was installed from, so compare the whole file and name both versions.
   TF_RULE="$REPO_ROOT/.claude/rules/sdlc.md"
   TF_TEMPLATE="$(cd "$(dirname "$0")/../../assets/sdlc" && pwd)/rule.template.md"
-  # Ignore formatter markup (prettier turns `*x*` into `_x_`), bullets, trailing blanks and blank-line runs. A lost
-  # final newline still differs.
-  tf_norm() { sed -E -e 's/[[:space:]]+$//' -e 's/^([[:space:]]*)[*+] /\1- /' \
-                     -e 's/(^|[^*\\])\*([^* ]|[^* ][^*]*[^* ])\*([^*]|$)/\1_\2_\3/g' \
-                     -e 's/(^|[^*\\])\*([^* ]|[^* ][^*]*[^* ])\*([^*]|$)/\1_\2_\3/g' "$1" 2>/dev/null | cat -s; }
-  tf_eol() { if [ -z "$(tail -c 1 "$1" 2>/dev/null)" ]; then echo newline; else echo none; fi; }
   tf_version() { head -n 1 "$1" 2>/dev/null | sed -n 's/.*cc-tuner:sdlc \(v[0-9][0-9.]*\).*/\1/p'; }
   if [ ! -f "$TF_RULE" ]; then
     warn "SDLC rule not installed here — /cc-tuner:setup install sdlc"
@@ -491,7 +485,7 @@ if [ -n "$REPO_ROOT" ]; then
     ok "SDLC rule installed (plugin template not found, version not compared)"
   elif cmp -s "$TF_RULE" "$TF_TEMPLATE"; then
     ok "SDLC rule installed and current"
-  elif [ "$(tf_norm "$TF_RULE")" = "$(tf_norm "$TF_TEMPLATE")" ] && [ "$(tf_eol "$TF_RULE")" = "$(tf_eol "$TF_TEMPLATE")" ]; then
+  elif bash "$PLUGIN_ROOT/scripts/setup/sdlc-format.sh" "$TF_RULE" "$TF_TEMPLATE"; then
     ok "SDLC rule installed and current (differs from the template only in formatter markup)"
   else
     warn "SDLC rule $(tf_version "$TF_RULE") differs from the plugin's $(tf_version "$TF_TEMPLATE") — /cc-tuner:setup install sdlc (sdlc.local.md is kept)"

@@ -186,7 +186,7 @@ the audit would change.
 ### 3. SDLC rule
 
 Read [references/sdlc-rule.md](references/sdlc-rule.md) and run it in the current mode,
-keeping its step order. A differing or legacy rule file is shown as a diff and asked about once;
+keeping its step order. Ignore formatting alone. Show content changes as a diff and ask once.
 "keep" ends this node only. When node 0c held a declined `cc-codex-triage` because
 `sdlc.local.md` did not exist yet, this node records it right after creating the file (step 5
 of the reference).
