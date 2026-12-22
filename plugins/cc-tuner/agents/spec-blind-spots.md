@@ -18,6 +18,8 @@ Read the draft, then the code, tests and consumers it touches, through Read, Gre
   empty, huge or malformed input, a different locale, device or permission;
 - business-logic holes: states the rules do not cover, orders of events they assume, numbers at
   their bounds, what happens to existing data and in-flight work when the change lands;
+- mechanisms the draft builds that the repository, a neighbouring module or a dependency already provides:
+  Grep for them and cite what you find;
 - capabilities the outcome implies but the scope leaves out, and the consumers it will surprise;
 - a larger, backend, database or code-only feature whose `Prototype:` says `not needed`: ask whether
   it needs the visual spec `/spec` describes;

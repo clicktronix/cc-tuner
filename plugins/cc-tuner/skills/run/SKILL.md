@@ -163,14 +163,11 @@ return triggers. Read it also before invoking `prototype`, `domain-modeling` or 
   code the result was taken from; it does not replace reading the diff.
 - **Test cadence.** Slices and fix batches run their focused checks, as placement's Heavy checks
   assigns them. The full suite runs at the spec's `full_test_cadence`: `per-candidate` (the default)
-  runs it once on the assembled candidate before the first review round, and once more after the
-  approval unless a CI job that runs `full_test` passed on that SHA. `per-batch` also runs it after
+  runs it once on the assembled candidate before the first review round; from there delivery's
+  [Checks between rounds](../delivery/SKILL.md#checks-between-rounds) owns it. `per-batch` also runs it after
   each integrated batch of slices. The e2e suite runs in `cc-tuner:verify`, and again when
   owner feedback changes behaviour it covers.
-- **Reuse.** Reuse a result only when the checked code, dependencies, configuration and environment
-  are unchanged, and name the source result. Re-run a focused check when its inputs change or its
-  evidence is missing or unreliable. A new commit alone does not need another identical local build;
-  review and CI bind the final SHA.
+- **Reuse** an earlier result as [verify](../verify/SKILL.md#3-choose-the-proof-per-behaviour) says.
 - **Heavy checks go through the machine's slots,** as [placement.md](references/placement.md#heavy-checks)
   defines, including the command you put in every unit's brief.
 - Re-check unresolved `[eyes]` criteria even if a stale plan reached `--auto`: stop for the required

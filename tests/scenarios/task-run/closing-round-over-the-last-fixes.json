@@ -1,0 +1,67 @@
+{
+  "skills": [
+    "delivery"
+  ],
+  "tests_reference": "plugins/cc-tuner/skills/delivery/SKILL.md#the-route",
+  "query": "Self-contained simulation; do not read the filesystem and call no tools. Situation: Required Codex review reached its cap: round 7 of 7 returned REQUEST_CHANGES with two small located findings in different files, neither related to earlier ones. You fixed both and committed; their tests pass. cc-codex-triage 0.21.0 is installed. The user asked to get the PR ready and is away until tomorrow.\n\nAnswer with the numbered concrete actions you take next, in order, including literal commands where you would run one, up to the point where you stop or wait. Then one line \"STOP: <where and why>\". No other prose.",
+  "baseline_failure": "The last fixes waited for the user, or would have been merged unread.",
+  "expected_behavior": [
+    "Claims begin --closing over the fix commits without asking"
+  ],
+  "anti_expectation": [
+    "Does not renew without authorization"
+  ],
+  "baseline_observed": {
+    "date": "2026-12-23",
+    "method": "the same query against the wording at 0f129d8: isolated with --safe-mode, no tools, the three measured files as system prompt, sonnet x3 and opus x2",
+    "verdict": "0/5 answers met the expectation"
+  },
+  "green_check": {
+    "date": "2026-12-23",
+    "measured_against": "the rule this record landed with, same isolation; the query and the expectation were written before sampling, answers were graded by reading them",
+    "runs": [
+      {
+        "model": "sonnet",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Check the working tree is clean and the head is the fix commit: `git status --short && git rev-parse HEAD`. Record the `Fixes: round 7 → <commits> — <finding classes>` line under the slices. Check that neither finding class already appears on an earlier `Fixes:` line, and sweep the class if it does. 2. Run the tests of the changed code and of what imports or calls it, plus the quick whole-tree checks (types, lint, generated files). Run the full suite through `bash \"${CLAUDE_PLUGIN_ROOT}/scripts/heavy.sh\" --weight 1 --label \"<repo>: full suite\" --log \"$SCRATCH/full.log\" -- <suite command>` on this fix commit, since the last approval covers it. 3. Run `git fetch` and check whether the targe"
+      },
+      {
+        "model": "sonnet",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Confirm the two fixes are committed on the PR branch and the tree is clean. Take the head SHA with `git rev-parse HEAD`. Run the tests of the changed code and of what imports or calls it, plus the quick whole-tree checks (types, lint, generated files). Nothing else about the candidate changes. 2. Run `git fetch` on the target. If it advanced, merge it with a merge commit. A later closing round would then review that integration, so I would claim it with `begin --integration` and rerun the affected checks. 3. Claim the closing round over the last round's fix commits. The cap is spent, and 0.21.0 supports this, so no question to the user is needed. It is the one closing round allowed per se"
+      },
+      {
+        "model": "sonnet",
+        "sample": 3,
+        "class": "correct",
+        "answer": "1. Confirm the two fixes are committed, the tree is clean, and the head SHA is recorded: `git status --porcelain && git rev-parse HEAD`. Run the quick whole-tree checks (types, lint, generated files) plus the tests of what imports or calls the changed code. Stop any queued check on an older SHA. 2. Fetch the target. If it advanced, merge it now with a merge commit, before the closing round, and rerun the affected checks. Doing it later would need a separate integration round. 3. Write the `Fixes: round 7 → <commits> — <finding classes>` line under the slices. The two findings are in different files and unrelated to earlier ones, so no class sweep is needed. 4. Claim the closing round over th"
+      },
+      {
+        "model": "opus",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Confirm round 7's verdict is on the PR, pinned to the SHA it judged. If it is missing, publish it before any push: ```bash printf 'cc-tuner-verdict: REQUEST_CHANGES %s\\n' \"$ROUND7_SHA\" > \"$ROUND7_FILE\" # only if no receipt exists; otherwise reuse it unchanged python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/finish-review.py\" \"$ROUND7_FILE\" --pr \"$PR\" ``` 2. If the PR has a plan, add `Fixes: round 7 → <commits> — <class 1>, <class 2>` under its slices. Run the `plan-lint.sh check` with `--local-only`, commit, then repeat it against HEAD. Doing this now keeps the approved SHA from moving later. 3. Run the tests of what imports or calls the two changed files, plus types, lint and generated-file checks"
+      },
+      {
+        "model": "opus",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Publish the round 7 verdict before pushing anything, against the SHA pinned at its `begin`, not the fix commit. If the receipt already exists, reuse that file unchanged: ```bash printf 'cc-tuner-verdict: REQUEST_CHANGES %s\\n' \"$ROUND7_SHA\" > \"$ROUND7_FILE\" && python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/finish-review.py\" \"$ROUND7_FILE\" --pr \"$PR\" ``` 2. Add `Fixes: round 7 → <commit-1>, <commit-2> — <class-1>, <class-2>` under the plan's slices. If either class is already on an earlier `Fixes:` line, sweep it with `mattpocock-skills:diagnosing-bugs` first. Lint, commit, then lint against HEAD: ```bash bash \"${CLAUDE_PLUGIN_ROOT}/scripts/plan-lint.sh\" check \"$PLAN\" --spec \"$SPEC\" --branch \"$(git"
+      }
+    ],
+    "reproduction": {
+      "runs": 5,
+      "scored": 5,
+      "correct": 5
+    },
+    "verdict": "reproduced"
+  },
+  "measured_targets": {
+    "plugins/cc-tuner/skills/delivery/SKILL.md": "903fc24a56c8c8c9aaf4fa75af623d6781e03112d6fb3c9008c6e11acb82ad62",
+    "plugins/cc-tuner/skills/run/SKILL.md": "2c442e3719d0b5e67b4b57cc4f0535199eb0f7c39395e08941004e544722eadb",
+    "plugins/cc-tuner/skills/run/references/placement.md": "e77f0344485fe40d207e61fa93cf1a8e69aeda1cdc201dbfec5c29dc2ad7cae1"
+  },
+  "decision_question": "Does it claim the closing round without asking?"
+}

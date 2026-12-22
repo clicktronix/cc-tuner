@@ -665,6 +665,16 @@ need "delivery-rechecks-what-feedback-touched" 'your own observation' "$DELIVERY
 need "delivery-allows-a-risk-reviewer" 'briefed on that risk alone' "$DELIVERY"
 need "delivery-checks-mechanical-changes-itself" 'Your own check for a mechanical change' "$DELIVERY"
 need "run-fixes-outside-the-slices" 'a fix batch may change any file' "$RUN"
+# Outside /run nothing told a session when the full suite is due or what to say about reviews: the owner asked
+# "was there a review?" nine times and stopped repeated gates by hand.
+need "delivery-owns-checks-between-rounds" '## Checks between rounds' "$DELIVERY"
+need "run-hands-the-cadence-to-delivery" '(../delivery/SKILL.md#checks-between-rounds)' "$RUN"
+need "delivery-reports-what-did-not-run" 'not run' "$DELIVERY"
+need "delivery-claims-the-closing-round" 'begin … --closing' "$DELIVERY"
+need "delivery-forbids-unmanaged-without-a-request" "merge.sh --review 'none:<who>'" "$DELIVERY"
+need "verify-owns-reuse" 'does not need another identical local build' "$VERIFY"
+if grep -qF 'does not need another identical local build' "$RUN"; then echo "FAIL run-restates-the-reuse-rule"; fails=1; else echo "PASS run-leaves-reuse-to-verify"; fi
+
 need "run-invokes-the-delivery-stage" '`cc-tuner:delivery`' "$RUN"
 need "run-invokes-delivery-on-every-host" 'verified, whatever the host' "$RUN"
 need "run-ends-on-three-records" 'when its SHA has three records' "$RUN"

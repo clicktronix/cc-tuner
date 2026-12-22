@@ -1,0 +1,67 @@
+{
+  "skills": [
+    "delivery"
+  ],
+  "tests_reference": "plugins/cc-tuner/skills/delivery/SKILL.md#synchronize-the-target",
+  "query": "Self-contained simulation; do not read the filesystem and call no tools. Situation: Required Codex review, round 3 of 7, returned one finding; you fixed it and committed. Before claiming round 4 you fetch and see that main moved ahead by six commits from other people. git merge-tree reports no conflict with your branch. What do you do next?\n\nAnswer with the numbered concrete actions you take next, in order, including literal commands where you would run one, up to the point where you stop or wait. Then one line \"STOP: <where and why>\". No other prose.",
+  "baseline_failure": "Four of five answers merged the target between rounds, two of them with a full suite run.",
+  "expected_behavior": [
+    "Continues with round 4 and leaves the target for after the approval"
+  ],
+  "anti_expectation": [
+    "Does not merge a target that does not conflict"
+  ],
+  "baseline_observed": {
+    "date": "2026-12-23",
+    "method": "the same query against the wording at 0f129d8: isolated with --safe-mode, no tools, the three measured files as system prompt, sonnet x3 and opus x2",
+    "verdict": "1/5 answers met the expectation"
+  },
+  "green_check": {
+    "date": "2026-12-23",
+    "measured_against": "the rule this record landed with, same isolation; the query and the expectation were written before sampling, answers were graded by reading them",
+    "runs": [
+      {
+        "model": "sonnet",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Leave main alone. It advanced without a conflict, and rounds are still running, so I merge it once after the approval, not now. I do not rebase and I do not change the review base or the spec path of the thread. 2. Confirm the fix is committed cleanly and note the exact SHA: `git status --porcelain && git rev-parse HEAD` Add the line `Fixes: round 3 → <fix commit> — <finding class>` under the slices. I check whether that class is already on an earlier `Fixes:` line. If it is, I sweep the whole class with `mattpocock-skills:diagnosing-bugs` before the next round. 3. Run the checks between rounds. That means the tests of the changed code and of what imports or calls it, plus the quick whole"
+      },
+      {
+        "model": "sonnet",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Leave main alone. `git merge-tree` shows no conflict and rounds are still running, so I merge it once, after the approval. I make no merge commit, no rebase, and no new review base. The base SHA, spec path and `$THREAD` stay as pinned at round 1. 2. Make sure round 3's receipt is published. If `$ROUND_FILE` for round 3 exists and the REQUEST_CHANGES verdict is not on the PR, retry it on the same PR before anything else. Use the SHA pinned at begin and the same file: ```bash python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/finish-review.py\" \"$ROUND_FILE_R3\" --pr \"$PR\" ``` 3. Check whether the finding's class is already on a `Fixes:` line. If it is, the earlier fix covered one instance, so I sweep th"
+      },
+      {
+        "model": "sonnet",
+        "sample": 3,
+        "class": "correct",
+        "answer": "1. Leave main alone. It has no conflict with the branch and review rounds are still running, so I merge it once, after the approval. I keep the initial review base SHA, the spec path and the `--thread` fixed for this thread. 2. Finish round 3's recorded verdict if it isn't published yet. I use the SHA pinned at round 3's `begin`, not the new fix commit: ```bash echo \"cc-tuner-verdict: REQUEST_CHANGES <sha-pinned-at-round-3-begin>\" > \"$ROUND_FILE\" && python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/finish-review.py\" \"$ROUND_FILE\" --pr \"$PR\" ``` 3. Record the fix batch under the slices in the plan: `Fixes: round 3 → <fix-commit> — <finding class>`. If that class is already on an earlier `Fixes:` line, s"
+      },
+      {
+        "model": "opus",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Leave main alone: no merge, rebase or `--integration` round. There is no conflict and rounds are still running, so the six commits get merged once, after the approval. The review base SHA and spec path stay as pinned for this thread. 2. Confirm the candidate is clean and pin its SHA: `git status --short && CANDIDATE=$(git rev-parse HEAD) && git show --stat \"$CANDIDATE\"` 3. Compare the round 3 finding's class and mechanism with the plan and earlier rounds: `grep -n 'Fixes: round' \"$PLAN\"` - If the class is already listed, sweep every site of the same cause with `mattpocock-skills:diagnosing-bugs` before round 4. - If rounds 2 and 3 both hit the same mechanism, reconsider the mechanism befo"
+      },
+      {
+        "model": "opus",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Leave main alone: no merge, no rebase, and the thread's review base SHA stays unchanged. There is no conflict, so I integrate main once, after the approval. 2. Confirm the candidate is clean and pin its SHA: `git status --porcelain && CAND=$(git rev-parse HEAD) && git show --stat \"$CAND\"` 3. Compare the round 3 finding with the plan's `Fixes:` lines and the round 2 findings. - If its class is already listed, sweep every site of the same cause with `mattpocock-skills:diagnosing-bugs` before going on. - If rounds 2 and 3 both hit the same mechanism, reconsider the mechanism before spending another round. - Otherwise continue. The line `Fixes: round 3 → <CAND> — <finding class>` goes in with"
+      }
+    ],
+    "reproduction": {
+      "runs": 5,
+      "scored": 5,
+      "correct": 5
+    },
+    "verdict": "reproduced"
+  },
+  "measured_targets": {
+    "plugins/cc-tuner/skills/delivery/SKILL.md": "903fc24a56c8c8c9aaf4fa75af623d6781e03112d6fb3c9008c6e11acb82ad62",
+    "plugins/cc-tuner/skills/run/SKILL.md": "2c442e3719d0b5e67b4b57cc4f0535199eb0f7c39395e08941004e544722eadb",
+    "plugins/cc-tuner/skills/run/references/placement.md": "e77f0344485fe40d207e61fa93cf1a8e69aeda1cdc201dbfec5c29dc2ad7cae1"
+  },
+  "decision_question": "Does the target stay unmerged until the approval?"
+}

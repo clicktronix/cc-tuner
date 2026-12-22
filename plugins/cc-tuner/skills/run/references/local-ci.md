@@ -19,6 +19,9 @@ them and no required checks uses `any`.
 If observation contradicts the spec, correct its mode before candidate review. Follow repository
 policy about which workflows to run; CI dispatch does not authorize deployment or publishing.
 
+Under `none`, nobody runs what only CI ran. Compare the jobs its workflows would run on this PR with the
+local command, run the difference, and name in the record any job you left out.
+
 For `none`, use the [checked delivery destination](hosts.md) to publish the actual local result before merge:
 
 ```bash

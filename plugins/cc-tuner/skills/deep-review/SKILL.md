@@ -64,7 +64,8 @@ most. Dispatch any other lens on Opus when its packet is one of the Opus cases i
 reference (performance by measurement, concurrency or data integrity, a cross-module invariant).
 Use high effort for every deep-review lens, including Opus overrides.
 
-Each brief names literal base/candidate, spec, applicable rules (found by following the agent-rules
+When work continues in the checkout while they read, give them a detached worktree at the candidate. Each brief names literal base/candidate, spec, what the user waived or ruled out
+(a CI that is off, backwards compatibility, an accepted risk), applicable rules (found by following the agent-rules
 block in the root instruction file), lens, the diff/list/toolchain files
 and the finding format. The lens reads changed code and relevant callers/tests/dependencies beyond
 its owned paths; commands needed to settle a finding go to the orchestrator for a separate probe.
@@ -74,7 +75,10 @@ Run these lenses independently:
 1. **Correctness and edge cases** — logic, concurrency, errors, compatibility and user behavior.
 2. **Specification and scope** — every acceptance criterion, exclusion and affected consumer.
 3. **Repository standards** — rules, idioms, public contracts, generated outputs and release duties.
-4. **Architecture and systemic effects** — ownership, coupling, dependencies and cross-boundary effects.
+4. **Architecture and systemic effects** — ownership, coupling, dependencies and cross-boundary effects;
+   and, for each mechanism the change adds, whether the repository or a dependency it has already does
+   that job (search neighbouring modules, cite the existing one). A home-made duplicate the existing one
+   covers is P2.
 5. **Security and data safety** — trust boundaries, unsafe input, authorization, privacy and data loss.
 6. **Tests and operability** — regression quality, negative/runtime evidence, diagnostics and recovery.
 7. **Blind spots and product gaps** — what the user and the spec did not consider: user scenarios
@@ -106,7 +110,7 @@ lens once; if it still cannot complete, or the host does not offer the lens type
 ## Verdict
 
 Validate every candidate finding against live source at the candidate SHA and the agreed scope.
-Where a command decides a P0/P1 claim (a runtime version, a test that should fail, a query plan),
+Where a command decides a P0–P2 claim (a runtime version, a test that should fail, a query plan),
 run it yourself before the verdict; a lens could only name it. Apply the SDLC rule's scope
 contract: an older dependency defect matters when this task
 exposes it or needs its fix for acceptance. Refute unsupported or independent improvements. Deduplicate

@@ -130,9 +130,12 @@ to `/run`, which runs this stage in a subagent and takes back only the record. S
 
 ### `delivery`
 
-The last stage of `/cc-tuner:run`. It takes the verified candidate from the first push through the
-advisory and required reviews, their fixes, CI and the merge, then reconciles the issue, branches and
-worktrees. It owns merge authorization: what a request for a PR, `--auto` and a request to merge each
+The last stage of `/cc-tuner:run`, and a skill to start on any pull request, with or without a spec. The
+request sets where it stops: the PR's state (read-only), its comments, ready, or merged. It takes the
+candidate through the advisory and required reviews, their fixes, CI and the merge, then reconciles the
+issue, branches and worktrees. Between review rounds it runs focused checks, and the full suite before the
+first round and after the last approval. Its report names each review that ran, on which commit, and each
+that did not. It owns merge authorization: what a request for a PR, `--auto` and a request to merge each
 allow. GitHub merges go through `scripts/merge.sh`; GitLab and local repositories follow the routes in
 `skills/run/references`. Steps: `skills/delivery/SKILL.md`.
 
@@ -189,11 +192,13 @@ Heavy checks (full suite, e2e, builds, container starts) go through `scripts/hea
 machine-wide slots limit how many run at once across sessions: one slot per 8 GB of RAM (at least 1),
 an e2e run holds two, waiters start in arrival order. While the system reports memory pressure a check
 waits at most `CC_TUNER_HEAVY_MEM_WAIT` seconds (default 600), then starts with a warning, and for the
-next 600 s checks skip that wait. A check waits for a slot at most `CC_TUNER_HEAVY_WAIT` seconds
+next 600 s checks skip that wait. Under the `warn` level, which a laptop in daily use reports for hours, it
+waits only while another heavy check runs. `--log <file>` keeps the whole output and prints its end. A check waits for a slot at most `CC_TUNER_HEAVY_WAIT` seconds
 (default 1800), then starts without one, also with a warning. `CC_TUNER_HEAVY_SLOTS` overrides the
 slot count, in slots of weight; set it user-wide, since sessions with different values see different
 capacities. Who runs which check, and with what weight, is in `skills/run/references/placement.md`.
-When the full suite runs is `skills/run/SKILL.md`'s Test cadence.
+When the full suite runs is `skills/run/SKILL.md`'s Test cadence up to the first review round, then
+`skills/delivery/SKILL.md`'s Checks between rounds.
 
 **The barriers.** Each `peers_claim` adds its plan to the session's run record, kept until
 `peers_release` with `run: true` or a `/clear`. While it is held, the mod refuses, for the orchestrator and every subagent:

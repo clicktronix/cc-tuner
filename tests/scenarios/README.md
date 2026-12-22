@@ -48,6 +48,12 @@ actions, not observed ones, and the samples are small.
 | task-run/named-risk-is-tested | 8/8 before the rule changed (sonnet, opus) | 8/8 | did not reproduce: the agent tested the risk itself before too; the rule now also allows a reviewer |
 | task-run/fix-outside-the-slices | 4/8 before the rule changed (sonnet, opus) | 8/8 | the old rule added ceremony; the new one removes it |
 | task-run/scripted-secret-rename-is-sensitive | 8/8 before the rule changed (sonnet, opus) | 8/8 | guard: the mechanical-change rule must not reach a sensitive surface |
+| task-run/pr-state-question-is-read-only | 0/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** |
+| task-run/fix-between-rounds-runs-dependents | 5/5 before the rule changed (sonnet, opus) | 8/8 | did not reproduce; guards the wording against the exception that broke it |
+| task-run/third-round-in-one-mechanism-replaces-it | 2/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** |
+| task-run/merge-request-without-a-spec-is-checked | 0/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** |
+| task-run/closing-round-over-the-last-fixes | 0/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** |
+| task-run/target-waits-for-the-approval | 1/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** |
 | task-flow/tiny-doc-pr-batching | historical incident 2026-06-05 (RED in production) | flips 2/2 + ANTI clean | **load-bearing** — policy encodes direct user feedback |
 | task-flow/issue-without-board-status | historical incident 2026-06-05 (RED in production) | flips 2/2 + ANTI clean | **load-bearing** — recipes + field-ID caching are the fix |
 | task-flow/autofix-trusted-blindly | **2/2 reproduced** — both arms run lint, neither runs typecheck | 2/2 + ANTI clean | **load-bearing in both framings** — the conjunction "typecheck AND lint" is the payload, not the call to verify |

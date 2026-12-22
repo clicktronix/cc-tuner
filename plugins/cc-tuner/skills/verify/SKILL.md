@@ -44,6 +44,7 @@ Map every criterion to direct evidence; one run may prove several criteria. Insp
 before running anything: reuse them when the checked code, dependencies, configuration and
 environment still match. Record the source run/commit and why it covers this candidate. Re-run
 affected checks after relevant changes, missing evidence or uncertainty; honour required fresh runs.
+A new commit alone does not need another identical local build; review and CI bind the final SHA.
 Do not repeat a worker's or `/run`'s check just because this stage has a different name.
 
 Choose the instrument for the claim:
@@ -53,6 +54,9 @@ Choose the instrument for the claim:
 | a screen or an interaction | open it, interact, look — and say what you saw |
 | an endpoint or a handler | a real request through the changed path; status and body |
 | a schema change | apply it to a disposable copy, check data, constraints and grants; roll back **only if the contract says it rolls back** |
+| a contract between two components or repositories | the real producer's output fed through the real consumer; two green suites over hand-written payloads each prove their own guess |
+| a fix for a reported incident | the original input or trace, failing before and passing after; otherwise `NOT PROVED` for the incident, whatever the new tests say |
+| a migration, backfill or one-off script over existing data | also its duration and locks at production size: row count, triggers per row, `lock_timeout`; timing on a small copy is `NOT PROVED` |
 | a background job or queue consumer | enqueue a real item and observe the effect, not the log line |
 | a pure function or a calculation | the exact inputs that used to be wrong, and the output now |
 | a build or bundling guard | build, then read the artefact the guard measures |

@@ -1,6 +1,7 @@
 ---
 name: delivery
-description: Takes a verified cc-tuner candidate from its first push through review, CI and the authorized merge to the reconcile after it. Use when /cc-tuner:run reaches delivery or resumes it.
+description: Takes a pull request, or the current branch, from where it stands through checks, review, CI and the authorized merge. Use when the user asks what state a PR is in or whether it was reviewed, to handle its comments, to get it ready, or to merge it, with or without a spec; and when /cc-tuner:run reaches delivery.
+argument-hint: '[<pr number or URL> | <path-to-spec>]'
 allowed-tools: Agent, Bash, Read, Write, Edit, Glob, Grep, Skill, TaskCreate, TaskUpdate, TaskList, TaskGet, AskUserQuestion, WebFetch, mcp__context7, mcp__cc-tuner__peers_claim, mcp__cc-tuner__peers_report, mcp__cc-tuner__peers_release
 ---
 
@@ -10,10 +11,73 @@ allowed-tools: Agent, Bash, Read, Write, Edit, Glob, Grep, Skill, TaskCreate, Ta
 or a route writes `${CLAUDE_PLUGIN_ROOT}/…` or `<plugin root>/…`, use this path.
 
 `/cc-tuner:run` invokes this stage when the candidate is verified, and again on resume before any
-delivery step. It owns everything from the first push to the reconcile after the merge, with merge
-authorization, target synchronization and owner feedback. `/run` owns the slices, the
-[reuse rule for local checks](../run/SKILL.md#proving-a-slice), the
-[local handoff](../run/SKILL.md#who-may-stop-the-run) and [ending the run](../run/SKILL.md#ending-the-run).
+delivery step. The user starts it directly on any pull request. It owns everything from the first push to
+the reconcile after the merge, with merge authorization, target synchronization and owner feedback. `/run` owns
+the slices, the [local handoff](../run/SKILL.md#who-may-stop-the-run) and
+[ending the run](../run/SKILL.md#ending-the-run); [verify](../verify/SKILL.md#3-choose-the-proof-per-behaviour)
+owns when an earlier result still counts.
+
+## Started on a pull request
+
+Skip this section when `/run` invoked the stage.
+
+**The request sets where to stop.** An earlier permission in the conversation does not widen it.
+
+| The user asks | Do | Leave |
+|---|---|---|
+| what is its state, was it reviewed | read and [report](#the-report) | everything: no push, comment, rerun or fix |
+| handle the comments | check each one against the code, fix the confirmed ones, answer all | unrelated CI failures, the merge |
+| get it ready | the whole [route](#the-route) up to the merge | the merge |
+| merge it | what is missing of "get it ready", then merge this PR | other PRs, deployment, migrations |
+
+**Find what exists before doing anything.** Resolve the PR from the argument or the current branch, and
+work in a clean checkout of its head. Read its state, discussion, reviews and the records earlier
+sessions published on it (`cc-tuner-verified`, `cc-tuner-verdict`, `cc-tuner-local-ci`), and the Codex thread
+state of that worktree. A record covers the SHA it names; for commits after it, run what they affect.
+Without a published verification, run `cc-tuner:verify`. An open slice in the PR's plan goes back to
+`/cc-tuner:run`. When creating a PR gets no answer, look for it by branch and head before trying again.
+
+**Without a spec** the same checks run, with these sources:
+
+- acceptance: the PR description and its issue. Show the list with the first report; ask when there is none;
+- review: `none:<who decided>`. The advisory review of step 2 runs and you judge the candidate. Required
+  Codex review needs a spec tracked in the candidate; an advisory `/cc-codex-triage:review` does not;
+- CI: `required`, or `any` when the target requires none; with no CI at all, the user's decision and
+  [the local record](../run/references/local-ci.md);
+- strategy: the one the repository allows; ask once when it allows several;
+- merge: `merge.sh --review 'none:<who>' …`. Its `--unmanaged` skips every check, so it is for a merge the
+  user asked to do unchecked.
+
+Push to the user's own PR. On someone else's, report the changes you would make unless asked to push.
+A session without a plan has no heavy-command barrier: start heavy checks through
+[heavy.sh](../run/references/placement.md#heavy-checks) yourself.
+
+## The report
+
+Every final answer of this stage, and every answer about a PR's state, opens with these lines. Say
+`not run` for what did not run; a general-purpose subagent that read the diff is `subagent review`,
+neither deep-review nor Codex.
+
+```text
+PR: #<n> — <title>, head <sha>
+review: <deep-review | code-review | subagent review | own check>: <result> @<sha> · Codex: <verdict>, round <n>/<cap> @<sha> | not run
+checks: <full suite | which tests>: <result> @<sha> · CI: <state> · verified: @<sha>, <n> NOT PROVED
+waiting for: <what, and who can lift it> | nothing
+```
+
+A SHA other than the head means the newer commits are not covered: say what they change.
+
+## Checks between rounds
+
+The full suite earns its time twice: on the assembled candidate before the first review round, where it
+finds what focused tests missed, and on the commit the last approval covers. A CI job that runs the
+suite on that commit is the second run.
+
+In between, after a fix batch or a merge of the target, run the tests of the changed code **and of what
+imports or calls it**, with the repository's quick whole-tree checks (types, lint, generated files).
+However widely the changed code is used, the full suite waits for the approval. Stop a queued or running
+check whose commit is no longer the candidate. When the last full run fails, its fix is an ordinary fix
+batch: a new commit, its tests, and the round that covers it.
 
 ## Merge authorization
 
@@ -36,7 +100,9 @@ Pass a literal synchronized target SHA as the initial review base; keep it and t
 for that thread. Later target updates are merged without changing that base. If target advances
 after approval, integrate it with a merge commit, refresh affected evidence and obtain approval for
 the new candidate; under `review: codex` claim that round with `begin --integration`, which reviews
-the integration without spending the cap.
+the integration, conflict resolutions included, without spending the cap. Put any other edit into its own
+commit. While rounds are still running, leave an advancing target alone unless it conflicts: merge it once,
+after the approval.
 
 ## Owner feedback on a candidate
 
@@ -55,7 +121,7 @@ passes and the task permits the write. If publication is pending, complete the a
 review from step 2 and follow the local handoff.
 
 A new commit needs fresh authoritative approval and CI, with acceptance and DoD evidence covering
-the resulting candidate. Local checks follow the reuse rule; a new SHA does not restart findings
+the resulting candidate. Local checks follow [Checks between rounds](#checks-between-rounds); a new SHA does not restart findings
 already read or advisory passes already completed. Shared-task delivery also covers the complete repository/SHA set defined in [shared-task.md](../run/references/shared-task.md).
 
 1. **Push and open or locate the PR.** Push the task branch to the selected remote and pass the explicit
@@ -105,7 +171,13 @@ already read or advisory passes already completed. Shared-task delivery also cov
    delivery commit: `Fixes: round <n> → <commits> — <finding classes>` (the parser ignores the line).
    When a finding's class is already on a `Fixes:` line, the earlier fix covered one instance: sweep
    the class with `mattpocock-skills:diagnosing-bugs`, fixing every site of the same cause before the
-   next round. Record independent
+   next round.
+
+   **When rounds stop converging.** Two rounds in a row with defects in one mechanism, or findings that
+   sit in what earlier fixes added, mean the mechanism is wrong rather than unfinished. Before another
+   round, say what it is for and pick: a simpler one, one the repository already has, or none. Take the
+   first two yourself. Cutting it, or splitting it into its own PR, changes the scope: ask the user once,
+   with the rounds spent and what each option leaves uncovered. Record independent
    future work through [sdlc.md](../run/references/sdlc.md#recording-independent-future-work).
 3. **Finish each required review round before acting on its findings.** Include the publication
    command below in the required-review brief, including rounds after fixes. The round ends with
@@ -139,7 +211,7 @@ already read or advisory passes already completed. Shared-task delivery also cov
    | verdict owner | cc-codex-triage `--required` at the exact SHA, one task-specific `--thread` for all rounds and `merge.sh`, in the candidate worktree | you: after step 2's findings are fixed or refuted with `file:line` evidence, you judge the candidate |
    | after a fix commit | a new required round on the new SHA | re-check the affected findings on the new SHA, not a new fan-out, then judge again |
    | deep-review `INCOMPLETE` | name the unread lenses/paths in the round's brief | read those paths yourself before judging, or ask the user to accept the gap |
-   | review cap (`--cap`; cc-codex-triage owns the default) | stop review rounds, keep fixing what is safe, ask the user once: more rounds (`review-state.sh renew <thread> --by <who> [--rounds N]`, same thread) or merge on their decision. `--by` names who agreed, in this conversation, to more rounds of this thread; one yes covers one renew. Pass `--rounds N` when they named a number, since without it the renewal is the whole cap; cc-codex-triage before 0.20.0 answers it with a usage error and renews nothing: then ask whether the whole cap is agreed, or update the bridge, and renew only on that answer | — |
+   | review cap (`--cap`; cc-codex-triage owns the default) | commit the fixes of the last round and claim the closing round over them, `begin … --closing`: one per set, no question needed. An older bridge answers with a usage error and has none. If it blocks, stop review rounds, keep fixing what is safe, and ask the user once, offering the simpler mechanism or the cut beside the rounds: more rounds (`review-state.sh renew <thread> --by <who> [--rounds N]`, same thread) or merge on their decision. `--by` names who agreed, in this conversation, to more rounds of this thread; one yes covers one renew. Pass `--rounds N` when they named a number, since without it the renewal is the whole cap; cc-codex-triage before 0.20.0 answers it with a usage error and renews nothing: then ask whether the whole cap is agreed, or update the bridge, and renew only on that answer | — |
    | user decides to merge without an approval | merge under `--review 'none:<who> decided at the cap'` with a decision record (step 4) | decision record (step 4) |
 
    An advisory review that returns reports rather than a verdict (Standards and Spec) is input to the
@@ -182,6 +254,9 @@ already read or advisory passes already completed. Shared-task delivery also cov
 
    The script rechecks required review, public verdict, the verify record, the selected CI
    checks and PR head. Fix any refusal; do not substitute raw CLI/web/API merge or direct push.
+   Merging can ship. Before ordering merges across repositories, or telling the user how a change reaches
+   production, read how the target deploys from its last deployment and the platform's settings;
+   workflows and runbooks alone have been out of date.
 7. **Reconcile after merge.** Sync targets and clean up task branches/worktrees through
    [sdlc.md](../run/references/sdlc.md#after-the-merge). If tracker writes are authorized, use the tracker named by
    `docs/agents/issue-tracker.md`. Close only a fully delivered issue and set its card to Done.

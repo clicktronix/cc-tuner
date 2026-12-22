@@ -49,7 +49,7 @@ when that is the deciding check, and anything else that finishes in seconds.
 Every heavy check, from whoever runs it, goes through the machine's slots:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/heavy.sh" --weight <w> --label "<repo>: <what>" -- <command>
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/heavy.sh" --weight <w> --label "<repo>: <what>" --log <file> -- <command>
 ```
 
 The weight is how many of the machine's slots the check holds:
@@ -61,7 +61,8 @@ The weight is how many of the machine's slots the check holds:
 A heavy.sh call inside another one runs in its slots; the outer call's weight governs. Capacity is
 shared by every session on the machine and waiters start in arrival order, so the call may wait.
 Start it as a Bash call with `run_in_background: true`, do other work meanwhile, and read the output
-when it exits; the command's own output and exit code pass through unchanged.
+when it exits; the exit code is the command's own. `--log` keeps the whole output in a file (use the
+run's scratch directory) and prints only its end: read the file for a failure instead of running it again.
 
 A check may also wait while the system reports memory pressure. Past the limit of either wait it
 starts anyway; the plugin README's Heavy checks section owns the limits and their variables. Carry
@@ -73,7 +74,8 @@ heavy.sh's own failures exit 64; any other code is the command's.
 ## Brief and return
 
 Pass the worktree, starting SHA, spec path, slice text or fix brief, shared prerequisites, concurrent writers,
-any partial result and the resolved `heavy.sh` command. The unit definition owns its checks and
+any partial result, the resolved `heavy.sh` command, and what the user said in this conversation about how
+the code should be written: a unit sees none of it otherwise. The unit definition owns its checks and
 return format. In local-only mode the orchestrator works directly in the approved checkout.
 
 The orchestrator reads the diff, verifies paths and actual check inputs/output, and integrates commits into
