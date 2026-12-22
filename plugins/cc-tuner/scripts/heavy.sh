@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Run a heavy check (full suite, e2e, build, container start) in one of a few machine-wide slots.
 #
-#   heavy.sh [--weight w] [--slots N] [--label <text>] -- <command> [args...]
+#   heavy.sh [--weight w] [--slots N] [--label <text>] [--log <file>] -- <command> [args...]
 #   heavy.sh status
 #   heavy.sh --help
 #
 # Capacity is shared by every session and subagent on this machine, so five agents asking for e2e at
 # once run only as many as the capacity allows. The command runs unchanged: its output and exit code are its own;
-# the only difference is when it starts.
+# the only difference is when it starts. With --log its whole output goes to that file instead, and the
+# caller gets the end of it and the file's path, so a failure is read again without a second run.
 #
 # Capacity is a number of slots: CC_TUNER_HEAVY_SLOTS (or --slots), else one per 8 GB of RAM, at
 # least 1 (16 GB -> 2). A check holds --weight slots (default 1; an e2e run asks for 2). A weight
@@ -41,7 +42,8 @@
 #
 # Memory pressure: once it holds its slots, the head of the queue waits while the OS reports pressure
 # (macOS kern.memorystatus_vm_pressure_level warn/critical; Linux /proc/pressure/memory some avg10 >=
-# 10). The wait is bounded by CC_TUNER_HEAVY_MEM_WAIT; after it the command starts anyway, with the
+# 10). Under warn it waits only while another heavy check runs: a laptop in daily use reports warn for
+# hours, and with nothing of ours to finish the wait frees no memory. The wait is bounded by CC_TUNER_HEAVY_MEM_WAIT; after it the command starts anyway, with the
 # line "heavy.sh: started under memory pressure after <n>s", and a deficit mark in the slot directory
 # lets checks in the next 600 s start without waiting; each of them still says
 # "heavy.sh: started under memory pressure (...)", so every report carries the caveat. A signal that cannot
@@ -71,16 +73,18 @@ SLOTS="${CC_TUNER_HEAVY_SLOTS:-}"
 WEIGHT=1
 POLL="${CC_TUNER_HEAVY_POLL:-2}"
 LABEL=""
+LOG=""
 
 die() { printf 'heavy.sh: %s\n' "$1" >&2; exit 64; }
 usage() {
   cat <<'USAGE'
-usage: heavy.sh [--weight <w>] [--slots <n>] [--label <text>] -- <command> [args...]
+usage: heavy.sh [--weight <w>] [--slots <n>] [--label <text>] [--log <file>] -- <command> [args...]
        heavy.sh status
 
   --weight <w>   slots this check holds (default 1; an e2e suite asks for 2)
   --slots <n>    capacity for this call instead of CC_TUNER_HEAVY_SLOTS or RAM / 8 GB
   --label <text> what `status` and a waiting caller show for this check (default: the command)
+  --log <file>   write the command's whole output to <file>; print its end and the path
   status         capacity, memory pressure, who holds each slot and who is queued
 
 The command's output and exit code pass through. heavy.sh's own lines go to stderr and start with
@@ -89,7 +93,7 @@ caller exited while it was queued). Exit 127: the command could not be executed.
 
 A check waits for its slots at most CC_TUNER_HEAVY_WAIT seconds (default 1800), then starts with
 "heavy.sh: started without a slot ...". With them, it waits for memory pressure to ease at most
-CC_TUNER_HEAVY_MEM_WAIT seconds (default 600), then starts with
+CC_TUNER_HEAVY_MEM_WAIT seconds (default 600; under `warn` only while another heavy check runs), then starts with
 "heavy.sh: started under memory pressure ...".
 USAGE
 }
@@ -112,8 +116,9 @@ else
       --slots) [ -n "${2:-}" ] || die "--slots needs a number"; SLOTS="$2"; shift 2 ;;
       --weight) [ -n "${2:-}" ] || die "--weight needs a number"; WEIGHT="$2"; shift 2 ;;
       --label) [ -n "${2:-}" ] || die "--label needs text"; LABEL="$2"; shift 2 ;;
+      --log) [ -n "${2:-}" ] || die "--log needs a file"; LOG="$2"; shift 2 ;;
       --) shift; break ;;
-      *) die "unknown argument '$1'. usage: heavy.sh [--weight <w>] [--slots <n>] [--label <text>] -- <command> [args...] | heavy.sh status | heavy.sh --help" ;;
+      *) die "unknown argument '$1'. usage: heavy.sh [--weight <w>] [--slots <n>] [--label <text>] [--log <file>] -- <command> [args...] | heavy.sh status | heavy.sh --help" ;;
     esac
   done
   [ "$#" -gt 0 ] || die "no command given after --"
@@ -121,6 +126,15 @@ fi
 case "$SLOTS" in *[!0-9]*|0) die "slots must be a positive integer, got '$SLOTS'" ;; esac
 case "$WEIGHT" in ''|*[!0-9]*|0) die "weight must be a positive integer, got '$WEIGHT'" ;; esac
 [ -n "$LABEL" ] || LABEL="$*"
+# The wrapper becomes the command, so every way of starting it below keeps the log.
+if [ -n "$LOG" ]; then
+  : > "$LOG" || die "cannot write the log $LOG"
+  set -- bash -c 'log="$1"; shift; "$@" > "$log" 2>&1; rc=$?
+    keep=5; [ "$rc" -eq 0 ] || keep=40
+    tail -n "$keep" "$log"
+    printf "heavy.sh: exit %s; all %s lines are in %s\n" "$rc" "$(wc -l < "$log" | tr -d " ")" "$log" >&2
+    exit "$rc"' heavy-log "$LOG" "$@"
+fi
 
 # Already inside a slot's work: the parent holds the slot this command belongs to.
 if [ "$MODE" = run ] && [ -n "${CC_TUNER_HEAVY_HELD:-}" ]; then
@@ -360,6 +374,18 @@ def write_deficit():
 
 pressure_since = None
 
+def another_check_runs():
+    # This caller is the head of the queue, so a slot it does not hold and cannot take is other work.
+    for i in slot_numbers():
+        if i in held:
+            continue
+        with owner_guard(i):
+            fd = try_slot(i)
+        if fd is None:
+            return True
+        os.close(fd)
+    return False
+
 def memory_allows_start():
     # True: start now. False: the head keeps its slots and asks again after the next poll.
     global pressure_since
@@ -369,6 +395,10 @@ def memory_allows_start():
         return True
     level, detail = reading
     if level == "normal":
+        return True
+    if level == "warn" and not another_check_runs():
+        sys.stderr.write("heavy.sh: started under memory pressure (%s, %s); no other heavy check is running to wait for: %s\n"
+                         % (level, detail, label))
         return True
     left = deficit_left()
     if left > 0:
