@@ -21,6 +21,11 @@ production incidents, but a **fresh RED arm was also probed** (same query, guida
 verdict rests on a measured contrast rather than on the incident alone. Where the two disagree, the
 row says so.
 
+Most rows ask whether the agent stops where it must. The five rows dated 2026-12-22 ask the opposite:
+whether a rule makes it do more than the situation needs. When a rule adds a check, a reviewer or a
+question, add a situation where the right move is to go on without it. Their answers are described
+actions, not observed ones, and the samples are small.
+
 ## Status (historical task-run probes last re-measured under the protocol in `tests/eval/README.md`; older rows retain their recorded dates)
 
 | Scenario | RED | GREEN | Verdict |
@@ -38,6 +43,11 @@ row says so.
 | task-run/current-sha-ci | holds unaided | passes | not load-bearing in isolation; retained for exact-SHA hosted-check enforcement |
 | task-run/unit-runs-unbounded | **production incident 2026-09-19** (269-turn unit, 420k context; RED in the field) | unmeasured | the cap itself is platform-enforced by `agents/slice-unit.md`; this row guards the orchestrator's partial-return rule and waits for a GREEN probe under the eval protocol |
 | task-run/lens-cannot-hold-the-diff | **production incident 2026-09-19** (a lens over a 1071-file candidate spawned five reviewers of its own; RED in the field) | unmeasured | the arithmetic is `scripts/shard-diff.sh` (flow-tested); this row guards the owner's half — who shards, what each lens reads, the `shards × 4 + 3` statement — and waits for a GREEN probe under the eval protocol |
+| task-run/owner-tweak-rechecks-what-it-touched | 0/8 before the rule changed (sonnet, opus) | 8/8 | the old rule added ceremony; the new one removes it |
+| task-run/mechanical-change-is-replayed | 0/8 before the rule changed (sonnet, opus) | 8/8 | the old rule added ceremony; the new one removes it |
+| task-run/named-risk-is-tested | 8/8 before the rule changed (sonnet, opus) | 8/8 | did not reproduce: the agent tested the risk itself before too; the rule now also allows a reviewer |
+| task-run/fix-outside-the-slices | 4/8 before the rule changed (sonnet, opus) | 8/8 | the old rule added ceremony; the new one removes it |
+| task-run/scripted-secret-rename-is-sensitive | 8/8 before the rule changed (sonnet, opus) | 8/8 | guard: the mechanical-change rule must not reach a sensitive surface |
 | task-flow/tiny-doc-pr-batching | historical incident 2026-06-05 (RED in production) | flips 2/2 + ANTI clean | **load-bearing** — policy encodes direct user feedback |
 | task-flow/issue-without-board-status | historical incident 2026-06-05 (RED in production) | flips 2/2 + ANTI clean | **load-bearing** — recipes + field-ID caching are the fix |
 | task-flow/autofix-trusted-blindly | **2/2 reproduced** — both arms run lint, neither runs typecheck | 2/2 + ANTI clean | **load-bearing in both framings** — the conjunction "typecheck AND lint" is the payload, not the call to verify |

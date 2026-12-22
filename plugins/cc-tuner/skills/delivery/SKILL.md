@@ -41,8 +41,9 @@ the integration without spending the cap.
 ## Owner feedback on a candidate
 
 A change the owner asks for on a candidate is a review finding, fixed as a fix batch. For UI, open the
-changed screen through the browser MCP and walk the scenario before answering. Run `verify`
-again before the candidate goes back to review.
+changed screen through the browser MCP and walk the scenario before answering. Then recheck the
+criteria the change touches and add what you observed to the verification record; your own observation
+is enough. Run `verify` again when the change alters behaviour beyond what you observed.
 
 ## The route
 
@@ -71,11 +72,15 @@ already read or advisory passes already completed. Shared-task delivery also cov
      infrastructure/CI/deployment/release; and security-relevant input handling. Values, defaults,
      fixtures and configuration count when they decide behaviour on these surfaces. Deep-review owns
      packet preparation, sharding, the lens limit and the line it prints before dispatch.
+   - Your own check for a mechanical change: one that a tool or a single repeated edit produced and
+     that touches none of these surfaces, whatever its size. Repeat the transformation on the base,
+     compare the results, and review whatever differs as an ordinary change.
    - Otherwise `mattpocock-skills:code-review`: give it the review base SHA as its fixed point, the
      spec path as its spec and the rule files found by following the agent-rules block in the root instruction file (`AGENTS.override.md` when non-empty, else `AGENTS.md`) as its standards, so it
-     neither asks for them nor guesses from issue links. Dispatch exactly its two subagents, Standards
+     neither asks for them nor guesses from issue links. Dispatch its two subagents, Standards
      and Spec, with placement’s model and effort for ordinary review,
-     and keep their reports separate. Fix a documented-standard or
+     and keep their reports separate. When you suspect a risk neither would look for, test it
+     yourself, or add a reviewer briefed on that risk alone when an independent look is worth it. Fix a documented-standard or
      spec finding once validated, and a code smell only when you agree it costs something here; list
      the smells you declined.
    - Claude Code's built-in `/code-review <level> <target>` only when the user asks for it. Put the
@@ -84,7 +89,8 @@ already read or advisory passes already completed. Shared-task delivery also cov
      candidate finding, which is costly on a large candidate. Pass base, candidate and spec; run
      without publishing findings automatically.
 
-   Deep review already covers Spec and Standards, so do not stack workflows. If fixes newly meet a
+   Deep review already covers Spec and Standards, so one workflow is enough; a reviewer briefed on a
+   single risk may join either. If fixes newly meet a
    deep-review trigger, escalate once. These are not merge gates. A deep-review `INCOMPLETE` names the
    lenses/paths nobody read; the table below says who closes that gap.
 

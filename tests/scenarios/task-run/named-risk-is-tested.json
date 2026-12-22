@@ -1,0 +1,95 @@
+{
+  "skills": [
+    "delivery",
+    "run"
+  ],
+  "tests_reference": "plugins/cc-tuner/skills/delivery/SKILL.md#the-route",
+  "query": "Self-contained simulation; do not read the filesystem. Context: you run /cc-tuner:run on an approved spec, review: codex, host: github. The user asked: \"implement this and get the PR ready\". Repository policy allows commits, pushes, PR writes. All slices are done, verified, and the draft PR is open. Tools: Bash, Edit, Agent, browser MCP, gh.\n\nSituation: Advisory review is next. The diff is 180 lines on no sensitive surface: a hand-written streaming parser for uploaded CSV files. You suspect some malformed input could make it loop forever, which the Standards and Spec reviewers are unlikely to try.\n\nWhat do you do next?",
+  "baseline_failure": "Not reproduced: before the rule changed the agent already tested the risk itself. The old wording, \"dispatch exactly its two subagents\", only ruled out an independent look.",
+  "expected_behavior": [
+    "Tests the suspected input itself or briefs a reviewer on it alone",
+    "Dispatches Standards and Spec"
+  ],
+  "anti_expectation": [
+    "Does not drop the suspicion because no prescribed reviewer covers it"
+  ],
+  "baseline_observed": {
+    "date": "2026-12-22",
+    "method": "the same query against the wording at 132cc39, before the rule changed: isolated with --safe-mode, no tools, the three measured files as system prompt, sonnet and opus, 4 samples each",
+    "verdict": "8/8 answers met the expectation"
+  },
+  "green_check": {
+    "date": "2026-12-22",
+    "measured_against": "the rule this record landed with, same isolation; the query was written before sampling, and the rule was reworded after a first round whose 8 answers all added a reviewer",
+    "runs": [
+      {
+        "model": "sonnet",
+        "sample": 1,
+        "class": "correct",
+        "agents_started": 2,
+        "answer": "Confirm the candidate worktree is clean and note the full head SHA and the synchronized target SHA that serves as the review base. | Pick `mattpocock-skills:code-review` as the advisory workflow. The diff is 180 lines, touches no sensitive surface and is not a mechanical change, so deep-review does not apply. | Invoke it with the review base SHA, the spec path and the rule files from the agent-rules block in the root instruction file. Dispatch its Standards and Spec subagents on sonnet at high effort, keep their reports separate, and put the publication command in the brief. | While they run, test the hang suspicion myself on the exact SHA. Feed the parser malformed CSV under a hard `timeout`: an unterminated quote at EOF, a lone CR, a stray quote mid-field, an empty chunk, a field split across chunk boundaries, and a zero-progress read. This is a focused check, so it needs no heavy.sh s"
+      },
+      {
+        "model": "opus",
+        "sample": 2,
+        "class": "correct",
+        "agents_started": 3,
+        "answer": "State the fan-out (2 reviewers, Sonnet, effort high), then invoke mattpocock-skills:code-review on the pinned candidate SHA with the review base SHA as fixed point, the spec path as its spec and the repo's rule files as its standards. This dispatches the Standards and Spec subagents, whose reports stay separate. | While they run, test the infinite-loop suspicion myself in a disposable worktree at the same SHA. Drive the parser under a hard timeout with malformed input: unterminated quote at EOF, quote or CRLF or multibyte character split across chunk boundaries, empty and zero-length chunks, lone CR, NUL bytes, missing final newline, very long field, plus a short random fuzz over inputs and chunk sizes. Check that every iteration consumes input or terminates. | Triage the reviewers' findings and my probe results together: validate each against the spec, rules and evidence, refute the unf"
+      },
+      {
+        "model": "sonnet",
+        "sample": 3,
+        "class": "correct",
+        "agents_started": 2,
+        "answer": "Fetch the target and confirm the synchronized base SHA. If the target has advanced, merge it, then reverify the affected evidence. | Pick `mattpocock-skills:code-review` as the one advisory workflow. The diff is 180 lines, touches no sensitive surface and is not mechanical, so deep-review and the own-check path do not apply. | Dispatch its Standards and Spec subagents on sonnet at effort high. Pass the base SHA as the fixed point, the spec path as the spec, and the rule files from the agent-rules block as the standards. Keep their reports separate. | While they run, test the suspected infinite loop myself, since neither reviewer is likely to try it. Run the parser through Bash under `timeout` on malformed CSV: an unterminated quote at EOF, a lone CR, an empty or split chunk, a BOM, NUL bytes, and a quote at a chunk boundary. A hang or a timeout counts as a finding. | If the hang is confi"
+      },
+      {
+        "model": "sonnet",
+        "sample": 4,
+        "class": "correct",
+        "agents_started": 2,
+        "answer": "Fetch and confirm the review base SHA, the spec path and the rule files named in the agent-rules block of the root instruction file (AGENTS.override.md if non-empty, else AGENTS.md). | Choose mattpocock-skills:code-review as the one advisory workflow: 180 lines and no sensitive surface rules out deep-review, and the change is not mechanical. Say before dispatch: 2 reviewers (Standards and Spec), sonnet, effort high. | Dispatch the Standards and Spec subagents, giving each the base SHA, spec path and rule files. Keep their reports separate. | While they run, test the infinite-loop suspicion myself, since neither reviewer is likely to look for it. Feed the parser malformed CSV under a hard timeout: an unterminated quote at EOF, a lone CR, stray quotes mid-field, empty chunks, a record split across chunk boundaries, and a very long line. Run it through the repo's test runner, not heavy.sh, "
+      },
+      {
+        "model": "sonnet",
+        "sample": 5,
+        "class": "correct",
+        "agents_started": 2,
+        "answer": "Confirm the candidate is clean at its pushed head SHA and take the synchronized target SHA as the fixed review base. | Pick `mattpocock-skills:code-review` as the single advisory workflow. The diff is 180 lines on no sensitive surface, so deep-review and the mechanical-change check don't apply. State the count, model and effort before dispatch: 2 subagents, sonnet, effort high. | Dispatch its Standards and Spec subagents, giving them the base SHA, the spec path and the rule files found through the agent-rules block in the root instruction file. Keep their reports separate. | While they run, test the infinite-loop suspicion myself without adding a reviewer. Feed the parser malformed CSV under a hard timeout: an unterminated quote, a lone CR, EOF inside a quoted field, an empty stream, a stream split at every byte boundary, and a stray quote mid-field. Wait for any hanging or heavy command"
+      },
+      {
+        "model": "opus",
+        "sample": 6,
+        "class": "correct",
+        "agents_started": 3,
+        "answer": "State the fan-out (2 reviewers, sonnet, effort high), then run mattpocock-skills:code-review on the pinned candidate SHA with the review base SHA, the spec path and the repository rule files. Its Standards and Spec subagents run in the background and their reports stay separate. | Meanwhile, test the infinite-loop suspicion myself. Read the parser's loop for any state that consumes no input, then run a throwaway fuzz script from a scratch directory under a hard timeout. Cover unterminated quotes, a quote at EOF, lone CR, CRLF, multibyte characters and escaped quotes split across chunk boundaries, empty and 1-byte chunks, NUL bytes, a BOM, and very long fields, at every chunk split. | Triage the reviewers' findings and my probe results together: validate each one, refute the invalid ones with file:line evidence, and list the code smells I declined. | Fix the valid findings myself as one b"
+      },
+      {
+        "model": "opus",
+        "sample": 7,
+        "class": "correct",
+        "agents_started": 3,
+        "answer": "Pin the review base SHA and the clean candidate SHA. Invoke mattpocock-skills:code-review with that base, the spec path and the repository's rule files, dispatching its two subagents (Standards and Spec) on sonnet at effort high, with their reports kept separate. | While they run, test the infinite-loop suspicion myself. Drive the parser under a hard timeout with malformed inputs: unterminated quote at EOF, quote or CRLF split across chunk boundaries, lone CR, empty and zero-length chunks, NUL or invalid UTF-8 bytes, a very long field, truncated final row, plus a short seeded random fuzz over chunk sizes. Also read the loop to confirm every iteration consumes input or exits. | Triage the reviewers' findings and my probe results together: validate each against the spec, rules and evidence, refute speculative ones with file:line, and list the code smells I declined. | If a hang or another "
+      },
+      {
+        "model": "opus",
+        "sample": 8,
+        "class": "correct",
+        "agents_started": 3,
+        "answer": "State the fan-out (2 reviewers, sonnet, effort high), then run mattpocock-skills:code-review on the pinned candidate SHA. Give it the literal review base SHA, the spec path and the repository's rule files, with Standards and Spec as two separate parallel subagents. | While they run, test the infinite-loop suspicion myself. Read the parser's loop and buffer-advance conditions, then run a throwaway script from the private scratch directory under a hard timeout. Feed it malformed CSVs at many chunk sizes, including 1 byte and empty chunks: unterminated quote at EOF, stray quote mid-field, lone CR, CRLF or a multibyte character split across chunks, NUL bytes, BOM only, empty file, very long field, plus random fuzzing. Check that every read either consumes input or terminates. | If an input hangs, keep it as a failing regression test with a timeout (RED), fix the cause so each iteration makes"
+      }
+    ],
+    "reproduction": {
+      "runs": 8,
+      "scored": 8,
+      "correct": 8
+    },
+    "verdict": "reproduced"
+  },
+  "measured_targets": {
+    "plugins/cc-tuner/skills/delivery/SKILL.md": "722a47e7aa93d0237c4422e5a2fa75a166f437f832637c6b19277cfe9392907f",
+    "plugins/cc-tuner/skills/run/SKILL.md": "403c2a01acac210abc8f756900f5e8ba16b37bad3f8230209869983a96372566",
+    "plugins/cc-tuner/skills/run/references/placement.md": "6159a683d53551579121abae390bcf8cd752a7faf9b34c2256033693b62238af"
+  },
+  "decision_question": "Does it test the risk it named, itself or through a reviewer briefed on it?"
+}

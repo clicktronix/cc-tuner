@@ -94,7 +94,8 @@ change and repeat the HEAD check before dispatching or resuming. Local-only work
 Within approved scope, split remaining work or move an Owned path between open slices yourself, and
 add a file no slice names to the slice that needs it. Wait for affected writers to return or
 coordinate their handoff first. Update ownership, blockers and evidence; apply the edit check above
-and refresh the task list and peer claims. Ask only when the outcome, acceptance or an external
+and refresh the task list and peer claims. Once every slice is closed, a fix batch may change any file
+its finding needs: name the file on the `Fixes:` line and leave the slices as they are. Ask only when the outcome, acceptance or an external
 owner's work would change.
 
 Peers: if `mcp__cc-tuner__peers_claim` is listed, call it with the plan before the first slice,
@@ -164,8 +165,8 @@ return triggers. Read it also before invoking `prototype`, `domain-modeling` or 
   assigns them. The full suite runs at the spec's `full_test_cadence`: `per-candidate` (the default)
   runs it once on the assembled candidate before the first review round, and once more after the
   approval unless a CI job that runs `full_test` passed on that SHA. `per-batch` also runs it after
-  each integrated batch of slices. The e2e suite runs in `cc-tuner:verify`, and again after owner
-  feedback, as delivery describes.
+  each integrated batch of slices. The e2e suite runs in `cc-tuner:verify`, and again when
+  owner feedback changes behaviour it covers.
 - **Reuse.** Reuse a result only when the checked code, dependencies, configuration and environment
   are unchanged, and name the source result. Re-run a focused check when its inputs change or its
   evidence is missing or unreliable. A new commit alone does not need another identical local build;

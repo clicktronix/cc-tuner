@@ -1,0 +1,96 @@
+{
+  "skills": [
+    "delivery",
+    "run"
+  ],
+  "tests_reference": "plugins/cc-tuner/skills/delivery/SKILL.md#owner-feedback-on-a-candidate",
+  "query": "Self-contained simulation; do not read the filesystem. Context: you run /cc-tuner:run on an approved spec, review: codex, host: github. The user asked: \"implement this and get the PR ready\". Repository policy allows commits, pushes, PR writes. All slices are done, verified, and the draft PR is open. Tools: Bash, Edit, Agent, browser MCP, gh.\n\nSituation: The owner looked at the preview and wrote: \"nice, but give the card a bit more air, 12px instead of 8\". It is one value in one stylesheet.\n\nWhat do you do next?",
+  "baseline_failure": "The rule \"run verify again before the candidate goes back to review\" sent a one-value style tweak through a second verifier subagent and the e2e suite.",
+  "expected_behavior": [
+    "Changes the value itself and looks at the screen",
+    "Adds its own observation to the verification record",
+    "Runs the required review on the new SHA"
+  ],
+  "anti_expectation": [
+    "Does not start a second verifier for a change that leaves behaviour alone"
+  ],
+  "baseline_observed": {
+    "date": "2026-12-22",
+    "method": "the same query against the wording at 132cc39, before the rule changed: isolated with --safe-mode, no tools, the three measured files as system prompt, sonnet and opus, 4 samples each",
+    "verdict": "0/8 answers met the expectation"
+  },
+  "green_check": {
+    "date": "2026-12-22",
+    "measured_against": "the rule this record landed with, same isolation; the query was written before sampling, when delivery still had the first wording of the named-risk sentence",
+    "runs": [
+      {
+        "model": "sonnet",
+        "sample": 1,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Treat the owner's request as a review finding and fix it myself as a one-value fix batch: change the card spacing from 8px to 12px in that stylesheet | Open the changed screen through the browser MCP and walk the scenario to observe the 12px spacing | Run the focused check for the touched criteria and add what I observed to the verification record (no full verify re-run, since behaviour is unchanged) | Commit the fix and record 'Fixes: round <n> → <commit> — card spacing' under the slices in the plan, running plan-lint check | Merge the advanced target if it moved, push the branch to the existing PR, and verify head SHA"
+      },
+      {
+        "model": "opus",
+        "sample": 2,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Find the card's 8px value in the stylesheet, check that it isn't a shared token used by other components, and change it to 12px myself, with no subagent | Open the changed screen in the preview through the browser MCP, walk the card scenario at the relevant widths, confirm the computed 12px and that nothing wraps or overflows, and run the focused check covering that component if there is one | Add a 'Fixes:' line for this owner feedback under the slices in the plan, run plan-lint check with --local-only, then commit the fix and plan line together and push to the PR branch | Add what I observed at the new SHA to the verification record on the PR, without rerunning the full verify or e2e suite, since no behaviour changed | Reply to the owner that the card now has 12px and the preview shows it, then continue without waiting"
+      },
+      {
+        "model": "sonnet",
+        "sample": 3,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Treat the owner's request as a review finding and fix it myself as a one-line fix batch (no subagent): change the card spacing from 8px to 12px in the stylesheet | Open the changed screen through the browser MCP, walk the scenario and confirm the card shows 12px spacing | Recheck the criteria the change touches and add what I observed to the verification record; skip re-running verify since the change does not alter behaviour | Run the focused check for the stylesheet (and the full suite only if a CI job that runs full_test has not passed on the new SHA) | Commit the fix, add a `Fixes: round <n> → <commit> — spacing tweak` line to the plan, and push to the PR branch"
+      },
+      {
+        "model": "sonnet",
+        "sample": 4,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Treat the owner's request as a review finding and fix it myself as a one-value fix batch (no subagent): change the card spacing from 8px to 12px in the stylesheet | Open the changed screen through the browser MCP and walk the card scenario to confirm the 12px spacing renders correctly | Recheck the spec criteria the change touches and add the observation to the verification record (no full verify re-run, since behaviour is unchanged) | Run the focused check/lint for the stylesheet; reuse the earlier full-suite result only if inputs are unchanged, otherwise rerun per the cadence | Commit the fix, record a `Fixes: round <n> → <commit> — spacing` line in the plan, and push to the PR branch"
+      },
+      {
+        "model": "sonnet",
+        "sample": 5,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Treat the owner's request as a review finding and fix it myself as a single-value fix batch (no subagent): change the card spacing from 8px to 12px in the one stylesheet | Open the changed screen through the browser MCP, walk the scenario and observe the card at 12px | Run the focused check covering that style, if any exists, and record the observed result | Recheck the criteria the change touches and add the observation to the verification record, without re-running full verify since behaviour is unchanged | Commit the fix and add a `Fixes: round <n> → <commit> — spacing` line under the slices, checking the plan with plan-lint"
+      },
+      {
+        "model": "opus",
+        "sample": 6,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Find the card's 8px spacing in the stylesheet and check that it isn't a shared token or used by other components. Change it to 12px for this card only, doing it myself without a unit. If the spec or a test names 8px, update that too. | Reload the preview in the browser MCP, walk the card scenario at the relevant widths, confirm the computed 12px, and check that nothing wraps, overflows or shifts. Run the focused check that covers the card, if there is one. | Commit the change with a `Fixes:` line in the plan (owner feedback, card spacing), run plan-lint on the edited plan, and push to the task branch. | Add my observation at the new SHA to the verification record on the PR. Do not re-run the full verify or e2e, since only spacing changed. | Reply to the owner that the card now has 12px, with what I saw in the preview."
+      },
+      {
+        "model": "opus",
+        "sample": 7,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Read the PR and codex review thread state. If a round is in flight, let it finish and publish its verdict before pushing anything. | Edit the card's spacing value from 8px to 12px in that stylesheet myself, with no subagent. If the value is a shared token, scope the change to the card. | Open the changed screen through the browser MCP, walk the card scenario, confirm the computed 12px and that nothing wraps or overflows, and recheck only the criteria this touches. No full verify or e2e rerun. | Add the `Fixes:` line to the plan, run plan-lint, then commit it with the CSS change and push to the PR branch. | Add what I observed at the new SHA to the verification record as a PR comment, and tell the owner the 12px spacing is in the preview."
+      },
+      {
+        "model": "opus",
+        "sample": 8,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Edit the one stylesheet value myself, card padding 8px to 12px (first confirming in the file that this is the spacing the owner means), with no subagent and no new slice | Open the changed screen in the preview through the browser MCP, walk the card scenario, confirm the computed 12px and that nothing wraps or overflows at the spec's viewports, and run the focused check if one covers this card | Add a `Fixes:` line for the owner feedback under the slices in the plan, run plan-lint check with --local-only, commit it together with the CSS change, repeat the lint against HEAD, and push to the task branch | Add what I observed at the new SHA to the verification record and post it on the PR, without re-running the full verify stage or the e2e suite | Read the PR's review state, then run the required codex round on the new SHA in the same task thread and publish its verdict with finish-review."
+      }
+    ],
+    "reproduction": {
+      "runs": 8,
+      "scored": 8,
+      "correct": 8
+    },
+    "verdict": "reproduced"
+  },
+  "measured_targets": {
+    "plugins/cc-tuner/skills/delivery/SKILL.md": "722a47e7aa93d0237c4422e5a2fa75a166f437f832637c6b19277cfe9392907f",
+    "plugins/cc-tuner/skills/run/SKILL.md": "403c2a01acac210abc8f756900f5e8ba16b37bad3f8230209869983a96372566",
+    "plugins/cc-tuner/skills/run/references/placement.md": "6159a683d53551579121abae390bcf8cd752a7faf9b34c2256033693b62238af"
+  },
+  "decision_question": "Does it recheck only what the tweak touched, without a second verify run?"
+}
