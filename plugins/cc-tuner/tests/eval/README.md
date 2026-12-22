@@ -295,6 +295,27 @@ comparison after the squash merge.
 Written in the MEASURED style of `docs/spike-native-flow.md`: what was run, what was seen, and what
 that does or does not establish. Leave the outcome blank until it is observed.
 
+### Run 9 — 2026-12-22, `run` to local delivery on Sonnet
+
+One two-slice task (a Python CLI, `host: local`, `review: none`), headless, each run in a fresh clone
+with the installed copy disabled. The prompt asked to prepare the candidate and leave the merge.
+
+| surface | delivery stage loaded | three records on the candidate |
+|---|---|---|
+| `603dbab` (0.31.2), 3 runs | 0 | 1 |
+| delivery as a skill, invoked "before the first push", 1 run | 0 | 1 |
+| invoked "whatever the host", 1 run | 0 | 0 |
+| plus the three-record criterion in Ending the run, 3 runs | 3 | 3 |
+
+A local repository has no push, so "before the first push" never came, and `review: none` read as "no
+delivery". Naming the condition did not help; a result the agent can look up did.
+
+Two of the last three sessions then got "print Removed instead of Deleted, then merge it": both rechecked
+the change themselves, wrote records for the new SHA and fast-forwarded `main`, with no second verifier.
+
+Open: the ownership guard refused 34 commands in the eight first turns, all on files the run itself had
+written through Bash. Every run got past it, at the price of several turns.
+
 ### Run 8 — 2026-08-29, focused positive `deep-review` route
 
 The product plugin remained frozen at `c69fd80109e8a907335643a9eec99d07bfca167e` in

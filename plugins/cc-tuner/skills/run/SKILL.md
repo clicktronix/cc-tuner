@@ -208,12 +208,18 @@ For `--local-only`, finish the local handoff after verification. Review the comp
 against the spec and repository rules yourself when delegated reviewers are unavailable or outside
 the task's permissions. Record the findings locally and leave committed-candidate review pending.
 
-For a committed candidate, invoke `cc-tuner:delivery` with the Skill tool before the first push and
-again on resuming delivery. Run it in this session: it needs the spec, the review thread and the
-verifier's file. [Its route](../delivery/SKILL.md) goes through review, verdict, DoD and the last
-authorized step. Changes the owner asks for on a candidate go there too.
+For a committed candidate, invoke `cc-tuner:delivery` with the Skill tool once the candidate is
+verified, whatever the host, also when the owner keeps the merge: delivery holds the review and the
+records, and stops before what is reserved. `review: none` waives the second provider, not this stage.
+Invoke it again on resuming delivery and when the owner answers with a change or a merge request. Run it
+in this session: it needs the spec, the review thread and the verifier's file.
+[Its route](../delivery/SKILL.md) goes through review, verdict, DoD and the last authorized step.
 
 ## Ending the run
+
+A committed candidate is ready to hand over or merge when its SHA has three records where its route
+keeps them: the verification, the review verdict and the CI result. Look for them before the final
+answer and run the stage whose record is missing.
 
 Before every final answer — after the merge, at the handoff before it, or on a block — stop what this
 run started, as [runtime-cleanup.md](references/runtime-cleanup.md) says: TaskStop each background task, close the browser

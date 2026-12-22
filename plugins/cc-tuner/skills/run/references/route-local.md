@@ -1,7 +1,7 @@
 # Delivery route: local
 
-`/cc-tuner:run` follows this file at Delivery for a `host: local` spec: a repository with
-no remote and no pull request. No script checks these steps for you, so run every one, in order: verify, review, verdict, CI,
+`/cc-tuner:delivery` follows this file for a `host: local` spec: a repository with no remote and no pull
+request. This file gives the host's commands; delivery's own route says which review runs. No script checks these steps for you, so run every one, in order: verify, review, verdict, CI,
 merge. The candidate is a branch tip, and nothing here pushes, fetches or pulls: the target is
 `refs/heads/<target>`.
 

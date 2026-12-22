@@ -1,6 +1,7 @@
 # Delivery route: GitLab
 
-`/cc-tuner:run` follows this file at Delivery for a `host: gitlab` spec, in place of `merge.sh`.
+`/cc-tuner:delivery` follows this file for a `host: gitlab` spec, in place of `merge.sh`. This file gives
+the host's commands; delivery's own route says which review runs.
 No script checks these steps for you, so run every one, in order: verify, review, verdict, CI, pinned merge.
 
 A failing step is a stop: fix its cause or hand over to the user, never edit or skip this route to get past
