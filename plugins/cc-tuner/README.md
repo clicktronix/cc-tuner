@@ -237,7 +237,8 @@ Stops:
 - Losing files this session did not make, peer or not: `reset --hard`, `clean`, `restore`,
   `checkout -- <path>`, `stash`, `rm -r` or `worktree remove` of their checkout, `rm -r` of a directory
   with another session's uncommitted files.
-- With a live peer: staging or committing such files (`add -A`, `commit -a`).
+- With a live peer: staging or committing such files (`add -A`, `commit -a`), unless they changed during
+  this session's own Bash calls while no call of the peer ran.
 - Commit, push or PR while HEAD is not the branch this session was last on; the ack makes HEAD that branch.
 - A peer's branch or worktree deleted, its branch force-pushed, its process killed, a stash entry not this
   session's dropped.
@@ -249,13 +250,17 @@ Stops:
 Notes:
 
 - With no live peer: files a staging or committing step takes that this session did not make.
+- With a live peer, once an hour: files such a step takes that only the times of the calls show to be this
+  session's.
 - An edit of a changed file this session did not make; an edit, `>` or `rm` on a file a peer edited; an edit
   where a peer writes or of a path it claimed; a branch switch where a peer's cwd is.
 - Once a session, `the peers guard is inactive (…)`: it failed, or could not read the process list or a
   checkout.
 
 Direct edits identify a writer. For Bash, the guard infers ownership from a file's `ctime` during
-a saved command interval while no peer is writing. An editor save during a build can look like the
+a saved command interval while no peer is writing. Once a peer has written in the checkout, that holds
+only for staging and committing, and only for a file no peer's call overlaps; a discard asks for direct
+edits. An editor save or a peer's background task during a build can look like the
 build's edit, including after resume. Inspect the actual diff before discarding or staging it.
 
 For a Bash stop, the reason names the action and its `CC_TUNER_ACK=<key>`. The acknowledgement

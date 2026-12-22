@@ -1494,6 +1494,57 @@ test('guard: once another session writes in the checkout, the session owns only 
   expect((await me.bash(o, 'git reset --hard')).decision, 'a-first-touch-next-to-a-live-writer-is-mixed').toBe('stop')
 })
 
+test('guard: next to another session, staging or committing what changed during its own calls alone is a note, and discarding it still stops', async () => {
+  const beside = async () => {
+    const { m, session } = machine()
+    const r = m.repo('/w/r')
+    const [me, peer] = [session('me'), session('peer')]
+    await me.bash(r, 'git status')
+    m.advance(5)
+    await call(peer, r, ['make gen'], () => changeIn(m, r, 'b.txt'))
+    m.advance(5)
+    return { m, r, me, peer }
+  }
+  const { m, r, me, peer } = await beside()
+  await call(me, r, ['prettier --write a.txt'], () => changeIn(m, r, 'a.txt'))
+  m.advance(5)
+  const first = await me.bash(r, 'git commit a.txt -m m')
+  expect(first.decision, 'its-own-calls-made-it').toBe('note')
+  for (const part of ['a.txt', "this session's own calls", `pid ${peer.pid}`]) expect(first.reason, 'the-note-names-the-file-and-the-neighbour').toContain(part)
+  expect(first.reason, 'a-note-asks-for-no-ack').not.toContain('CC_TUNER_ACK')
+  expect((await me.bash(r, 'git add a.txt', then('git commit -m m'))).decision, 'said-once-an-hour').toBe('allow')
+  const all = await me.bash(r, 'git add -A')
+  expect(all.decision, 'the-neighbours-file-still-stops').toBe('stop')
+  expect(all.reason).toContain('b.txt')
+  expect(all.reason).not.toContain('a.txt')
+  for (const c of ['git restore a.txt', 'git stash', 'git reset --hard']) expect((await me.bash(r, c)).decision, `a-discard-still-stops: ${c}`).toBe('stop')
+  m.end(peer.pid)
+  expect((await me.bash(r, 'git commit a.txt -m m')).decision, 'no-neighbour-left-to-name').toBe('allow')
+
+  for (const [label, during] of [
+    ['a call of both ran then', async (w: Awaited<ReturnType<typeof beside>>, write: () => Promise<unknown>) => { const v = await w.peer.before(w.r, 'make gen'); await write(); await w.peer.after(w.r, ['make gen'], v.seen) }],
+    ['the neighbour\'s call still runs', async (w: Awaited<ReturnType<typeof beside>>, write: () => Promise<unknown>) => { await w.peer.before(w.r, 'make gen'); await write() }],
+    ['the neighbour edited it', async (w: Awaited<ReturnType<typeof beside>>, write: () => Promise<unknown>) => { await write(); await w.peer.edited(w.r, `${w.r}/o.txt`) }],
+    ['the neighbour\'s record does not say which calls run', async (w: Awaited<ReturnType<typeof beside>>, write: () => Promise<unknown>) => { await write(); w.m.edit('peer', x => { delete x.open }) }],
+  ] as const) {
+    const w = await beside()
+    await during(w, () => call(w.me, w.r, ['prettier --write o.txt'], () => changeIn(w.m, w.r, 'o.txt')))
+    w.m.advance(5)
+    expect((await w.me.bash(w.r, 'git commit o.txt -m m')).decision, `no single author: ${label}`).toBe('stop')
+  }
+  const w = await beside()
+  await w.peer.before(w.r, 'make gen')
+  w.m.advance(3601)
+  await call(w.me, w.r, ['prettier --write late.txt'], () => changeIn(w.m, w.r, 'late.txt'))
+  w.m.advance(5)
+  expect((await w.me.bash(w.r, 'git commit late.txt -m m')).decision, 'a-call-that-never-reported-its-end-counts-for-an-hour').toBe('note')
+  // What changed between its calls is nobody's, a neighbour or not.
+  w.m.advance(5)
+  changeIn(w.m, w.r, 'user.txt')
+  w.m.advance(5)
+  expect((await w.me.bash(w.r, 'git commit user.txt -m m')).decision, 'changed-between-its-calls').toBe('stop')
+})
+
 test('guard: a writer mark is the time the call is let through, not the time its check began', async () => {
   const { m, session } = machine()
   const r = m.repo('/w/r')

@@ -13,7 +13,7 @@ import type { EngineInterface } from 'claude-code'
 // it was gone is not its own, what its calls change from then on is. `/clear` drops acks, claims and the run record.
 //
 //   {v: 1, session_id, pid, start, seen, claims: {<plan>: {repo, paths}}, acks: {<key>: <epoch>}, kept: [{id, key, top}],
-//    checkouts: {<toplevel>: {repo, expected, writer, paths}}, stashes: [<sha>], runs: [<plan>]}
+//    checkouts: {<toplevel>: {repo, expected, writer, paths}}, stashes: [<sha>], runs: [<plan>], calls: [[<ms>, <ms>]], open: [<ms>]}
 //
 // kept are the shared-resource tasks this process started: /clear leaves them running, and so does a reload of the module.
 // repo is the git common directory, so worktrees of one repository share it. expected is the branch at
@@ -67,6 +67,8 @@ export interface Rec {
   checkouts: Record<string, Checkout>
   // The session's own Bash calls that may write, as [start ms, end ms], newest last.
   calls?: [number, number][]
+  // When each of them that has not ended began. Absent in a record from before it: which calls run there is not known.
+  open?: number[]
   // The stash entries this session's calls made, by commit, newest last.
   stashes?: string[]
   // The plans this session runs (their real paths), one per checkout of a shared task: each added by peers_claim, kept
@@ -113,6 +115,8 @@ const DAY = 24 * 3600
 const ACK_TTL = 30 * 60
 const NOTE_TTL = 3600
 const WRITER_WINDOW = 2 * 3600
+// How long a call that never reported its end (an interrupted one) counts as still running, in ms.
+const OPEN_MS = 3600_000
 // How many of its own calls a session remembers, how many of its stash entries, and how many files already changed at
 // a first touch: past that the record would grow with the tree, so nothing is inferred there.
 const CALLS = 200
@@ -386,6 +390,7 @@ function valid(r: unknown): r is Rec {
       && (c.found === undefined || (strings(c.found) && typeof c.since === 'number')) && (c.mixed === undefined || typeof c.mixed === 'boolean')
       && (c.away === undefined || typeof c.away === 'boolean'))
     && (r.calls === undefined || (Array.isArray(r.calls) && r.calls.every(c => Array.isArray(c) && c.length === 2 && c.every(n => typeof n === 'number'))))
+    && (r.open === undefined || (Array.isArray(r.open) && r.open.every(n => typeof n === 'number')))
     && (r.stashes === undefined || strings(r.stashes)) && (r.run === undefined || typeof r.run === 'string') && (r.runs === undefined || strings(r.runs))
 }
 
@@ -866,14 +871,14 @@ export class Peers {
       found = same.find(([, t]) => !live.has(t))
       // What changed while the session was gone is not its own: each checkout is looked at again when it is next touched.
       if (found !== undefined) {
-        Object.assign(found[1], { pid, start, kept: [] })
+        Object.assign(found[1], { pid, start, kept: [], open: [] })
         for (const co of Object.values(found[1].checkouts)) co.away = true
       }
     }
     if (found !== undefined) return found
     const base = (sid ?? '').replace(/[^A-Za-z0-9_.-]/g, '_').replace(/^\.+/, '') || `p${pid}`
     const name = recs.has(`${base}.json`) ? `${base}-${pid}.json` : `${base}.json`
-    const r: Rec = { v: 1, session_id: sid, pid, start, seen: this.now(), claims: {}, acks: {}, kept: [], checkouts: {} }
+    const r: Rec = { v: 1, session_id: sid, pid, start, seen: this.now(), claims: {}, acks: {}, kept: [], checkouts: {}, open: [] }
     recs.set(name, r)
     return [name, r]
   }
@@ -1311,9 +1316,12 @@ export class Peers {
       if (ev.phase === 'before') verdict = await new Guard(this, recs, bad, name, r, pid, here, now).judge(ev, plan, target)
       const seen: Record<string, string> = {}
       if (ev.phase === 'before' && ev.tool === 'Bash' && verdict.decision !== 'stop' && plan.some(p => p.writes && p.at !== undefined)) {
-        seen[CALL] = String(this.ms())
+        const began = this.ms()
+        seen[CALL] = String(began)
+        r.open = [...(r.open ?? []).filter(s => began - s < OPEN_MS), began]
       }
       const opened = Number(ev.seen?.[CALL])
+      if (ev.phase === 'after' && ev.tool === 'Bash' && r.open?.includes(opened)) r.open.splice(r.open.indexOf(opened), 1)
       if (ev.phase === 'after' && ev.tool === 'Bash' && ev.ok !== false && Number.isFinite(opened)) {
         (r.calls ??= []).push([opened, ended])
         r.calls.splice(0, Math.max(0, r.calls.length - CALLS))
@@ -1763,21 +1771,38 @@ class Guard {
     return this.r.checkouts[top]?.paths ?? []
   }
 
+  // The files of the step in hand that only the times of the calls show to be this session's, next to another session.
+  private beside: string[] = []
+
+  // Whether another session that ever wrote in the checkout had a Bash call running at a moment (ms), as its record tells.
+  // A record that cannot tell (from before `open`, or whose oldest calls were dropped) counts as running.
+  private running(top: string): (t: number) => boolean {
+    const theirs = [...this.recs].filter(([n, r]) => n !== this.name && (r.checkouts[top]?.writer ?? null) !== null).map(([, r]) => r)
+    return t => theirs.some(({ open, calls = [] }) => open === undefined || open.some(s => t >= s && t - s < OPEN_MS)
+      || calls.some(([s, e]) => t >= s && t <= e) || (calls.length >= CALLS && t < calls[0]![0]))
+  }
+
   // Whether a changed file is someone else's. This session's own are the paths it edited and, in a checkout no other
   // session writes in, the files whose inode last changed inside one of its own Bash calls; a file already changed when
   // it came never is. Anything changed between its calls (the user, a tool left running, a copy that kept old times) is not.
-  private async others(at: Where, changed: readonly [string, string, string][]): Promise<(f: string) => boolean> {
+  // Next to another session such a file is its own only for a step that keeps every file (`keeps`), and only when no call of
+  // the other ran then: a background task of the other still can have made it, so the step says so.
+  private async others(at: Where, changed: readonly [string, string, string][], keeps = false): Promise<(f: string) => boolean> {
     const top = at[0]
+    this.beside = []
     const [mine, found] = [this.own(top), this.r.checkouts[top]?.found]
     const edited = [...this.recs].filter(([n]) => n !== this.name).flatMap(([, r]) => r.checkouts[top]?.paths ?? [])
-    const calls = this.r.checkouts[top]?.mixed ? [] : this.r.calls ?? []
+    const mixed = this.r.checkouts[top]?.mixed === true
+    const calls = mixed && !keeps ? [] : this.r.calls ?? []
+    const taken = mixed ? this.running(top) : () => false
     const made = new Set<string>()
     if (found !== undefined && calls.length > 0) {
       const maybe = changed.filter(([x, y, f]) => !owns(mine, f) && !owns(found, f) && !owns(edited, f) && x !== 'D' && y !== 'D').map(([, , f]) => f)
       const times = maybe.length === 0 ? [] : await this.p.ctimes(maybe.map(f => join(top, f)))
       // Windows are whole milliseconds and file times finer, so a file time counts by the millisecond it falls in.
-      maybe.forEach((f, i) => { const t = times[i]; if (t !== undefined && calls.some(([s, e]) => Math.floor(t) >= s && Math.floor(t) <= e)) made.add(f) })
+      maybe.forEach((f, i) => { const t = Math.floor(times[i] ?? NaN); if (calls.some(([s, e]) => t >= s && t <= e) && !taken(t)) made.add(f) })
     }
+    if (mixed) this.beside = [...made]
     return f => !owns(mine, f) && !made.has(f)
   }
 
@@ -1788,16 +1813,18 @@ class Guard {
 
   // The changed files of a checkout this session did not edit, within the paths a command reaches.
   // `into` is a commit about to be checked out over the tree: the untracked files its tree holds are overwritten too.
-  private async foreign(at: Where, kinds: string, specs: readonly string[] | undefined, d: string, into?: string): Promise<string[] | undefined> {
+  private async foreign(at: Where, kinds: string, specs: readonly string[] | undefined, d: string, into?: string, keeps = false): Promise<string[] | undefined> {
     const top = at[0]
     const reach = specs === undefined || specs.some(unresolved) ? undefined : await Promise.all(specs.map(async x => relpath(await this.p.real(join(d, x)), top)))
     const changed = await this.p.status(at, this.staged.get(top) ?? [])
     if (changed === undefined) return undefined
-    const theirs = await this.others(at, changed)
-    const lost = changed
+    const theirs = await this.others(at, changed, keeps)
+    const reached = changed
       .filter(([x]) => !((kinds === 'tracked' && x === '?') || (kinds === 'untracked' && x !== '?') || (kinds === 'staged' && ' ?'.includes(x))))
       .map(([, , f]) => f)
-      .filter(f => theirs(f) && (reach === undefined || reach.some(x => covers(x, f))))
+      .filter(f => reach === undefined || reach.some(x => covers(x, f)))
+    const lost = reached.filter(theirs)
+    this.beside = this.beside.filter(f => reached.includes(f))
     const loose = into === undefined ? [] : changed.filter(([x, , f]) => x === '?' && theirs(f) && !lost.includes(f)).map(([, , f]) => f)
     if (loose.length === 0) return lost
     const tree = await this.p.tree(top, into!)
@@ -1824,18 +1851,22 @@ class Guard {
   }
 
   // A step that stages or commits keeps every file, so with no live peer it runs and the files it takes that this
-  // session did not make are a note; one that discards them stops whoever is around.
+  // session did not make are a note; one that discards them stops whoever is around. Next to a peer, files that changed
+  // during this session's own calls alone are staged and committed with a note, once an hour in a checkout.
   private async lose(at: Where, d: string, label: string, action: string, verb: string, kinds: string, specs?: readonly string[], into?: string) {
     const top = at[0]
     const keeps = verb === 'commit' || verb === 'stage'
     if (!keeps) this.configured(top, label)
-    const files = await this.foreign(at, kinds, specs, d, into)
+    const files = await this.foreign(at, kinds, specs, d, into, keeps)
     if (files === undefined) {
       if (keeps) this.inactive = this.unreadable(top)
       else this.unread(top, label, verb)
     } else if (files.length > 0) {
       if (keeps && (await this.peers(at)).length === 0) this.note(`\`${label}\` ${verb}s ${listing(files)}, which this session did not make.`)
       else await this.foreignStop(action, top, files, `\`${label}\` would ${verb} ${listing(files)} in ${top}`)
+    } else if (this.beside.length > 0) {
+      const [near] = (await this.peers(at)).flatMap(([r, cos]) => cos.filter(([t]) => t === top).map(([, co]) => who(r, co)))
+      if (near !== undefined) this.once(`beside:${top}`, `\`${label}\` ${verb}s ${listing(this.beside)}, changed during this session's own calls; ${near} works here too, so check the diff.`)
     }
   }
 

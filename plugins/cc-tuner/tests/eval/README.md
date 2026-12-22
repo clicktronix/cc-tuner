@@ -313,8 +313,12 @@ delivery". Naming the condition did not help; a result the agent can look up did
 Two of the last three sessions then got "print Removed instead of Deleted, then merge it": both rechecked
 the change themselves, wrote records for the new SHA and fast-forwarded `main`, with no second verifier.
 
-Open: the ownership guard refused 34 commands in the eight first turns, all on files the run itself had
-written through Bash. Every run got past it, at the price of several turns.
+The ownership guard refused 34 commands in the eight first turns. The session that drove these runs had
+prepared the clones, so it counted as a live neighbour that wrote there, and the guard then stopped
+inferring who made a file from the times of the calls. Alone in its checkout (records in a directory of
+its own) the same task met no refusal. With a real neighbour, one session that wrote a file and stayed
+open, the old guard refused 4 commands in one run and the one that compares both sessions' calls none in
+two; the neighbour's file stayed out of every commit.
 
 ### Run 8 — 2026-08-29, focused positive `deep-review` route
 
