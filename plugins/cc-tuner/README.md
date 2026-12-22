@@ -258,7 +258,8 @@ Notes:
   checkout.
 
 Direct edits identify a writer. For Bash, the guard infers ownership from a file's `ctime` during
-a saved command interval while no peer is writing. Once a peer has written in the checkout, that holds
+a saved command interval while no peer is writing; a deleted or moved file is dated by the directory it
+left, and a worktree this session's own command made is judged the same way from the start. Once a peer has written in the checkout, that holds
 only for staging and committing, and only for a file no peer's call overlaps; a discard asks for direct
 edits. An editor save or a peer's background task during a build can look like the
 build's edit, including after resume. Inspect the actual diff before discarding or staging it.

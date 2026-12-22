@@ -71,6 +71,8 @@ class Machine {
   advance(seconds: number) { this.clock += seconds * 1000 }
   // What `$(cat file)` gives in the shell: the text without its trailing newlines.
   cat(p: string) { return (this.files.get(p)?.text ?? '').replace(/\n+$/, '') }
+  // A file deleted or moved away: only the directory it left says when.
+  remove(p: string) { this.files.delete(p); this.dirTimes.set(p.slice(0, p.lastIndexOf('/')), this.at(p)) }
   drop(dir: string) {
     for (const p of [...this.files.keys()]) if (p.startsWith(`${dir}/`)) this.files.delete(p)
     this.dirs.delete(dir)
@@ -168,7 +170,8 @@ class Machine {
     const [cmd, ...a] = argv
     if (cmd === '/bin/sh' && a[1] === 'echo $PPID') return { stdout: `${pid}\n` }
     if (cmd === '/bin/sh' && a[1]?.includes('%Fc')) {
-      return { stdout: a.slice(3).map(f => { const x = this.files.get(f); return x === undefined ? '-' : String((x.ctimeMs ?? x.mtimeMs) / 1000) }).join('\n') + '\n' }
+      const time = (f: string) => { const x = this.files.get(f); return x === undefined ? this.dirTimes.get(f) : x.ctimeMs ?? x.mtimeMs }
+      return { stdout: a.slice(3).filter(f => time(f) !== undefined).map(f => `${time(f)! / 1000} ${f}\n`).join('') }
     }
     if (cmd === 'ps') return { stdout: this.ps(a.includes('-p') ? a[a.indexOf('-p') + 1]!.split(',').map(Number) : undefined) }
     if (cmd === 'git' && a[2] === 'status') {
@@ -1492,6 +1495,111 @@ test('guard: once another session writes in the checkout, the session owns only 
   await call(me, '/w/r', [at(o, 'npm test')], () => { changeIn(m, o, 'out.txt'); m.end(peer.pid); m.advance(60) })
   m.advance(120)
   expect((await me.bash(o, 'git reset --hard')).decision, 'a-first-touch-next-to-a-live-writer-is-mixed').toBe('stop')
+})
+
+const deleteIn = (m: Machine, top: string, ...files: string[]) => {
+  for (const f of files) { m.remove(`${top}/${f}`); m.dirty(top, ` D ${f}`) }
+}
+
+test('guard: a file this session deleted or moved is its own by the directory it left, and one deleted between its calls is not', async () => {
+  const { m, session } = machine()
+  const r = m.repo('/w/r')
+  const me = session('me')
+  m.put(`${r}/src/old.ts`, 'x')
+  m.put(`${r}/docs/gone.md`, 'x')
+  await me.bash(r, 'git status')
+  m.advance(5)
+  await call(me, r, ['bun move.ts'], () => { deleteIn(m, r, 'src/old.ts'); changeIn(m, r, 'lib/new.ts') })
+  m.advance(5)
+  for (const c of ['git add -A', 'git commit -qam x', 'git restore .', 'git reset --hard']) expect((await me.bash(r, c)).decision, `moved-by-its-own-call: ${c}`).toBe('allow')
+  m.advance(5)
+  deleteIn(m, r, 'docs/gone.md')
+  m.advance(5)
+  const v = await me.bash(r, 'git reset --hard')
+  expect(v.decision, 'deleted-between-its-calls').toBe('stop')
+  expect(v.reason).toContain('docs/gone.md')
+  expect(v.reason).not.toContain('old.ts')
+})
+
+test('guard: a directory deleted with its files is dated by the nearest one left', async () => {
+  const { m, session } = machine()
+  const r = m.repo('/w/r')
+  const me = session('me')
+  await me.bash(r, 'git status')
+  m.advance(5)
+  await call(me, r, ['rm-tree'], () => { m.dirty(r, ' D a/b/c.ts'); m.dirTimes.set(`${r}/a`, m.clock + 0.1) })
+  m.advance(5)
+  expect((await me.bash(r, 'git reset --hard')).decision).toBe('allow')
+})
+
+test('guard: many files changed by one call are its own, read a few hundred to a process', async () => {
+  const { m, session } = machine()
+  const r = m.repo('/w/r')
+  const me = session('me')
+  await me.bash(r, 'git status')
+  m.advance(5)
+  await call(me, r, ['codemod'], () => {
+    const files = Array.from({ length: 2600 }, (_, i) => `src/f${i}.ts`)
+    for (const f of files) m.put(`${r}/${f}`, 'x')
+    m.dirty(r, ...files.map(f => ` M ${f}`))
+  })
+  m.advance(5)
+  m.ran.length = 0
+  expect((await me.bash(r, 'git add -A')).decision).toBe('allow')
+  const reads = m.ran.filter(x => x[2]?.includes('%Fc'))
+  expect(reads.length, 'one-process-for-many-files').toBeLessThanOrEqual(6)
+  for (const x of reads) expect(x[2], 'no-stat-per-file').not.toContain('for f')
+})
+
+test('guard: what a call wrote stays its own after hundreds of later calls, and calls that ran at once count as one', async () => {
+  const { m, session } = machine()
+  const r = m.repo('/w/r')
+  const me = session('me')
+  await me.bash(r, 'git status')
+  m.advance(5)
+  await call(me, r, ['codemod'], () => changeIn(m, r, 'a.ts'))
+  for (let i = 0; i < 400; i++) { m.advance(1); await me.bash(r, 'make x') }
+  expect((await me.bash(r, 'git reset --hard')).decision, 'four-hundred-calls-later').toBe('allow')
+  m.advance(1)
+  const before = m.rec('me').calls!.length
+  const open = []
+  for (let i = 0; i < 30; i++) { open.push(await me.before(r, 'make x')); m.advance(0.1) }
+  for (const v of open) { await me.after(r, ['make x'], v.seen); m.advance(0.1) }
+  expect(m.rec('me').calls!.length - before, 'parallel-calls-are-one-window').toBe(1)
+  m.advance(1)
+  changeIn(m, r, 'user.ts')
+  m.advance(1)
+  expect((await me.bash(r, 'git reset --hard')).decision, 'between-its-calls-stays-foreign').toBe('stop')
+})
+
+test('guard: a worktree this session made is judged by its own calls from the first touch, however much changed there', async () => {
+  const { m, session } = machine()
+  const r = m.repo('/w/r')
+  const me = session('me')
+  await me.bash(r, 'git status')
+  m.advance(5)
+  const many = Array.from({ length: 600 }, (_, i) => `src/f${i}.ts`)
+  await call(me, r, ['bash trial.sh'], () => { m.worktree(r, '/w/trial', 'trial'); changeIn(m, '/w/trial', ...many) })
+  m.advance(5)
+  expect((await me.bash(r, 'git worktree remove --force /w/trial')).decision, 'its-own-trial').toBe('allow')
+  await me.bash('/w/trial', 'git status')
+  expect((await me.bash('/w/trial', 'git reset --hard')).decision, 'its-own-trial-once-it-works-there').toBe('allow')
+  m.advance(5)
+  await call(me, r, ['bash trial.sh'], () => { m.worktree(r, '/w/shared', 'shared'); changeIn(m, '/w/shared', 'a.ts') })
+  const peer = session('peer')
+  m.advance(5)
+  const mine = await me.before(r, 'make slow')
+  await call(peer, '/w/shared', ['make gen'], () => changeIn(m, '/w/shared', 'b.ts'))
+  m.advance(1)
+  await me.after(r, ['make slow'], mine.seen)
+  m.end(peer.pid)
+  expect((await me.bash(r, 'git worktree remove --force /w/shared')).decision, 'another-session-worked-there').toBe('stop')
+  m.advance(5)
+  m.worktree(r, '/w/users', 'users')
+  m.advance(5)
+  await call(me, r, ['bash long.sh'], () => changeIn(m, '/w/users', 'a.ts'))
+  m.advance(5)
+  expect((await me.bash(r, 'git worktree remove --force /w/users')).decision, 'a-worktree-it-did-not-make').toBe('stop')
 })
 
 test('guard: next to another session, staging or committing what changed during its own calls alone is a note, and discarding it still stops', async () => {

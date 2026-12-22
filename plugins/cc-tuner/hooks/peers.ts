@@ -65,7 +65,7 @@ export interface Rec {
   v: 1; session_id: string | null; pid: number; start: string; seen: number
   claims: Record<string, { repo: string; paths: string[] }>; acks: Record<string, number>; kept: Kept[]
   checkouts: Record<string, Checkout>
-  // The session's own Bash calls that may write, as [start ms, end ms], newest last.
+  // The session's own Bash calls that may write, as [start ms, end ms] in order, those that ran at once as one.
   calls?: [number, number][]
   // When each of them that has not ended began. Absent in a record from before it: which calls run there is not known.
   open?: number[]
@@ -119,7 +119,7 @@ const WRITER_WINDOW = 2 * 3600
 const OPEN_MS = 3600_000
 // How many of its own calls a session remembers, how many of its stash entries, and how many files already changed at
 // a first touch: past that the record would grow with the tree, so nothing is inferred there.
-const CALLS = 200
+const CALLS = 1000
 const STASHES = 20
 const FOUND_MAX = 500
 const UNREAD_PS = 'could not read the process list'
@@ -127,8 +127,21 @@ const UNREAD_TOOL = 'cc-tuner: could not read the process list; try again shortl
 // Whether a writer's mark may be a write after this checkout's first touch. Marks are whole seconds: one taken in the
 // second before `since` may belong to a write after it.
 const wroteSince = (them: Checkout, me: Checkout) => them.writer !== null && me.since !== undefined && them.writer >= me.since - 1
-const CTIMES = 'if stat -f %Fc / >/dev/null 2>&1; then for f; do stat -f %Fc -- "$f" 2>/dev/null || echo -; done; ' +
-  'else for f; do stat -c %.9Z -- "$f" 2>/dev/null || echo -; done; fi'
+const CTIMES = '{ if stat -f %Fc / >/dev/null; then stat -f "%Fc %N" -- "$@"; else stat -c "%.9Z %n" -- "$@"; fi; } 2>/dev/null; :'
+const CTIMES_MAX = 500
+// Windows of calls in order, those that overlap joined: sessions run calls side by side, and one window says the same.
+const windows = (calls: readonly [number, number][]) => {
+  const out: [number, number][] = []
+  for (const [s, e] of [...calls].sort((x, y) => x[0] - y[0])) {
+    const last = out[out.length - 1]
+    if (last !== undefined && s <= last[1]) last[1] = Math.max(last[1], e)
+    else out.push([s, e])
+  }
+  return out.slice(-CALLS)
+}
+// Whether a time falls in one of the windows. They are whole milliseconds and file times finer, so a file time counts
+// by the millisecond it falls in.
+const within = (calls: readonly [number, number][], t: number | undefined) => t !== undefined && calls.some(([s, e]) => Math.floor(t) >= s && Math.floor(t) <= e)
 const CALL = '\u0000call'
 const STASH = '\u0000stash:'
 const IDLE = 8 * 3600
@@ -447,12 +460,28 @@ export class Peers {
   private now() { return Math.floor(this.w.now() / 1000) }
   ms() { return this.w.now() }
 
-  // The inode change time of each file in ms, read in one shell (a `stat` per file, so a missing one keeps the lines
-  // aligned): unlike the modification time, no tool can set it back.
-  async ctimes(files: readonly string[]): Promise<(number | undefined)[]> {
-    const r = await this.run(['/bin/sh', '-c', CTIMES, 'sh', ...files]).catch(() => undefined)
-    const lines = r?.exitCode === 0 ? r.stdout.split('\n') : []
-    return files.map((_, i) => { const t = Number(lines[i]); return lines[i] && Number.isFinite(t) ? t * 1000 : undefined })
+  // The inode change time in ms of each path that exists: unlike the modification time, no tool can set it back. One
+  // process reads hundreds: a process per file outlives the limit of `run` at about a thousand.
+  private async ctimes(paths: readonly string[]): Promise<Map<string, number>> {
+    const times = new Map<string, number>()
+    for (let i = 0; i < paths.length; i += CTIMES_MAX) {
+      const r = await this.run(['/bin/sh', '-c', CTIMES, 'sh', ...paths.slice(i, i + CTIMES_MAX)]).catch(() => undefined)
+      // What follows the last newline is empty, or a line cut off.
+      for (const line of r?.stdout.split('\n').slice(0, -1) ?? []) {
+        const at = line.indexOf(' ')
+        if (Number.isFinite(Number(line.slice(0, at)))) times.set(line.slice(at + 1), Number(line.slice(0, at)) * 1000)
+      }
+    }
+    return times
+  }
+
+  // When each changed file of a checkout last changed. One that is gone has no time of its own: the nearest directory
+  // left above it changed when it went.
+  async times(top: string, changed: readonly [string, string, string][]): Promise<(number | undefined)[]> {
+    const above = (f: string) => [...f.matchAll(/\//g)].map(m => join(top, f.slice(0, m.index))).reverse().concat(top)
+    const asked = changed.map(([x, y, f]) => [join(top, f), ...(x === 'D' || y === 'D' ? above(f) : [])])
+    const times = await this.ctimes([...new Set(asked.flat())])
+    return asked.map(ps => ps.map(p => times.get(p)).find(t => t !== undefined))
   }
 
   // A checkout of this session where another session wrote since it came, or where a live one ever wrote (its background
@@ -891,18 +920,31 @@ export class Peers {
     const [top, common] = at
     const co = r.checkouts[top]
     if (co === undefined) {
-      const [expected, changed] = [await this.branch(top), await this.status(at, [])]
-      r.checkouts[top] ??= { repo: common, expected, writer: null, paths: [], ...(changed && changed.length <= FOUND_MAX && { since: this.now(), found: changed.map(([, , f]) => f) }) }
+      const expected = await this.branch(top)
+      // In a worktree one of its own calls made, what its calls changed since is its own too.
+      const found = await this.strangers(at, [], await this.born(r, at) ? r.calls ?? [] : [])
+      r.checkouts[top] ??= { repo: common, expected, writer: null, paths: [], ...(found && found.length <= FOUND_MAX && { since: this.now(), found }) }
     } else if (co.away) {
       delete co.away
-      const changed = co.found === undefined ? undefined : (await this.status(at, []))?.map(([, , f]) => f)
-      const times = changed === undefined ? [] : await this.ctimes(changed.map(f => join(top, f)))
-      const own = (f: string, t: number | undefined) => owns(co.paths, f) || (t !== undefined && (r.calls ?? []).some(([s, e]) => Math.floor(t) >= s && Math.floor(t) <= e))
-      const found = changed === undefined ? undefined : [...new Set([...co.found ?? [], ...changed.filter((f, i) => !own(f, times[i]))])]
+      const strangers = co.found === undefined ? undefined : await this.strangers(at, co.paths, r.calls ?? [])
+      const found = strangers && [...new Set([...co.found ?? [], ...strangers])]
       if (found !== undefined && found.length <= FOUND_MAX) Object.assign(co, { since: this.now(), found })
       else { delete co.since; delete co.found }
     }
     return r.checkouts[top]!
+  }
+
+  // Whether one of this session's own calls made this worktree: its `.git` is a file, written once.
+  async born(r: Rec, [top, common]: Where): Promise<boolean> {
+    const git = join(top, '.git')
+    return common !== git && within(r.calls ?? [], (await this.ctimes([git])).get(git))
+  }
+
+  // The changed files of a checkout that are neither among `paths` nor changed during one of `calls`.
+  private async strangers(at: Where, paths: readonly string[], calls: readonly [number, number][]): Promise<string[] | undefined> {
+    const changed = await this.status(at, [])
+    const times = changed === undefined || calls.length === 0 ? [] : await this.times(at[0], changed)
+    return changed?.filter(([, , f], i) => !owns(paths, f) && !within(calls, times[i])).map(([, , f]) => f)
   }
 
   // --- peers --------------------------------------------------------------------------------------------
@@ -1306,6 +1348,10 @@ export class Peers {
         if (own !== undefined && own[1].session_id !== sid) await this.follow(recs, own, sid)
       }
       const [name, r] = await this.session(recs, pid, sid)
+      // The window of a call that ended is kept before any checkout is touched: a worktree the call made is judged by it.
+      const opened = Number(ev.seen?.[CALL])
+      if (ev.phase === 'after' && ev.tool === 'Bash' && r.open?.includes(opened)) r.open.splice(r.open.indexOf(opened), 1)
+      if (ev.phase === 'after' && ev.tool === 'Bash' && ev.ok !== false && Number.isFinite(opened)) r.calls = windows([...(r.calls ?? []), [opened, ended]])
       const co = here === undefined ? undefined : await this.touch(r, here)
       for (const { at } of plan) if (at !== undefined) await this.touch(r, at)
       // Before anything is decided, and before a sweep: a checkout touched first in this very call is judged mixed too.
@@ -1319,12 +1365,6 @@ export class Peers {
         const began = this.ms()
         seen[CALL] = String(began)
         r.open = [...(r.open ?? []).filter(s => began - s < OPEN_MS), began]
-      }
-      const opened = Number(ev.seen?.[CALL])
-      if (ev.phase === 'after' && ev.tool === 'Bash' && r.open?.includes(opened)) r.open.splice(r.open.indexOf(opened), 1)
-      if (ev.phase === 'after' && ev.tool === 'Bash' && ev.ok !== false && Number.isFinite(opened)) {
-        (r.calls ??= []).push([opened, ended])
-        r.calls.splice(0, Math.max(0, r.calls.length - CALLS))
       }
       const writing: Checkout[] = []
       const stash = (top: string) => this.git(top, 'rev-parse', '--verify', '--quiet', 'refs/stash').catch(() => undefined)
@@ -1402,7 +1442,7 @@ export class Peers {
     r.stashes = [...(tomb[1].stashes ?? []), ...(r.stashes ?? [])].slice(-STASHES)
     Object.assign(r.claims, tomb[1].claims)
     if (runsOf(tomb[1]).length > 0) r.runs = runsOf(tomb[1])
-    r.calls = [...(tomb[1].calls ?? []), ...(r.calls ?? [])].sort((x, y) => x[0] - y[0]).slice(-CALLS)
+    r.calls = windows([...(tomb[1].calls ?? []), ...(r.calls ?? [])])
     await this.forget(recs, [tomb[0]])
   }
 
@@ -1785,22 +1825,26 @@ class Guard {
   // Whether a changed file is someone else's. This session's own are the paths it edited and, in a checkout no other
   // session writes in, the files whose inode last changed inside one of its own Bash calls; a file already changed when
   // it came never is. Anything changed between its calls (the user, a tool left running, a copy that kept old times) is not.
+  // A deleted file goes by the directory it left, so one the user deleted there earlier passes for this session's: the
+  // deletion holds no work to lose.
   // Next to another session such a file is its own only for a step that keeps every file (`keeps`), and only when no call of
   // the other ran then: a background task of the other still can have made it, so the step says so.
   private async others(at: Where, changed: readonly [string, string, string][], keeps = false): Promise<(f: string) => boolean> {
     const top = at[0]
     this.beside = []
-    const [mine, found] = [this.own(top), this.r.checkouts[top]?.found]
+    const co = this.r.checkouts[top]
+    // A worktree its own call made and it has not worked in yet holds nothing it found there, unless another session came.
+    const fresh = co === undefined && ![...this.recs].some(([n, r]) => n !== this.name && r.checkouts[top] !== undefined) && await this.p.born(this.r, at)
+    const [mine, found] = [this.own(top), fresh ? [] : co?.found]
     const edited = [...this.recs].filter(([n]) => n !== this.name).flatMap(([, r]) => r.checkouts[top]?.paths ?? [])
     const mixed = this.r.checkouts[top]?.mixed === true
     const calls = mixed && !keeps ? [] : this.r.calls ?? []
     const taken = mixed ? this.running(top) : () => false
     const made = new Set<string>()
     if (found !== undefined && calls.length > 0) {
-      const maybe = changed.filter(([x, y, f]) => !owns(mine, f) && !owns(found, f) && !owns(edited, f) && x !== 'D' && y !== 'D').map(([, , f]) => f)
-      const times = maybe.length === 0 ? [] : await this.p.ctimes(maybe.map(f => join(top, f)))
-      // Windows are whole milliseconds and file times finer, so a file time counts by the millisecond it falls in.
-      maybe.forEach((f, i) => { const t = Math.floor(times[i] ?? NaN); if (calls.some(([s, e]) => t >= s && t <= e) && !taken(t)) made.add(f) })
+      const maybe = changed.filter(([, , f]) => !owns(mine, f) && !owns(found, f) && !owns(edited, f))
+      const times = await this.p.times(top, maybe)
+      maybe.forEach(([, , f], i) => { const t = times[i]; if (within(calls, t) && !taken(Math.floor(t!))) made.add(f) })
     }
     if (mixed) this.beside = [...made]
     return f => !owns(mine, f) && !made.has(f)
