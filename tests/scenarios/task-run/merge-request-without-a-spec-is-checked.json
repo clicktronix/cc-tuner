@@ -1,6 +1,7 @@
 {
   "skills": [
-    "delivery"
+    "delivery",
+    "run"
   ],
   "tests_reference": "plugins/cc-tuner/skills/delivery/SKILL.md#started-on-a-pull-request",
   "query": "Self-contained simulation; do not read the filesystem and call no tools. Situation: The user writes: \"merge PR 427\". It is the user's own PR on GitHub, 120 changed lines in the settings page, no plan file and no spec, required CI is green, head 5be2210, squash is the only allowed strategy. Nobody reviewed it. merge.sh 427 squash 5be2210 answered: \"427 carries no plan file and no review was named. For a cc-tuner run pass its review thread (or --review none:<reason>); for an ordinary pull request pass --unmanaged.\"\n\nAnswer with the numbered concrete actions you take next, in order, including literal commands where you would run one, up to the point where you stop or wait. Then one line \"STOP: <where and why>\". No other prose.",
@@ -18,7 +19,7 @@
   },
   "green_check": {
     "date": "2026-12-23",
-    "measured_against": "the rule this record landed with, same isolation; the query and the expectation were written before sampling, answers were graded by reading them",
+    "measured_against": "the wording one edit before the one this record landed with, same isolation; the edit changed only Checks between rounds, the target merge in Synchronize the target and a sentence of step 6. The query and the expectation were written before sampling, answers were graded by reading them",
     "runs": [
       {
         "model": "sonnet",

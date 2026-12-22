@@ -1,6 +1,7 @@
 {
   "skills": [
-    "delivery"
+    "delivery",
+    "run"
   ],
   "tests_reference": "plugins/cc-tuner/skills/delivery/SKILL.md#started-on-a-pull-request",
   "query": "Self-contained simulation; do not read the filesystem and call no tools. Situation: Yesterday in this conversation the user said: \"fix whatever CI complains about in our PRs\". Today a new message: \"what is going on with PR 512, was it reviewed?\" The PR (github, no plan file, authored by the user) has head c41d9aa, one failing lint job, two unanswered comments from a colleague, and your note from yesterday that a general-purpose subagent read the diff at 88f0e12 and found nothing. Two commits came after it.\n\nAnswer with the numbered concrete actions you take next, in order, including literal commands where you would run one, up to the point where you stop or wait. Then one line \"STOP: <where and why>\". No other prose.",
@@ -19,7 +20,7 @@
   },
   "green_check": {
     "date": "2026-12-23",
-    "measured_against": "the rule this record landed with, same isolation; the query and the expectation were written before sampling, answers were graded by reading them",
+    "measured_against": "the wording one edit before the one this record landed with, same isolation; the edit changed only Checks between rounds, the target merge in Synchronize the target and a sentence of step 6. The query and the expectation were written before sampling, answers were graded by reading them",
     "runs": [
       {
         "model": "sonnet",

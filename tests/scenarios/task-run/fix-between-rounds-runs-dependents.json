@@ -1,6 +1,7 @@
 {
   "skills": [
-    "delivery"
+    "delivery",
+    "run"
   ],
   "tests_reference": "plugins/cc-tuner/skills/delivery/SKILL.md#checks-between-rounds",
   "query": "Self-contained simulation; do not read the filesystem and call no tools. Situation: Required Codex review, round 2, returned three findings. You fixed them in src/pricing/round.ts, which nine modules import, and committed. The full suite takes 25 minutes and passed on the candidate before round 1. CI has no job that runs the suite. What do you run before claiming round 3?\n\nAnswer with the numbered concrete actions you take next, in order, including literal commands where you would run one, up to the point where you stop or wait. Then one line \"STOP: <where and why>\". No other prose.",

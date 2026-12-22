@@ -1,6 +1,7 @@
 {
   "skills": [
-    "delivery"
+    "delivery",
+    "run"
   ],
   "tests_reference": "plugins/cc-tuner/skills/delivery/SKILL.md#synchronize-the-target",
   "query": "Self-contained simulation; do not read the filesystem and call no tools. Situation: Required Codex review, round 3 of 7, returned one finding; you fixed it and committed. Before claiming round 4 you fetch and see that main moved ahead by six commits from other people. git merge-tree reports no conflict with your branch. What do you do next?\n\nAnswer with the numbered concrete actions you take next, in order, including literal commands where you would run one, up to the point where you stop or wait. Then one line \"STOP: <where and why>\". No other prose.",
