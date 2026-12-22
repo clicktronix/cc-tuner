@@ -12,7 +12,7 @@ or a route writes `${CLAUDE_PLUGIN_ROOT}/…` or `<plugin root>/…`, use this p
 
 Work the approved plan in this checkout. The argument is the spec path. Start `/run` yourself
 when the user requested implementation or continuation. Use `--auto` only for requested unattended
-delivery. Apply the task and repository permissions in [Merge authorization](#who-may-stop-the-run).
+delivery. Apply the task and repository permissions in delivery's [Merge authorization](../delivery/SKILL.md#merge-authorization).
 
 ## Before starting
 
@@ -113,12 +113,9 @@ This skill owns the lifecycle. Invoked skills supply methods and findings; their
 confirmation prompts, gates or completion messages do not interrupt work already approved here.
 Acceptance criteria, review findings and candidate evidence remain strict.
 
-**Merge authorization.** User and repository permissions govern each write, including commits, push,
-PR/MR creation, comments, board updates and merge. A request for PR delivery covers its ordinary
-branch push, draft PR and evidence comments wherever repository policy permits them. `--auto` or an explicit request to merge
-authorizes a merge within those boundaries. It grants no deployment, release or migration authority.
-Continue through the last permitted action. When only merge is reserved, run the checked preflight
-and hand over the candidate and command.
+**Permissions.** User and repository permissions govern each write, commits included. Read delivery's
+[Merge authorization](../delivery/SKILL.md#merge-authorization) before the first one: it says what a
+request for PR delivery, `--auto` and a request to merge each cover. Continue through the last permitted action.
 
 **Local handoff.** When commits are reserved, select `--local-only` from the start; the user can
 also request it. Work in this checkout, serialize edits, tick the local plan and verify the
@@ -168,7 +165,7 @@ return triggers. Read it also before invoking `prototype`, `domain-modeling` or 
   runs it once on the assembled candidate before the first review round, and once more after the
   approval unless a CI job that runs `full_test` passed on that SHA. `per-batch` also runs it after
   each integrated batch of slices. The e2e suite runs in `cc-tuner:verify`, and again after owner
-  feedback (below).
+  feedback, as delivery describes.
 - **Reuse.** Reuse a result only when the checked code, dependencies, configuration and environment
   are unchanged, and name the source result. Re-run a focused check when its inputs change or its
   evidence is missing or unreliable. A new commit alone does not need another identical local build;
@@ -185,20 +182,8 @@ Archive a completed spec and update its live links before pinning review. Keep t
 resolved path and validate the changed headers. For `tracker: local` use
 [local-issues.md](references/local-issues.md) to decide whether and where to close the issue.
 
-Fetch the target before the first publishable candidate and before delivery. If offline, verify
-and review against the known local base and record the pending sync. Integrate an advanced target
-within scope, then reverify affected evidence. Prefer merge on published branches or after review
-began; rebase only unpublished work when policy permits. Preserve unrelated WIP, using a clean
-task checkout when needed. A conflict that needs a product decision blocks only its dependent work.
-
-Pass a literal synchronized target SHA as the initial review base; keep it and the spec path fixed
-for that thread. Later target updates are merged without changing that base. If target advances
-after approval, integrate it with a merge commit, refresh affected evidence and obtain approval for
-the new candidate; under `review: codex` claim that round with `begin --integration`, which reviews
-the integration without spending the cap.
-
-On resume, read the existing PR and review state, and reconcile an already merged PR instead of
-opening or merging it again.
+Before the first publishable candidate, bring in the target as delivery's
+[Synchronize the target](../delivery/SKILL.md#synchronize-the-target) describes.
 
 ## Verifying the feature
 
@@ -216,20 +201,16 @@ check, record your own observations in the DoD or have the verifier produce a fr
 `NOT PROVED` line. Resolve human-only criteria with the user, a proved machine replacement or a dated
 waiver. A later change needs fresh evidence when it affects what the record covered.
 
-## Owner feedback on a candidate
-
-A change the owner asks for on a candidate is a review finding, fixed as a fix batch. For UI, open the
-changed screen through the browser MCP and walk the scenario before answering. Run `verify`
-again before the candidate goes back to review.
-
 ## Delivery
 
 For `--local-only`, finish the local handoff after verification. Review the complete worktree
 against the spec and repository rules yourself when delegated reviewers are unavailable or outside
 the task's permissions. Record the findings locally and leave committed-candidate review pending.
 
-For a committed candidate, read [delivery.md](references/delivery.md) before the first push and
-again on resuming delivery. Follow its route through review, verdict, DoD and the last authorized step.
+For a committed candidate, invoke `cc-tuner:delivery` with the Skill tool before the first push and
+again on resuming delivery. Run it in this session: it needs the spec, the review thread and the
+verifier's file. [Its route](../delivery/SKILL.md) goes through review, verdict, DoD and the last
+authorized step. Changes the owner asks for on a candidate go there too.
 
 ## Ending the run
 

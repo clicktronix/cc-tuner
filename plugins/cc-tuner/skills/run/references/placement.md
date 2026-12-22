@@ -96,7 +96,7 @@ parameters, else the agent definition's, else the session's. The ladder:
   the account's limits.
 - **Opus by complexity** (`model: "opus", effort: "medium"`), chosen by the orchestrator without
   asking, for a unit, ordinary reviewer or verifier whose work is one of:
-  - a sensitive surface, as [delivery.md](delivery.md) step 2 lists them (authorization, secrets,
+  - a sensitive surface, as step 2 of [delivery's route](../../delivery/SKILL.md#the-route) lists them (authorization, secrets,
     cryptography, migrations, money, public contracts, infrastructure);
   - performance decided by measurement: profiling, a benchmark, a query plan;
   - concurrency, ordering or data-integrity logic;

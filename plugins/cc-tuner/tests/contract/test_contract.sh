@@ -20,7 +20,7 @@ RULE_TEMPLATE="$ROOT/plugins/cc-tuner/assets/sdlc/rule.template.md"
 ROUTE_GITLAB="$ROOT/plugins/cc-tuner/skills/run/references/route-gitlab.md"
 ROUTE_LOCAL="$ROOT/plugins/cc-tuner/skills/run/references/route-local.md"
 HOSTS="$ROOT/plugins/cc-tuner/skills/run/references/hosts.md"
-DELIVERY="$ROOT/plugins/cc-tuner/skills/run/references/delivery.md"
+DELIVERY="$ROOT/plugins/cc-tuner/skills/delivery/SKILL.md"
 GROOM="$ROOT/plugins/cc-tuner/skills/spec/references/groom.md"
 DELIVERY_REF="$ROOT/plugins/cc-tuner/skills/setup/references/delivery-route.md"
 COMPANIONS_REF="$ROOT/plugins/cc-tuner/skills/setup/references/companions.md"
@@ -574,8 +574,8 @@ run_host_line="$(grep -nF 'scripts/setup/host.sh' "$RUN" | head -1 | cut -d: -f1
 run_first_ref="$(grep -nF '(references/hosts.md)' "$RUN" | head -1 | cut -d: -f1)"
 run_loop_line="$(grep -n '^## The loop' "$RUN" | head -1 | cut -d: -f1)"
 run_delivery_line="$(grep -n '^## Delivery' "$RUN" | head -1 | cut -d: -f1)"
-run_delivery_ref="$(grep -nF '(references/delivery.md)' "$RUN" | head -1 | cut -d: -f1)"
-delivery_host_ref="$(grep -nF '(hosts.md)' "$DELIVERY" | head -1 | cut -d: -f1)"
+run_delivery_ref="$(grep -nF '(../delivery/SKILL.md)' "$RUN" | head -1 | cut -d: -f1)"
+delivery_host_ref="$(grep -nF '(../run/references/hosts.md)' "$DELIVERY" | head -1 | cut -d: -f1)"
 delivery_first_step="$(grep -n '^1\. ' "$DELIVERY" | head -1 | cut -d: -f1)"
 if [ -n "$run_host_line" ] && [ -n "$run_first_ref" ] && [ -n "$run_loop_line" ] && [ -n "$run_delivery_line" ] \
    && [ -n "$run_delivery_ref" ] && [ -n "$delivery_host_ref" ] && [ -n "$delivery_first_step" ] \
@@ -655,7 +655,14 @@ COMPANIONS_MD="$ROOT/plugins/cc-tuner/skills/setup/references/companions.md"
 if [ "$(grep -n '^1\. \*\*Fallbacks' "$COMPANIONS_MD" | cut -d: -f1)" != '' ] && [ "$(grep -n '^1\. \*\*Fallbacks' "$COMPANIONS_MD" | cut -d: -f1)" -lt "$(grep -n '^2\. \*\*Nothing to do' "$COMPANIONS_MD" | cut -d: -f1)" ]; then echo "PASS companions-fallbacks-before-nothing-to-do"; else echo "FAIL companions-fallbacks-before-nothing-to-do"; fails=1; fi
 
 # Permission is decided once in /run; every delivery route follows that decision.
-need "run-owns-merge-authorization" '**Merge authorization.**' "$RUN"
+need "delivery-owns-merge-authorization" '## Merge authorization' "$DELIVERY"
+if grep -qF '**Merge authorization.**' "$RUN"; then
+  echo "FAIL run-leaves-merge-authorization-to-delivery"; fails=1
+else
+  echo "PASS run-leaves-merge-authorization-to-delivery"
+fi
+need "run-invokes-the-delivery-stage" '`cc-tuner:delivery`' "$RUN"
+need "delivery-states-its-plugin-root" '**Plugin root: `${CLAUDE_PLUGIN_ROOT}`.**' "$DELIVERY"
 for route in "$ROUTE_GITLAB" "$ROUTE_LOCAL" "$SHARED_TASK"; do
   need "route-uses-shared-authorization ($(basename "$route"))" '**Merge authorization**' "$route"
 done

@@ -5,7 +5,7 @@ request. One install, no per-project copies to drift.
 
 ## Skills
 
-Five skills: `spec` and `run` (below), `deep-review`, `verify` and `setup`. Since 0.29 these are no
+Six skills: `spec`, `run` and `delivery` (below), `deep-review`, `verify` and `setup`. Since 0.29 these are no
 longer skills: `task-flow`, `agent-rules`, `statusline`, `claude-md-writer` (removed; their procedures
 are references of the skill that reads them, the statusline script an asset setup copies);
 `verify-feature` was renamed and no longer exists.
@@ -127,6 +127,14 @@ records **what was observed**, each line tagged with its instrument (`[browser]`
 `[cli]`) or marked `NOT PROVED`. Evidence must directly decide the criterion; unproved criteria return
 to `/run`, which runs this stage in a subagent and takes back only the record. Steps:
 `skills/verify/SKILL.md`.
+
+### `delivery`
+
+The last stage of `/cc-tuner:run`. It takes the verified candidate from the first push through the
+advisory and required reviews, their fixes, CI and the merge, then reconciles the issue, branches and
+worktrees. It owns merge authorization: what a request for a PR, `--auto` and a request to merge each
+allow. GitHub merges go through `scripts/merge.sh`; GitLab and local repositories follow the routes in
+`skills/run/references`. Steps: `skills/delivery/SKILL.md`.
 
 ## /spec and /run
 

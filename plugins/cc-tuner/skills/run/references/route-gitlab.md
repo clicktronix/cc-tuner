@@ -126,7 +126,7 @@ and never relabel a `REQUEST_CHANGES` as `APPROVE`.
    `--sha` makes GitLab refuse a moved head; `--auto-merge=false` stops it queueing a merge on a pipeline
    nobody checked. Leave out `--remove-source-branch`: step 9 cleans up by the merged head.
 
-   Follow `/run`'s **Merge authorization**. When authorized, run it. Otherwise hand over this whole step: the re-read (head, target
+   Follow `/cc-tuner:delivery`'s **Merge authorization**. When authorized, run it. Otherwise hand over this whole step: the re-read (head, target
    tip, latest records, approvals, pipeline) with the pinned command, never the merge line alone. Delivery
    stays pending until the merge is observed. `--check-only` stops here, after step 7.
 9. **After the merge.** Confirm with `glab mr view <iid> --repo "$GITLAB_REPO"` that the state is `merged`, then sync the target and

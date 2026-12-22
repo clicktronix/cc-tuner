@@ -1,18 +1,61 @@
+---
+name: delivery
+description: Takes a verified cc-tuner candidate from its first push through review, CI and the authorized merge to the reconcile after it. Use when /cc-tuner:run reaches delivery or resumes it.
+allowed-tools: Agent, Bash, Read, Write, Edit, Glob, Grep, Skill, TaskCreate, TaskUpdate, TaskList, TaskGet, AskUserQuestion, WebFetch, mcp__context7, mcp__cc-tuner__peers_claim, mcp__cc-tuner__peers_report, mcp__cc-tuner__peers_release
+---
+
 # Delivery
 
-Read from `/cc-tuner:run` when the candidate is verified, and again on resume before any delivery
-step. `/run` owns merge authorization (Who may stop the run), the reuse rule for local checks (Proving
-a slice) and target synchronisation (Prepare the candidate); this file owns everything from the first
-push to the reconcile after the merge.
+**Plugin root: `${CLAUDE_PLUGIN_ROOT}`.** Only this file gets the variable filled in: wherever a reference
+or a route writes `${CLAUDE_PLUGIN_ROOT}/…` or `<plugin root>/…`, use this path.
 
-**The route.** Repeat the [host preflight](hosts.md) for every checkout. Publish only after it
+`/cc-tuner:run` invokes this stage when the candidate is verified, and again on resume before any
+delivery step. It owns everything from the first push to the reconcile after the merge, with merge
+authorization, target synchronization and owner feedback. `/run` owns the slices, the
+[reuse rule for local checks](../run/SKILL.md#proving-a-slice), the
+[local handoff](../run/SKILL.md#who-may-stop-the-run) and [ending the run](../run/SKILL.md#ending-the-run).
+
+## Merge authorization
+
+User and repository permissions govern each write, including commits, push,
+PR/MR creation, comments, board updates and merge. A request for PR delivery covers its ordinary
+branch push, draft PR and evidence comments wherever repository policy permits them. `--auto` or an explicit request to merge
+authorizes a merge within those boundaries. It grants no deployment, release or migration authority.
+Continue through the last permitted action. When only merge is reserved, run the checked preflight
+and hand over the candidate and command.
+
+## Synchronize the target
+
+Fetch the target before the first publishable candidate and before delivery. If offline, verify
+and review against the known local base and record the pending sync. Integrate an advanced target
+within scope, then reverify affected evidence. Prefer merge on published branches or after review
+began; rebase only unpublished work when policy permits. Preserve unrelated WIP, using a clean
+task checkout when needed. A conflict that needs a product decision blocks only its dependent work.
+
+Pass a literal synchronized target SHA as the initial review base; keep it and the spec path fixed
+for that thread. Later target updates are merged without changing that base. If target advances
+after approval, integrate it with a merge commit, refresh affected evidence and obtain approval for
+the new candidate; under `review: codex` claim that round with `begin --integration`, which reviews
+the integration without spending the cap.
+
+## Owner feedback on a candidate
+
+A change the owner asks for on a candidate is a review finding, fixed as a fix batch. For UI, open the
+changed screen through the browser MCP and walk the scenario before answering. Run `verify`
+again before the candidate goes back to review.
+
+## The route
+
+On resume, read the existing PR and review state, and reconcile an already merged PR instead of
+opening or merging it again.
+
+Repeat the [host preflight](../run/references/hosts.md) for every checkout. Publish only after it
 passes and the task permits the write. If publication is pending, complete the available local
-review from step 2 and follow the local handoff in `/run`.
+review from step 2 and follow the local handoff.
 
 A new commit needs fresh authoritative approval and CI, with acceptance and DoD evidence covering
-the resulting candidate. Local checks follow the reuse rule in `/run`'s Proving a slice; a new SHA
-does not restart findings already read or advisory passes already completed. Shared-task delivery
-also covers the complete repository/SHA set defined in [shared-task.md](shared-task.md).
+the resulting candidate. Local checks follow the reuse rule; a new SHA does not restart findings
+already read or advisory passes already completed. Shared-task delivery also covers the complete repository/SHA set defined in [shared-task.md](../run/references/shared-task.md).
 
 1. **Push and open or locate the PR.** Push the task branch to the selected remote and pass the explicit
    `--head <branch>` and `--repo` when creating its PR. Verify its repository, base and full head SHA against the
@@ -57,7 +100,7 @@ also covers the complete repository/SHA set defined in [shared-task.md](shared-t
    When a finding's class is already on a `Fixes:` line, the earlier fix covered one instance: sweep
    the class with `mattpocock-skills:diagnosing-bugs`, fixing every site of the same cause before the
    next round. Record independent
-   future work through [sdlc.md](sdlc.md#recording-independent-future-work).
+   future work through [sdlc.md](../run/references/sdlc.md#recording-independent-future-work).
 3. **Finish each required review round before acting on its findings.** Include the publication
    command below in the required-review brief, including rounds after fixes. The round ends with
    its recorded verdict on the PR when publication is authorized. Then triage findings, including
@@ -112,9 +155,9 @@ also covers the complete repository/SHA set defined in [shared-task.md](shared-t
    section. Do not commit it to the spec (that moves the reviewed SHA) or to the integration target.
 6. **Mark the PR ready and deliver through the checked script.** When the candidate is verified,
    judged and its DoD recorded, run `gh pr ready <pr> --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"` if
-   it is a draft and wait for the checks that start then. Recheck target advancement as `/run`'s
-   Prepare the candidate describes. When
-   [Merge authorization](../SKILL.md#who-may-stop-the-run) permits delivery, merge with the spec's
+   it is a draft and wait for the checks that start then. Recheck target advancement as
+   [Synchronize the target](#synchronize-the-target) describes. When
+   [Merge authorization](#merge-authorization) permits delivery, merge with the spec's
    strategy, CI mode, pinned head and same review thread:
 
    ```bash
@@ -122,7 +165,7 @@ also covers the complete repository/SHA set defined in [shared-task.md](shared-t
    ```
 
    Omit `--ci` for `required`. The thread is required under `review: codex`.
-   If any participating spec declares `none:<reason>`, read [local-ci.md](local-ci.md)
+   If any participating spec declares `none:<reason>`, read [local-ci.md](../run/references/local-ci.md)
    before this step and record the exact candidate's local evidence as it requires.
    For a shared task, complete the reference's preflight of **all** candidates before any merge,
    then follow its declared-order and partial-delivery recovery instructions.
@@ -134,9 +177,9 @@ also covers the complete repository/SHA set defined in [shared-task.md](shared-t
    The script rechecks required review, public verdict, the verify record, the selected CI
    checks and PR head. Fix any refusal; do not substitute raw CLI/web/API merge or direct push.
 7. **Reconcile after merge.** Sync targets and clean up task branches/worktrees through
-   [sdlc.md](sdlc.md#after-the-merge). If tracker writes are authorized, use the tracker named by
+   [sdlc.md](../run/references/sdlc.md#after-the-merge). If tracker writes are authorized, use the tracker named by
    `docs/agents/issue-tracker.md`. Close only a fully delivered issue and set its card to Done.
-   For `tracker: local`, follow [local-issues.md](local-issues.md).
+   For `tracker: local`, follow [local-issues.md](../run/references/local-issues.md).
    Close an epic and move its card to Done only after its last sub-issue closes. A partial `Refs`
    merge keeps both open; return the card to In Progress. Report reserved tracker updates in the
    handoff. Keep completion records off the integration target.

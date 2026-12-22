@@ -38,9 +38,9 @@ the PR number from that repository. For REST calls, pass `--hostname "$DELIVERY_
 - For a missing login, report the printed `gh auth login --hostname` or `glab auth login --hostname`
   command. For a missing route, use `/cc-tuner:setup install delivery-route`. For a stale or malformed
   block, have the repository owner repair it on the target; rerun the preflight.
-- `github`: after `none-needed` and a successful login, follow [delivery.md](delivery.md).
+- `github`: after `none-needed` and a successful login, follow [delivery](../../delivery/SKILL.md#the-route).
 - `gitlab`: follow [route-gitlab.md](route-gitlab.md). `local`: follow [route-local.md](route-local.md).
-  Read the plugin's copy, never the repository's. Wherever [delivery.md](delivery.md) names a GitHub command
+  Read the plugin's copy, never the repository's. Wherever [delivery](../../delivery/SKILL.md#the-route) names a GitHub command
   (open the PR; publish the verdict, accepted, verified, DoD and local-ci records; mark ready;
   `merge.sh`), do the route's step instead, with the same gates, order and record lines.
 - `other`: the route is the block's body as committed on the target: `git fetch <remote> <target>`
@@ -54,7 +54,7 @@ the PR number from that repository. For REST calls, pass `--hostname "$DELIVERY_
 ## Host `local`
 
 There is no remote: no push, fetch or pull, and the target is `refs/heads/<target>`. Fetching the
-target in Prepare the candidate, and the push and PR of delivery.md step 1, do not apply. The spec says
+target in delivery's Synchronize the target, and the push and PR of its route's step 1, do not apply. The spec says
 `ci: none:<reason>` (there is no pipeline) and `merge: ff`, since the local route only fast-forwards.
 
 ## Writing the spec

@@ -65,10 +65,10 @@ Every participant carries its own committed plan; one without it is prepared and
 evidence re-earned. `merge.sh` refuses a PR with neither a plan nor a named review, and refuses
 `--unmanaged` for one that has either — never use `--unmanaged` to deliver a companion.
 
-Follow `/run`'s **Merge authorization** for every participating repository. When authorized, merge
+Follow `/cc-tuner:delivery`'s **Merge authorization** for every participating repository. When authorized, merge
 in the primary spec's declared order with each repository's checked command (`merge.sh`, or its route).
 Otherwise hand the passing candidates and ordered merge commands to the user; observe merges before
-reconciliation. If a target advances meanwhile, follow `/run` synchronization, refresh affected
+reconciliation. If a target advances meanwhile, follow delivery's target synchronization, refresh affected
 evidence and repeat all remaining participants' preflight before the next merge.
 Confirm each merge and its stated rollout prerequisites before the dependent merge. If a necessary
 deploy or migration is not authorised, report the blocker and continue independent work without

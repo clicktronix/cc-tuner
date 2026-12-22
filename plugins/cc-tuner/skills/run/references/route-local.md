@@ -77,7 +77,7 @@ Notes live in this clone only: say so when handing the result over.
    - a dirty worktree has it: leave it alone. Hand the merge to the user with the exact command,
      `git -C <that worktree> merge --ff-only <candidate>`, and keep delivery pending until it is observed.
 
-   Never create a squash or merge commit on the target. Follow `/run`'s **Merge authorization**. When authorized, run the merge.
+   Never create a squash or merge commit on the target. Follow `/cc-tuner:delivery`'s **Merge authorization**. When authorized, run the merge.
    Otherwise hand over this whole step: the re-read (candidate, target tip, latest records) with the merge
    command, never the merge line alone. Delivery stays pending until the merge is observed. `--check-only`
    stops here, after step 5.

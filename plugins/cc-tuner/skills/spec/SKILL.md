@@ -7,7 +7,7 @@ allowed-tools: Agent, Bash, Read, Write, Edit, Glob, Grep, Skill, TaskCreate, Ta
 # /cc-tuner:spec
 
 Produce the approved spec and plan that `/cc-tuner:run` can execute without reopening decisions.
-This command owns discovery and readiness; `/run` owns delivery.
+This command owns discovery and readiness; `/run` takes the task through delivery.
 
 **`--groom <issue>`** records decisions in the issue and stops, with no branch, spec or plan: read
 [groom.md](references/groom.md) and follow its route instead. Read it too when the issue already

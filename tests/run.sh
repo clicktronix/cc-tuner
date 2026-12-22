@@ -197,7 +197,7 @@ done < "$PLUGIN/assets/removed-names.txt"
 # codex-tuner:verify-feature is another plugin's.
 for entry in 'path:assets/delegate' 'path:skills/smoke-verify/' 'path:skills/task-flow/' 'path:../task-flow/' \
              'path:skills/agent-rules/' 'path:skills/statusline/' 'path:skills/claude-md-writer/' \
-             'path:skills/verify-feature/' 'name:claude-md-writer' 'name:verify-feature' \
+             'path:skills/verify-feature/' 'path:run/references/delivery.md' 'name:claude-md-writer' 'name:verify-feature' \
              "${removed_names[@]/#/name:}"; do
   kind="${entry%%:*}"; pat="${entry#*:}"
   for f in $(grep -rlF --exclude=removed-names.txt --exclude-dir=eval "$pat" "$PLUGIN" "$ROOT/README.md" 2>/dev/null || true); do

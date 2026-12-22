@@ -18,7 +18,7 @@ gh() {
   [ "$1 $2 $3 $4" = 'pr comment 2 --body-file' ] && [ "$6" = '--repo' ] && [ "$7" = 'github.com/example/fixture' ] || return 2
   cat "$5" > "$work/github-body"
 }
-github=$(sed -n 's/.*`\(gh pr comment <pr> --body-file [^`]*\)`.*/\1/p' "$routes/delivery.md" | head -1)
+github=$(sed -n 's/.*`\(gh pr comment <pr> --body-file [^`]*\)`.*/\1/p' "$FLOW_PLUGIN/skills/delivery/SKILL.md" | head -1)
 [ -n "$github" ]; eval "${github/<pr>/2}"
 cmp "$VERIFY_FILE" "$work/github-body"
 
