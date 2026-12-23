@@ -21,7 +21,8 @@ criterion when they exercise it; a green suite alone does not establish unrelate
   [shared-task.md](../run/references/shared-task.md), especially Combined verification, before choosing
   checks; this also applies when invoked without `/run`;
 - `[eyes]` criteria specifically: they were written as human-only, and part of this skill's job is to
-  find the machine check that retires one. A criterion that says "the inversion reads as an inversion"
+  find a machine check that could retire one. Propose it, and leave the criterion `NOT PROVED` unless the spec names that
+  replacement. A criterion that says "the inversion reads as an inversion"
   may be provable by asserting the series order in the built chart option.
 
 Use the spec's checks and add only what closes an identified acceptance gap. Do not create a new

@@ -158,9 +158,9 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
    [local-ci.md](../run/references/local-ci.md) shows. `merge.sh` honours it under `--review 'none:<who> decided at
    the cap'` and only for that head.
 5. **Record the DoD before the merge:** each item with its evidence, in a PR comment and not in a commit, which
-   would move the reviewed SHA. An acceptance criterion left `NOT PROVED`, or an `[eyes]`
-   one no person has looked at, holds the merge, also under `--auto`, until it is proved or the user waives it; record who
-   and when.
+   would move the reviewed SHA. An acceptance criterion left `NOT PROVED` holds the merge,
+   also under `--auto`, until it is proved or the user waives it; record who and when. An `[eyes]` one is proved by a
+   person's look or by the machine replacement the spec names.
 6. **Mark the PR ready and merge through the checked script.** Run
    `gh pr ready <pr> --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"` on a draft and wait for the checks it starts.
    Recheck the [target](#synchronize-the-target). Under `ci: none` publish [the local record](../run/references/local-ci.md)

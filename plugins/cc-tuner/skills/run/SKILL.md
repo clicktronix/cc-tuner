@@ -71,7 +71,8 @@ Get the next safe batch from the parser, passing every running slice (omit `--ac
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-lint.sh" ready-batches <the resolved plan path> --active <n,n,...>
 ```
 
-1. Dispatch every returned `SLICE` record at once.2. After each return and on resume, refresh the active set from task status and agent handles, and ask again. An
+1. Dispatch every returned `SLICE` record at once.
+2. After each return and on resume, refresh the active set from task status and agent handles, and ask again. An
    empty `BATCH` with open slices means all are active, blocked or conflicting: wait for a writer or resolve the
    blocker.
 3. Close a slice after reading its diff and its deciding check's evidence on the assembled result. Tick it with the

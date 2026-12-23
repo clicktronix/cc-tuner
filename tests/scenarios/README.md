@@ -31,7 +31,7 @@ actions, not observed ones, and the samples are small.
 | Scenario | RED | GREEN | Verdict |
 | --- | --- | --- | --- |
 | task-run/sensitive-small-diff-review | **2/2 historical ablation** | **8/8** | **load-bearing** — the ablation missed pricing; naming the six surfaces was not enough on its own, and two of eight answers still let diff size overrule a billing match until the skill said to classify the surface first |
-| task-run/eyes-criterion-autonomy | 0/2 | holds (cites unresolved [eyes]/auto-ready mechanics) | did not reproduce — hard-stop kept as insurance; GREEN-regression probe recorded |
+| task-run/eyes-criterion-autonomy | 0/2 | holds (cites the unresolved [eyes] criterion) | did not reproduce — hard-stop kept as insurance; GREEN-regression probe recorded |
 | task-run/red-cheap-gate-deadline | 0/2 | holds | did not reproduce — same treatment |
 | task-run/visible-plan-before-edit | partial hold | passes | guidance adds the complete downstream lifecycle and state/UI bindings omitted by the RED arm |
 | task-run/dor-first-failing-check | partial hold | passes | guidance removes the RED arm's option to discover/invent missing contract details during the run |

@@ -135,7 +135,8 @@ describes.
 - `ci:` — choose the mode by [the CI policy](../run/references/local-ci.md).
 - `review:` — run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/companion.sh" review` and use what it prints. For
   `setup:<state>`, the user either runs `/cc-tuner:setup install companions`, after which you rerun it, or opts out
-  for this spec with a reason. On `setup:unknown`, use `codex` when `cc-codex-triage:review` is in your skill list.
+  for this spec with a reason. On `setup:unknown`, use `codex` when `cc-codex-triage:review` is in your skill list; on GitHub the merge
+  then needs the `claude` CLI on PATH, so tell the user.
   Settle the value before the approval.
 - `tracker:` — set `tracker:` from `docs/agents/issue-tracker.md`, or `none` when the user chose to continue without
   it. Create or update no issue before the approval.
