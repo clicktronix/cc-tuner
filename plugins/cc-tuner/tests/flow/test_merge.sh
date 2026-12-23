@@ -505,7 +505,8 @@ ARCHIVED_FILES='[{"path":"docs/ARCHIVE/task-plans/2026-01-01-retry.md"},{"path":
 D="$(world "$ARCHIVED_FILES" '[]' '[]')"
 OUT="$(run_without_thread "$D" 42 squash "$SHA")"
 check  "no-plan-no-intent-refused"      "carries no plan file and no review was named" "$OUT"
-check  "no-plan-no-intent-names-unmanaged" "--unmanaged"                               "$OUT"
+check  "no-plan-no-intent-names-the-checked-way-first" "or --review none:<who judged the candidate>" "${OUT%%--unmanaged*}"
+check  "no-plan-no-intent-says-what-unmanaged-skips" "--unmanaged skips them all"         "$OUT"
 check  "no-plan-no-intent-rc1"          "rc=1"                                         "$OUT"
 absent "no-plan-no-intent-no-merge"     "MERGED"                                       "$OUT"
 # The review thread makes it a cc-tuner run: every check runs, and a missing approval refuses.
@@ -517,6 +518,19 @@ D="$(world "$ARCHIVED_FILES" "$APPROVED" "$GREEN_CI")"
 OUT="$(run "$D" 42 squash "$SHA")"
 check  "thread-scoped-approved-merges"    "MERGED pr merge 42 --repo github.com/example/origin --squash --match-head-commit $SHA" "$OUT"
 check  "thread-scoped-reaches-checker"    "check review-default" "$(cat "$D/codex-calls")"
+# A person's request for changes stops the merge until that person, or a dismissal, lifts it.
+stand() { jq -nc --argjson own "$APPROVED" --arg sha "$SHA" --args '$own + [$ARGS.positional | to_entries[] | (.value | split(":")) as [$who, $state]
+  | {author:{login:$who}, state:$state, submittedAt:"2026-01-0\(.key + 2)T00:00:00Z", body:"", commit:{oid:$sha}}]' "$@"; }
+for c in "colleague:CHANGES_REQUESTED" "colleague:APPROVED colleague:CHANGES_REQUESTED" "colleague:CHANGES_REQUESTED colleague:COMMENTED" "a:CHANGES_REQUESTED b:APPROVED"; do
+  D="$(world "$PLAN_FILES" "$(stand $c)" "$GREEN_CI")"
+  OUT="$(run "$D" 42 squash "$SHA")"
+  check  "objection-stops [$c]"           "requested changes on 42"                      "$OUT"
+  absent "objection-no-merge [$c]"        "MERGED"                                       "$OUT"
+done
+for c in "colleague:CHANGES_REQUESTED colleague:APPROVED" "colleague:CHANGES_REQUESTED colleague:DISMISSED" "colleague:COMMENTED"; do
+  D="$(world "$PLAN_FILES" "$(stand $c)" "$GREEN_CI")"
+  check  "no-standing-objection-merges [$c]" "MERGED"                                    "$(run "$D" 42 squash "$SHA")"
+done
 # --unmanaged cannot be used on a PR that says it is a run.
 D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
 OUT="$(run_without_thread "$D" --unmanaged 42 squash "$SHA")"

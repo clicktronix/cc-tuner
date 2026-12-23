@@ -1,6 +1,6 @@
 # Delivery route: local
 
-`/cc-tuner:delivery` follows this file for a `host: local` spec: a repository with no remote and no pull
+`/cc-tuner:delivery` follows this file for a `host: local` spec, or without a spec where `host.sh` reports `local`: a repository with no remote and no pull
 request. This file gives the host's commands; delivery's own route says which review runs. No script checks these steps for you, so run every one, in order: verify, review, verdict, CI,
 merge. The candidate is a branch tip, and nothing here pushes, fetches or pulls: the target is
 `refs/heads/<target>`.
@@ -45,7 +45,7 @@ Notes live in this clone only: say so when handing the result over.
 
 1. **Candidate.** The branch's exact head SHA (`git rev-parse HEAD` in the candidate worktree), with a clean
    working tree.
-2. **Verify.** Use the verification record returned by `/run` and record it as `cc-tuner-verified: <full sha>` on
+2. **Verify.** Use the verification record of this candidate, running `cc-tuner:verify` when there is none, and record it as `cc-tuner-verified: <full sha>` on
    the commit it verified. Find the records on the candidate's commits with
    `git log --notes=cc-tuner --format='%H%n%N' <target>..<candidate>`: the verified SHA must be one of them,
    which makes `git merge-base --is-ancestor <verified sha> <candidate>` hold. Otherwise verify the current

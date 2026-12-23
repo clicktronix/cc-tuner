@@ -124,7 +124,7 @@ if [ -n "$UNMANAGED" ]; then
   exec "$GH" pr merge "$PR" --repo "$REPOSITORY" --"$STRATEGY" --match-head-commit "$HEAD_SHA"
 fi
 if [ "$HAS_PLAN" = no ] && [ -z "$REVIEW_THREAD" ] && [ -z "$REVIEW_GIVEN" ]; then
-  die "$PR carries no plan file and no review was named. For a cc-tuner run pass its review thread (or --review none:<reason>); for an ordinary pull request pass --unmanaged."
+  die "$PR carries no plan file and no review was named. Pass its review thread, or --review none:<who judged the candidate> when no Codex review runs: every other check still applies. --unmanaged skips them all and is only for a merge the user asked to do unchecked."
 fi
 
 # --match-head-commit pins the head, not the base: with the target advanced past the candidate,
@@ -182,6 +182,15 @@ TRUSTED="$(printf '%s' "$PRJSON" | jq -c --arg me "$ME" '
     comments: [ .comments[]? | select((.author.login // "") == $me) ] }')" \
   || die "cannot read the records on $PR"
 
+# A person who asked for changes is asked again, whatever the records say: the latest review of each other
+# account that approves, requests changes or is dismissed is that account's standing.
+OBJECTIONS="$(printf '%s' "$PRJSON" | jq -r --arg me "$ME" '
+  [ .reviews[]? | select((.author.login // "") != $me and ((.state // "") | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))) ]
+  | group_by(.author.login) | map(sort_by(.submittedAt // "") | last | select(.state == "CHANGES_REQUESTED") | .author.login) | join(", ")')" \
+  || die "cannot read the reviews on $PR"
+[ -z "$OBJECTIONS" ] \
+  || die "$OBJECTIONS requested changes on $PR. Answer the review and ask for another one, or have the user dismiss it on GitHub"
+
 # The decision is the latest record about the head, from the review stream or a comment: a verdict,
 # or under --review none a user's decision to merge without an approval (the review cap reached, the
 # remaining findings accepted), recorded as its own line and never as a rewritten verdict:
@@ -208,7 +217,7 @@ case "$DECISION" in
 esac
 
 # The feature was exercised: verify's record, for a commit the head contains. Fix commits
-# after verification do not force a new record; the evidence-reuse rule in /run decides that.
+# after verification do not force a new record; the evidence-reuse rule in verify decides that.
 VERIFY_RECORD="$(printf '%s' "$TRUSTED" | jq -r '
   [ .comments[]? | (.body // "") | gsub("\r"; "")
     | select((split("\n")[0] // "") | sub("[ \t]+$"; "") | test("^cc-tuner-verified: [0-9a-f]{40}( |$)")) ]

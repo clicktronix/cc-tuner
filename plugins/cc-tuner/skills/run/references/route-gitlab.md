@@ -1,6 +1,6 @@
 # Delivery route: GitLab
 
-`/cc-tuner:delivery` follows this file for a `host: gitlab` spec, in place of `merge.sh`. This file gives
+`/cc-tuner:delivery` follows this file for a `host: gitlab` spec, or without a spec where `host.sh` reports `gitlab`, in place of `merge.sh`. This file gives
 the host's commands; delivery's own route says which review runs.
 No script checks these steps for you, so run every one, in order: verify, review, verdict, CI, pinned merge.
 
@@ -76,9 +76,9 @@ and never relabel a `REQUEST_CHANGES` as `APPROVE`.
    `source_branch` equal to `<branch>` and `source_project_id` equal to `target_project_id`. Anything
    else, a fork MR included, is not this route: stop and hand over. The candidate is the MR's `sha`, equal
    to `git rev-parse HEAD` in a clean working tree.
-2. **Verify.** Use the verification record returned by `/run` and publish it as the `cc-tuner-verified: <full sha>`
+2. **Verify.** Use the verification record of this candidate, running `cc-tuner:verify` when there is none, and publish it as the `cc-tuner-verified: <full sha>`
    note. Before merging, require `git merge-base --is-ancestor <verified sha> <head>`; otherwise verify the
-   current candidate. A fix commit after verification needs no new record while `/run`'s evidence-reuse
+   current candidate. A fix commit after verification needs no new record while verify's evidence-reuse
    rule says the evidence still covers it. Print every `NOT PROVED` line in the merge report.
 3. **Review and verdict.** Under `review: codex`, take the cc-codex-triage install directory from the first
    field of `bash "<plugin root>/scripts/setup/plugin-here.sh" cc-codex-triage@cc-codex-triage` and

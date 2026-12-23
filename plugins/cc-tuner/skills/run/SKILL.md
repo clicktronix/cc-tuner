@@ -80,7 +80,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-lint.sh" ready-batches <the resolved pl
 
 Omit `--active` when idle. Dispatch every returned `SLICE` record.
 Refresh the active set from task status and agent handles after each return and on resume. Start
-ready work as slots open. Under `--auto` check each `blockedBy` edge; native tasks do not enforce it.
+ready work at once. Under `--auto` check each `blockedBy` edge; native tasks do not enforce it.
 
 An empty `BATCH` with open slices means all are active, blocked or conflicting. Wait for a writer
 or resolve the blocker. Close a slice after reading its diff and deciding-check evidence on the

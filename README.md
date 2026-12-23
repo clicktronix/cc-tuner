@@ -14,6 +14,7 @@ Commands:
 Skills the agent loads when they apply:
 
 - **`verify`** — picks the instrument each acceptance criterion needs, runs it and records what was observed.
+- **`delivery`** — takes a verified candidate, or any pull request you name, through review, CI and the merge you authorize.
 - **`deep-review`** — read-only review lenses for large, cross-boundary or sensitive candidates.
 
 `/cc-tuner:setup install` writes the always-on `.claude/rules/sdlc.md` (plugins can't ship rules files)

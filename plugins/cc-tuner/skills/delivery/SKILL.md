@@ -39,12 +39,18 @@ Without a published verification, run `cc-tuner:verify`. An open slice in the PR
 
 **Without a spec** the same checks run, with these sources:
 
+- host: the first field of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/host.sh" --delivery`, passed to the
+  [preflight](../run/references/hosts.md) as the spec's host. The target is the PR's base. When the preflight
+  answers `missing` for a delivery block, leave the PR's files alone: follow the plugin's route for that host with
+  the remote, hostname and project `host.sh` printed, after checking the CLI login;
 - acceptance: the PR description and its issue. Show the list with the first report; ask when there is none;
 - review: `none:<who decided>`. The advisory review of step 2 runs and you judge the candidate. Required
   Codex review needs a spec tracked in the candidate; an advisory `/cc-codex-triage:review` does not;
 - CI: `required`, or `any` when the target requires none; with no CI at all, the user's decision and
   [the local record](../run/references/local-ci.md);
 - strategy: the one the repository allows; ask once when it allows several;
+- records: write the verification to a file in a scratch directory made with `mktemp -d`. There is no plan for a
+  `Fixes:` line and no DoD: the commits and the acceptance list with its evidence take their place;
 - merge: `merge.sh --review 'none:<who>' …`. Its `--unmanaged` skips every check, so it is for a merge the
   user asked to do unchecked.
 
@@ -77,7 +83,8 @@ In between, after a fix batch or a merge of the target, run the tests of the cha
 imports or calls it**, with the repository's quick whole-tree checks (types, lint, generated files).
 However widely the changed code is used, the full suite waits for the approval. Stop a queued or running
 check whose commit is no longer the candidate. When the last full run fails, its fix is an ordinary fix
-batch: a new commit, its tests, and the round that covers it.
+batch: a new commit, its tests, and the round that covers it. When only the closing round is left, run the
+suite before claiming it: a failure found after it has no round of its own.
 
 ## Merge authorization
 
@@ -101,8 +108,8 @@ for that thread. Later target updates are merged without changing that base. If 
 after approval, integrate it with a merge commit, refresh affected evidence and obtain approval for
 the new candidate; under `review: codex` claim that round with `begin --integration`, which reviews
 the integration, conflict resolutions included, without spending the cap. Put any other edit into its own
-commit. While rounds are still running, leave an advancing target alone unless it conflicts: merge it once,
-after the approval.
+commit. While rounds are still running, the closing one included, leave an advancing target alone unless
+it conflicts: merge it once, after the approval.
 
 ## Owner feedback on a candidate
 
@@ -252,7 +259,7 @@ already read or advisory passes already completed. Shared-task delivery also cov
    command to the user. `--check-only` requires everything a merge does; it only skips the final
    merge action. Keep deliver pending until the merge is observed.
 
-   The script rechecks required review, public verdict, the verify record, the selected CI
+   The script stops while another person's request for changes stands. It rechecks required review, public verdict, the verify record, the selected CI
    checks and PR head. Fix any refusal; do not substitute raw CLI/web/API merge or direct push.
    Merging can ship. Before ordering merges across repositories, or telling the user how a change reaches
    production, read how the target deploys from its last deployment and the platform's settings;

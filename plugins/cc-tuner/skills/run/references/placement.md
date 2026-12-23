@@ -122,8 +122,8 @@ parameters, else the agent definition's, else the session's. The ladder:
 
 The orchestrator keeps the session's model and effort for its own decisions.
 
-Track handles and completions. Multiple spawns can be in flight even when sent in separate messages;
-wait for a slot before adding work.
+Track handles and completions. Multiple spawns can be in flight even when sent in separate messages.
+When the host refuses another agent, start it as soon as one returns.
 
 ## Worktree isolation
 
