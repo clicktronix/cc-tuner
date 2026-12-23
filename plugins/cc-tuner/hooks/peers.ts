@@ -861,6 +861,16 @@ export class Peers {
     return r.checkouts[top]!
   }
 
+  // Files that are committed or gone since are nobody's: a later change of one is judged anew.
+  private async settle(at: Where, co: Checkout) {
+    if (co.paths.length === 0 && (co.found ?? []).length === 0) return
+    const changed = await this.status(at, [], undefined, true)
+    if (changed === undefined) return
+    const still = (f: string) => changed.some(([, , e]) => covers(e, f))
+    co.paths = co.paths.filter(still)
+    if (co.found !== undefined) co.found = co.found.filter(still)
+  }
+
   // A worktree a `git worktree add` of this call made holds nothing the session found there: it is recorded from its
   // birth. Its `.git` is a file, written once, during the call, and the step names it, whole or by its end where the
   // shell expands the rest. A name that is all expansion proves nothing: that worktree is judged from its first touch.
@@ -1325,7 +1335,8 @@ export class Peers {
           if (!co.paths.includes(rel)) co.paths.push(rel)
         }
         if (ev.phase === 'after' && ev.tool === 'Bash' && ev.ok !== false) {
-          for (const { st, at, switch: sw } of plan) {
+          for (const { st, at, writes, switch: sw } of plan) {
+            if (at !== undefined && writes && basename(st.words?.[0] ?? '') === 'git') await this.settle(at, r.checkouts[at[0]]!)
             if (at === undefined || !sw) continue
             const head = await this.branch(at[0])
             if (head !== (ev.seen?.[at[0]] ?? head) || head === named(st)) r.checkouts[at[0]]!.expected = head
@@ -1807,8 +1818,10 @@ class Guard {
     this.beside = []
     this.dropped = []
     const co = this.r.checkouts[top]
-    const [mine, found] = [this.own(top), co?.found]
+    const found = co?.found
+    // A step that discards loses what was in the file before this session or next to it, whoever edited it last.
     const edited = [...this.recs].filter(([n]) => n !== this.name).flatMap(([, r]) => r.checkouts[top]?.paths ?? [])
+    const mine = keeps ? this.own(top) : this.own(top).filter(f => found?.includes(f) !== true && !edited.includes(f))
     const mixed = co?.mixed === true
     const calls = mixed && !keeps ? [] : this.r.calls ?? []
     const taken = mixed ? this.running(top) : () => false
@@ -2030,8 +2043,10 @@ class Guard {
   private async edit(at: Where, rel: string) {
     const [top, common] = at
     const key = `dirty:${top}|${rel}`
-    const changed = owns(this.own(top), rel) || this.now - (this.r.acks[key] ?? 0) < NOTE_TTL ? [] : (await this.p.status(at, [], rel)) ?? []
+    const changed = owns(this.own(top), rel) ? [] : (await this.p.status(at, [], rel)) ?? []
     if (changed.length > 0 && changed.some(await this.others(at, changed))) {
+      const found = this.r.checkouts[top]!.found
+      if (found?.includes(rel) === false) found.push(rel)
       this.once(key, `${rel} has uncommitted changes this session did not make (${(await this.owner(top, [rel]))[0]}); read it before overwriting.`)
     }
     for (const [r, cos] of await this.peers(at)) {
