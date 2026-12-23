@@ -1951,19 +1951,19 @@ test('guard: discarding a foreign file stops with no peer needed, staging or com
   expect((await decide(r, 'git restore g.txt')).decision, 'guard-restore-of-a-dirty-file-nobody-edited-stops').toBe('stop')
 })
 
-test('guard: a pathspec the guard cannot read as a literal path (magic, a glob) reaches every foreign file', async () => {
+test('guard: a pathspec the guard cannot read as a literal path (magic, a glob) reaches every foreign file or what the glob matches', async () => {
   const { m, r, peer, me, ready, decide } = world()
   await ready
   m.dirty(r, ' M foreign.txt', '?? loose.txt')
   m.end(peer.pid)
   expect((await decide(r, 'git clean -fd :(top)loose.txt')).reason, 'pathspec-clean-names-the-untracked-file').toContain('loose.txt')
-  for (const c of ['git restore -- :(top)foreign.txt', 'git restore :!x', 'git restore *.txt', 'git restore dir/**', 'git restore a[0-9].txt', 'git restore f?reign.txt',
+  for (const c of ['git restore -- :(top)foreign.txt', 'git restore :!x', 'git restore *.txt', 'git restore f[a-z]reign.txt', 'git restore f?reign.txt',
     'git commit -m mine -- :(top)foreign.txt', 'git commit -m mine -- *.txt', 'git checkout -- :(top)foreign.txt']) {
     const v = await decide(r, c)
     expect(v.decision, `pathspec-${c}`).toBe(lone(c))
     expect(v.reason, `pathspec-names-${c}`).toContain('foreign.txt')
   }
-  for (const c of ['git restore g.txt', 'git commit -m mine -- g.txt', 'git restore sub/g.txt']) expect((await decide(r, c)).decision, `literal-${c}`).toBe('allow')
+  for (const c of ['git restore g.txt', 'git commit -m mine -- g.txt', 'git restore sub/g.txt', 'git restore dir/**', 'git restore a[0-9].txt']) expect((await decide(r, c)).decision, `literal-${c}`).toBe('allow')
   await me.edited(r, `${r}/foreign.txt`)
   for (const c of ['git restore -- :(top)foreign.txt', 'git commit -m mine -- *.txt']) expect((await decide(r, c)).decision, `own-${c}`).toBe('allow')
 })
@@ -4106,6 +4106,7 @@ test('guard: git stash push takes only the paths it names, with -- or without', 
   await ready
   m.end(peer.pid)
   m.dirty(r, ' M user.txt')
+  for (const words of [['git', 'stash', 'push', '-um', 'wip'], ['git', 'stash', 'push', '-qm', 'wip'], ['git', 'stash', '-um', 'wip']]) expect((await decide(r, { ...step(''), words })).decision, words.join(' ')).toBe('stop')
   for (const words of [['git', 'stash', 'push', 'own.txt'], ['git', 'stash', 'push', '-m', 'user.txt', 'own.txt'], ['git', 'stash', 'push', '-u', '--', 'own.txt']]) {
     expect((await decide(r, { ...step(''), words })).decision, words.join(' ')).toBe('allow')
   }
@@ -4169,4 +4170,16 @@ test('guard: what another session or the user changed counts only until it is co
   await edit('user.txt')
   m.dirty(r, ' M user.txt')
   expect((await me.before(r, 'git checkout -- user.txt')).decision, 'committed by the user since').toBe('allow')
+})
+
+test('guard: a path with brackets, a glob or braces reaches what it names, not the whole tree', async ($, on) => {
+  const { m, r, start, deny } = raw(on, $, false)
+  await start()
+  const page = 'app/[id]/page.tsx'
+  for (const f of [page, 'src/b.txt', 'src/c.txt', 'user.txt']) m.put(`${r}/${f}`, '')
+  m.dirty(r, ' M user.txt')
+  const note = async (command: string) => { const v = await $.tool.call({ tool: 'Bash', command }) as { deny?: string; context?: readonly string[] }; return v.deny ?? v.context?.join(' ') }
+  for (const c of [`git checkout -- '${page}'`, `git restore "${page}"`, 'git checkout -- src/*.txt', 'git restore src/b.*', 'git checkout -- src/{b,c}.txt', 'git clean -f "app/[id]"', 'rm -rf "app/[id]"', `git add "${page}"`, 'git add src/*.txt', `git commit -m x -- "${page}"`]) expect(await note(c), c).toBeUndefined()
+  m.dirty(r, ` M ${page}`, ' M src/b.txt')
+  for (const [c, f] of [[`git checkout -- '${page}'`, page], ['git restore "app/[id]"', page], ['git checkout -- src/*.txt', 'src/b.txt'], ['git checkout -- "*.txt"', 'src/b.txt'], ['git checkout -- src/{b,c}.txt', 'src/b.txt'], ['git restore src/{a..c}.txt', 'src/b.txt'], ['git restore "s*"', 'src/b.txt'], ['rm -rf "app/[id]"', page]] as const) expect(await deny(c), c).toContain(f)
 })

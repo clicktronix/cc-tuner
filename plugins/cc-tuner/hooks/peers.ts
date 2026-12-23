@@ -234,10 +234,10 @@ function probes(name: string, a: readonly string[]): boolean {
 const has = (a: readonly string[], long: string, short = '') =>
   flags(a).some(x => x === long || (short !== '' && new RegExp(`^-[a-zA-Z]*[${short}]`).test(x)))
 const owns = (paths: readonly string[], f: string) => paths.includes(f) || (f.endsWith('/') && paths.some(p => p.startsWith(f)))
-const glob = (spec: string) => new RegExp(`^${spec.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`)
-// A pathspec that is not a literal path (magic such as `:(top)` or `:!`, a glob, a substitution, what xargs adds) cannot be
-// resolved here: it reaches every file.
-const unresolved = (spec: string) => spec.startsWith(':') || /[*?[]|\$[(@]/.test(spec)
+// A glob as the texts it matches; a range (`{1..3}`) and a bracket are any text and any character.
+const glob = (spec: string) => new RegExp(`^${spec.replace(/(\*|\{[^}]*\})|(\?|\[[^\]]*\])|([^])/g, (_, any?: string, one?: string, c?: string) => (any ? '.*' : one ? '.' : c!.replace(/\W/, '\\$&')))}$`)
+// A pathspec with magic (`:(top)`, `:!`), a substitution or what xargs adds cannot be resolved here: it reaches every file.
+const unresolved = (spec: string) => spec.startsWith(':') || /\$[(@]/.test(spec)
 // A word with an expansion the shell alone can make.
 const expands = (x: string) => /^~|\$/.test(x)
 // The words the shell makes of one with a brace list: `{a,b}` is two, a nested list too.
@@ -245,8 +245,6 @@ const braced = (p: string): string[] => {
   const m = /^(.*)\{([^{}]*,[^{}]*)\}(.*)$/.exec(p)
   return m === null ? [p] : m[2]!.split(',').flatMap(x => braced(`${m[1]}${x}${m[3]}`))
 }
-// One segment of a path as the names its glob matches: a leading dot only when it is written. A range (`{1..3}`) is any name.
-const segment = (s: string) => new RegExp(`^${/^[*?[{]/.test(s) ? '(?!\\.)' : ''}${s.replace(/(\*|\{[^}]*\})|(\?|\[[^\]]*\])|([^])/g, (_, any?: string, one?: string, c?: string) => (any ? '.*' : one ? '.' : c!.replace(/\W/, '\\$&')))}$`)
 const covers = (spec: string, f: string) =>
   spec === '.' || f === spec || f.startsWith(`${spec.replace(/\/+$/, '')}/`) || (f.endsWith('/') && spec.startsWith(f))
 // The changed files a command takes, by the first letter of their `git status` entry.
@@ -1645,7 +1643,7 @@ class Guard {
       if (op === 'drop' || op === 'clear') await this.stashDrop(at, label, op === 'drop' ? operands(a.slice(1))[0] ?? '0' : undefined)
       else if (op === 'push' || op === 'save') {
         // The paths of a push stand after `--` or bare, past the message; a `save` takes its words as one.
-        const paths = after ?? operands((a[0] === 'push' ? a.slice(1) : []).filter((_, i, x) => !['-m', '--message'].includes(x[i - 1] ?? '')))
+        const paths = after ?? operands((a[0] === 'push' ? a.slice(1) : []).filter((_, i, x) => !/^(-[a-zA-Z]*m|--message)$/.test(x[i - 1] ?? '')))
         await this.lose(at, d, label, 'stash', 'stash away', has(a, '--all', 'a') ? 'everything' : has(a, '--include-untracked', 'u') ? 'all' : 'tracked', listed || paths.length === 0 ? undefined : paths, undefined, f => f.endsWith('/.git'))
       }
     } else if (sub === 'clean' && discards(w)) {
@@ -1671,9 +1669,9 @@ class Guard {
         await this.lose(at, d, label, 'commit', 'commit', 'tracked', paths)
       }
     } else if (sub === 'add') {
-      const named = listed ? [] : operands(a)
+      const named = listed ? [] : operands(a).flatMap(braced)
       const wide: string[] = []
-      for (const x of named) if (x === '.' || unresolved(x) || await this.p.isDir(join(d, x))) wide.push(x)
+      for (const x of named) if (unresolved(x) || await this.p.isDir(join(d, x)) || (GLOB.test(x) && !await this.p.exists(join(d, x)))) wide.push(x)
       const staged = this.staged.get(top) ?? []
       for (const x of named) if (!wide.includes(x)) staged.push(relpath(await this.p.real(join(d, x)), top))
       this.staged.set(top, staged)
@@ -1815,17 +1813,16 @@ class Guard {
     const status = await this.p.status(at, this.staged.get(top) ?? [], undefined, KINDS[kinds]('!'))
     if (status === undefined) return undefined
     let reach: ((f: string) => boolean)[] | undefined = []
-    for (const x of specs ?? [':/']) {
-      // In a directory nobody can tell, a relative path can stand at any depth.
-      if (d === UNKNOWN && !x.startsWith('/') && !unresolved(x) && !expands(x)) {
-        const n = norm(x)
-        reach.push(n === '.' || n.startsWith('..') ? () => true : f => `/${f}/`.includes(`/${n}/`))
-        continue
-      }
+    for (const x of (specs ?? [':/']).flatMap(braced)) {
       const f = relpath(await this.p.real(join(d, x)), top)
-      // An expansion the shell alone can make reaches every file, unless a file has that name.
-      if (unresolved(x) || (!keeps && expands(x) && !status.some(e => e[2] === f) && !await this.p.exists(join(d, x)))) { reach = undefined; break }
-      reach.push(e => covers(f, e))
+      const loose = d === UNKNOWN && !x.startsWith('/')
+      // The name of a file, whatever is in it.
+      if (!loose && (status.some(e => e[2] === f) || await this.p.exists(join(d, x)))) reach.push(e => covers(f, e))
+      // An expansion the shell alone can make reaches every file.
+      else if (unresolved(x) || (!keeps && expands(x)) || (loose && (GLOB.test(x) || /^\.(\.|$)/.test(norm(x))))) { reach = undefined; break }
+      // In a directory nobody can tell, a relative path can stand at any depth.
+      else if (loose) reach.push(e => `/${e}/`.includes(`/${norm(x)}/`))
+      else reach.push(GLOB.test(x) ? e => ignores(`/${f}`, e) : e => covers(f, e))
     }
     const takes = ([x, , f]: readonly [string, string, string]) => (reach === undefined || reach.some(r => r(f))) && KINDS[kinds](x) && !spared(f, x)
     const changed = (await Promise.all(status.map(e => (e[0] === '!' && e[2].endsWith('/') && takes(e) ? this.p.inside(top, e) : [e])))).flat()
@@ -1949,7 +1946,7 @@ class Guard {
       let tops = ['']
       for (const s of join(d, x).split('/').slice(1)) {
         tops = !GLOB.test(s) ? tops.map(t => `${t}/${s}`)
-          : (await Promise.all(tops.map(async t => (await this.p.names(t || '/')).filter(n => segment(s).test(n)).map(n => `${t}/${n}`)))).flat()
+          : (await Promise.all(tops.map(async t => (await this.p.names(t || '/')).filter(n => glob(s).test(n) && (s.startsWith('.') || !n.startsWith('.'))).map(n => `${t}/${n}`)))).flat()
       }
       return Promise.all(tops.map(t => this.p.real(t)))
     }))
