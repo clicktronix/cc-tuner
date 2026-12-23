@@ -4204,7 +4204,9 @@ test('guard: a step in a directory its own call makes is not judged in the check
   const peer = new Session(m, m.spawn(), 'here')
   await peer.touch(r)
   m.dirty(r, ' M user.txt')
-  for (const c of ['git worktree add .wt/f -b f && cd .wt/f && git reset --hard origin/main', 'git worktree add .wt/f -b f && git -C .wt/f reset --hard', 'git worktree add .wt/f && cd .wt/f && git switch -c feat', 'git clone -q x dist/c && cd dist/c && git checkout -f other', 'mkdir n && cd n && git init && git add -A && git commit -m x']) expect(await deny(c), c).toBeUndefined()
+  for (const c of ['git worktree add .wt/f -b f && cd .wt/f && git reset --hard origin/main', 'git worktree add .wt/f -b f && git -C .wt/f reset --hard', 'git worktree add .wt/f && cd .wt/f && git switch -c feat', 'git clone -q x dist/c && cd dist/c && git checkout -f other', 'mkdir n && cd n && git init && git add -A && git commit -m x', 'gh repo clone a/b && cd b && git reset --hard']) expect(await deny(c), c).toBeUndefined()
+  // A directory made by mkdir alone is one of the checkout around it.
+  for (const c of ['mkdir -p build && cd build && git checkout -- ..', 'mkdir -p out && cd out && git reset --hard', 'mkdir -p tmp && cd tmp && git stash']) expect(await deny(c), c).toContain('user.txt')
   // Not joined by &&, the step runs in the cwd when the cd fails.
   expect(await deny('git worktree add .wt/f -b f\ncd .wt/f\ngit reset --hard')).toContain('user.txt')
   m.mkdir(`${r}/sub`)
