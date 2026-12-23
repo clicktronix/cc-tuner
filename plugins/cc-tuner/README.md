@@ -121,8 +121,8 @@ stage in a subagent and takes back only the record; delivery holds the merge on 
 The last stage of `/cc-tuner:run`, and a skill to start on any pull request, with or without a spec. The
 request sets where it stops: the PR's state (read-only), its comments, ready, or merged. It takes the
 candidate through the advisory and required reviews, their fixes, CI and the merge, then reconciles the
-issue, branches and worktrees. Between review rounds it runs focused checks, and the full suite before the
-first round and after the last approval. Its report names each review that ran, on which commit, and each
+issue, branches and worktrees. Between review rounds it runs focused checks; it also decides when the full
+suite runs. Its report names each review that ran, on which commit, and each
 that did not. It owns merge authorization: what a request for a PR, `--auto` and a request to merge each
 allow. GitHub merges go through `scripts/merge.sh`; GitLab and local repositories follow the routes in
 `skills/run/references`. Steps: `skills/delivery/SKILL.md`.
@@ -318,7 +318,7 @@ Nothing installs it: pick it in `/config` → Output style, then `/clear`. The p
 
 Then run `/reload-plugins` and `/cc-tuner:setup install`.
 
-The `deep-review` and `verify` skills are model-invoked when their descriptions match and are also
+The `delivery`, `deep-review` and `verify` skills are model-invoked when their descriptions match and are also
 available directly. The
 agent may also start `/cc-tuner:spec` and `/cc-tuner:run` itself when the user asks for a task to be
 planned or implemented; `--auto` stays the user's request. `/cc-tuner:setup` remains an explicit

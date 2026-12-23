@@ -103,8 +103,8 @@ candidate evidence remain strict.
 - **Commits reserved,** or the user asked for `--local-only`: work in this checkout, serialize edits, tick the plan on
   disk and verify the worktree. Review the complete task diff, new files included, yourself when reviewers are
   unavailable. Skip integration, archiving and committed-candidate review.
-- **Only publication reserved or unavailable:** follow the normal committed route, verify the candidate and do the
-  advisory review locally. Stop before the push.
+- **Only publication reserved or unavailable:** follow the normal committed route, both reviews included, and keep
+  their records as files. Stop before the push.
 
 Either way return the base SHA, task diff and new paths, checks and observed results, and the first pending
 delivery action. Only a clean committed candidate can earn a verification record, a verdict or a merge. Resume
@@ -122,7 +122,7 @@ it: a fresh unit first gathers the context you already hold. A unit that must ru
 debugging output out of your context, takes `solo: <why>` at the start of its description.
 
 Dispatch an implementation unit as `cc-tuner:slice-unit`; its turn cap returns a slice that does not fit as partial.
-If the host does not list that type, do the slice yourself and say so. You keep the units' environment working
+You keep the units' environment working
 (worktrees, services, slots) and own the task list, slice completion, partial returns, the full suite, acceptance,
 the verdict, DoD and delivery.
 

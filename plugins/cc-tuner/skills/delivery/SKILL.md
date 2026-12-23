@@ -23,7 +23,7 @@ Skip this section when `/run` invoked the stage.
 | The user asks | Do | Leave |
 |---|---|---|
 | what is its state, was it reviewed | read and [report](#the-report) | everything: no push, comment, rerun or fix |
-| handle the comments | check each one against the code, fix the confirmed ones, answer all | unrelated CI failures, the merge |
+| handle the comments | check each one against the code, fix the confirmed ones, push, answer all | unrelated CI failures, the merge |
 | get it ready | the whole [route](#the-route) up to the merge | the merge |
 | merge it | what is missing of "get it ready", then merge this PR | other PRs, deployment, migrations |
 
@@ -32,10 +32,11 @@ Skip this section when `/run` invoked the stage.
 here, with the report.
 
 **For the other requests,** work in a clean checkout of the PR's head:
-- without a published verification, run `cc-tuner:verify`; for commits after a record, run what they affect;
+- to get it ready or merge it, run `cc-tuner:verify` when no verification is published, and what later commits
+  affect when one is;
 - an open slice in the PR's plan goes back to `/cc-tuner:run`;
 - on someone else's PR, report the changes you would make unless asked to push;
-- without a plan nothing stops an unqueued heavy check: start it through
+- nothing stops an unqueued heavy check here: start it through
   [heavy.sh](../run/references/placement.md#heavy-checks) yourself.
 
 **Without a spec** the same checks run, with these sources:
@@ -80,9 +81,10 @@ the last full run is an ordinary fix batch, with its tests and a round that cove
 
 A write is **reserved** when the user, the repository's instructions or a permission rule leaves it to a
 person. Any other write is allowed once the task covers it:
-- starting `/cc-tuner:spec` covers the task branch, its commits and the planned issue, not a push;
-- `/cc-tuner:run` without `--local-only`, or a request to deliver a PR, covers commits, the push, the PR, its
-  records and comments, and board and tracker updates;
+- starting `/cc-tuner:spec` covers the task branch, its commits, the planned issue and its card, not a push;
+- `/cc-tuner:run` covers commits and board and tracker updates;
+- `/cc-tuner:run` the user started without `--local-only`, or a request about a PR other than its state, also covers
+  the push, the PR, its records and comments;
 - `--auto` or an explicit request to merge covers the merge. Nothing here covers a deployment, release or migration.
 
 Continue through the last allowed write, then hand over the first reserved one with its command.
@@ -109,12 +111,12 @@ only the latest one. Run `verify` again when the change alters behaviour beyond 
 ## The route
 
 On resume, reconcile a merged PR instead of opening or merging it again. Repeat the
-[host preflight](../run/references/hosts.md) in every checkout and publish only after it passes; until then do step 2
-locally and follow the local handoff. A new commit needs its own approval and CI, but restarts no advisory pass.
+[host preflight](../run/references/hosts.md) in every checkout and publish only after it passes; until then
+keep the records as files and stop before the push. A new commit needs its own approval and CI, but restarts no advisory pass.
 A shared task delivers the whole set [shared-task.md](../run/references/shared-task.md) defines.
 
 1. **Push and open or locate the PR.** Look for it by branch and head first, also after a create that got no answer.
-   Create it with explicit `--head <branch>` and `--repo`, described with `mattpocock-skills:pr` when available.
+   Create it as a draft with explicit `--head <branch>` and `--repo`, described with `mattpocock-skills:pr` when available.
    Its repository, base and head SHA must match the clean candidate. Post the verifier's file unchanged:
    `gh pr comment <pr> --body-file "$VERIFY_FILE" --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"`.
    Move the card as [board.md](../run/references/board.md#card-lifecycle) says.
@@ -147,9 +149,8 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
 
    Publish it yourself, as [hosts.md](../run/references/hosts.md#publish-a-verdict-on-github) shows; the command
    never goes into the Codex prompt. Then push the fixes. A refuted or deferred finding needs none: judge the
-   same SHA again, without an empty commit or a thread reset. After an `APPROVE`, fix an optional note only when it is
-   a real defect and a round is left; otherwise record it as
-   [future work](../run/references/sdlc.md#recording-independent-future-work).
+   same SHA again, without an empty commit or a thread reset. After an `APPROVE`, fix a note only when it is a
+   real defect; record any other as [future work](../run/references/sdlc.md#recording-independent-future-work).
 4. **Record a user decision to merge without approval** only after the user gave it in this session: a comment
    `cc-tuner-accepted: <head-sha> <who>: <what was accepted>`, published from a file as
    [local-ci.md](../run/references/local-ci.md) shows. `merge.sh` honours it under `--review 'none:<who> decided at
@@ -159,7 +160,8 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
    the user waives it; record who and when.
 6. **Mark the PR ready and merge through the checked script.** Run
    `gh pr ready <pr> --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"` on a draft and wait for the checks it starts.
-   Recheck the [target](#synchronize-the-target), then use the spec's strategy, CI mode and review thread:
+   Recheck the [target](#synchronize-the-target). Under `ci: none` publish [the local record](../run/references/local-ci.md)
+   for this head. Then use the spec's strategy, CI mode and review thread:
 
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" [--ci <mode>] [--review none:<reason>] <pr> <squash|merge> <candidate-sha> [<review-thread>]
@@ -191,7 +193,7 @@ option leaves uncovered.
 ### At the cap
 
 1. Commit the last fixes, run the full suite and claim the closing round, `begin … --closing`. No question needed.
-2. If it blocks, or every finding was refuted and there is no fix to commit, ask the user once: the simpler
-   mechanism or the cut, more rounds, or a merge on their decision (step 4). Meanwhile keep fixing what is safe.
+2. If it blocks, or every finding was refuted and there is no fix to commit, ask the user once, unless they already decided: the
+   simpler mechanism or the cut, more rounds, or a merge on their decision (step 4). Meanwhile keep fixing what is safe.
 3. More rounds: **At the cap** in the companion's `skills/codex-triage/references/required-review.md` has the
    command and how many rounds to name.

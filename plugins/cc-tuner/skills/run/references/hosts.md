@@ -86,10 +86,8 @@ cc-tuner-accepted: <head sha> <who>: <what>
   `[cli]`, or marked `NOT PROVED`. Publish the verifier's file unchanged.
 - Write any other record to a file with a quoted heredoc and publish the
   file, so backticks and `$(...)` stay text.
-- `cc-tuner-accepted` is the user's decision, given in this session, to merge without an approval. It counts only
-  under `review: none:<reason>`.
-- The latest `cc-tuner-verdict` or `cc-tuner-accepted` record about the head is the decision, whatever it says. The
-  other records do not count here.
+- `cc-tuner-accepted` is the user's decision, given in this session, to merge without an approval. For its head it
+  replaces the approval, whatever `review:` says.
 - A verdict belongs to the SHA it judged. When the head moved, review the difference; never relabel a
   `REQUEST_CHANGES` as `APPROVE`.
 
@@ -99,8 +97,8 @@ cc-tuner-accepted: <head sha> <who>: <what>
    [verify](../../verify/SKILL.md#3-choose-the-proof-per-behaviour) defines; otherwise verify the head. Print every
    `NOT PROVED` line in the merge report.
 2. **Verdict.** Under `review: none:<reason>`, fix or refute the advisory findings, judge the resulting SHA, then
-   publish. Under `review: codex`, publish each round's verdict before fixing what it found. Only this one-line marker
-   is an approval, with `head` equal to the candidate and to the worktree's `git rev-parse HEAD`:
+   publish. Under `review: codex`, publish each round's verdict before fixing what it found. Its approval is only this one-line
+   marker, with `head` equal to the candidate and to the worktree's `git rev-parse HEAD`:
 
    ```bash
    bash "$COMPANION/scripts/review-state.sh" check <thread>   # in the candidate worktree; COMPANION as above

@@ -100,8 +100,7 @@ first question.
 existing seam first, as few as possible) and the modules added or whose interface moves. Take current dependency
 documentation from Context7.
 
-The task is ready when only a spike's facts are open and the template's Architecture, Definition of Ready and Test
-plan can be filled without a `TBD`, an "as appropriate", an unknown test command or an unstated expected failure. When
+The task is ready when only a spike's facts are open and the template's sections can be filled without a `TBD`, an "as appropriate", an unknown test command or an unstated expected failure. When
 only building something can supply a missing fact, make the first slice a **spike** that delivers it, and let the
 other slices depend on it. The spec records what the spike must establish.
 
@@ -117,8 +116,8 @@ coupled work across repositories, read [shared-task.md](../run/references/shared
 ## 5. Draft the executable contract
 
 Fill `${CLAUDE_SKILL_DIR}/spec-template.md` in the conversation; write the file only after the approval in section 6.
-A small change needs Goal, the design section, the acceptance criteria with their checks, the first failing check and
-the Run config. Its other sections may read `not applicable — <reason>`.
+A small change needs Goal, the design section, the acceptance criteria with their checks, the first failing check, the
+Definition of Ready and the Run config. Its other sections may read `not applicable — <reason>`.
 
 **Proof.** Documentation-only or mechanical work may replace the failing check with a baseline or diff check and a
 concrete reason. Assign a mutation only where a false green looks the same as a pass **and nothing cheaper shows the
@@ -194,7 +193,8 @@ Preserve unrelated WIP.
 
 With native task tools, publish the visible plan before any implementation edit:
 
-1. `TaskCreate` once per slice, in number order; include delivery and acceptance criteria.
+1. `TaskCreate` once per slice, in number order, named as [`/run`'s task list](../run/SKILL.md#before-starting)
+   says; include delivery and acceptance criteria.
 2. `TaskCreate` three more, as a **chain**: **verify the feature**, blocked by every slice; **review the candidate**,
    blocked by verify; **deliver**, blocked by review.
 3. `TaskUpdate` with `addBlockedBy` once per dependency edge.

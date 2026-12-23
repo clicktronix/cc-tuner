@@ -22,7 +22,7 @@ its owned paths and deciding check.
 _Avoid_: task, step, chunk
 
 **Fix batch**:
-The findings of one review round that share a cause, fixed together.
+The findings of one review round, grouped by cause and fixed together.
 _Avoid_: fix slice, review slice
 
 ## Checks
@@ -52,7 +52,7 @@ _Avoid_: run marker, run flag
 
 **SDLC rule**:
 The rule setup installs as `.claude/rules/sdlc.md`, with the repository's own deltas in
-`sdlc.local.md`: branch, commit, PR, review, merge, cleanup and where the documentation lives.
+`sdlc.local.md`: branches, commits, pull requests, the board and where the documentation lives.
 
 **Doctor**:
 Setup's read-only mode: it reports what is missing, outdated or unreachable and names the install

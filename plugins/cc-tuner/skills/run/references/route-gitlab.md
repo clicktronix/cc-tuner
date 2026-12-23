@@ -32,8 +32,8 @@ EOF
 glab mr note create <iid> --resolvable=false --message "$(cat "$REC")" --repo "$GITLAB_REPO"
 ```
 
-Read only the authenticated account's notes, since anyone with access can comment. The latest is the one with the
-greatest `created_at`:
+Read only the authenticated account's notes, since anyone with access can comment. Of the verdict and accepted
+records about the head, the one with the greatest `created_at` is the decision:
 
 ```bash
 ME=$(glab api user --hostname "$DELIVERY_HOST" | jq -r .username)

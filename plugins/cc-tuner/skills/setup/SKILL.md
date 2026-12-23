@@ -50,15 +50,15 @@ re-detecting. A failed node blocks only the nodes that depend on it.
 |---|---|---|---|---|
 | 0 | environment | | — | nothing |
 | 0b | testing runbook | `heavy-commands` (the list only) | — | an existing runbook; `.claude/cc-tuner/heavy-commands` |
-| 0c | companions | `companions` | 0, after 0b | user-scope plugins (`enabledPlugins` in `$SETTINGS`); a decline in `sdlc.local.md` |
+| 0c | companions | `companions` | 0 | user-scope plugins (`enabledPlugins` in `$SETTINGS`); a decline in `sdlc.local.md` |
 | 1 | agent-rules discovery | `agent-rules` | 0 | one marked block in the root `AGENTS.md` or a non-empty `AGENTS.override.md` |
 | 1b | instruction parity | `parity` | 0, 1 | nothing |
 | 2 | instruction cleanup | `instructions` | 1 | `AGENTS.md`, `CLAUDE.md`, `.claude/rules/*` |
 | 3 | SDLC rule | `sdlc` | 0 | `.claude/rules/sdlc.md`, `sdlc.local.md` |
 | 3b | delivery route | `delivery-route` | 0, 3 | the `cc-tuner:delivery-route` block in `sdlc.local.md` |
 | 3c | docs | `docs` | 3 | one `docs:` line in `sdlc.local.md` |
-| 4 | session env | `task-tools` | 0, after 0c | up to two `env` keys in `$SETTINGS` |
-| 5 | statusline | `statusline` | 0, after 4 | `$SETTINGS`, `$CONFIG_DIR/cc-tuner-statusline.sh` |
+| 4 | session env | `task-tools` | 0 | up to two `env` keys in `$SETTINGS` |
+| 5 | statusline | `statusline` | 0 | `$SETTINGS`, `$CONFIG_DIR/cc-tuner-statusline.sh` |
 | 6 | board wiring | `board` | 3, `gh` auth | cached field IDs in `sdlc.local.md` |
 
 User settings live in the active profile: set `CONFIG_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"` and

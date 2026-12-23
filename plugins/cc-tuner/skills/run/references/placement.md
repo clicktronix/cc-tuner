@@ -83,8 +83,8 @@ Shared-task readiness is checked across the whole candidate set.
 ## Agent selection
 
 Use `cc-tuner:slice-unit` for implementation, a fix batch included. Its definition supplies sonnet,
-`effort: high` and the turn cap; the ladder below says when to override the model. If unavailable, do the slice
-yourself; do not substitute an uncapped worker. Use Explore for location search, not exhaustive
+`effort: high` and the turn cap; the ladder below says when to override the model. If the host does not list it, do the slice
+yourself and say so; do not substitute an uncapped worker. Use Explore for location search, not exhaustive
 auditing, and a suitable general-purpose reader for other bounded questions. Review lenses use their
 own restricted definition; `deep-review` owns their model and effort.
 
