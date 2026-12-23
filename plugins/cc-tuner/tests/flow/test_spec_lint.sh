@@ -86,9 +86,12 @@ refused "fence-with-info-inside-the-section-refused" "holds only its field lines
   "$(printf '# x\n\n```md\n```python\n## Domain model and design\n```\n' > "$R/docs/PLANS/fence2.md"; lint docs/PLANS/fence2.md)"
 refused "indented-heading-is-text-and-refused" "holds only its field lines" \
   "$(lint "$(spec indent "$(printf '%s' "$NONE" | grep -v '^Modules:'; printf '\n  ## Later\nModules: unchanged — smuggled')")")"
+# A repository keeps its decisions where it keeps them: the changed file is the proof, not the directory name.
+check "adr-outside-an-adr-directory-passes" "rc=0" \
+  "$(mkdir -p "$R/docs/decisions" "$R/docs/architecture"; printf '# 0004\n' > "$R/docs/decisions/0004-x.md"; printf '# 0005\n' > "$R/docs/architecture/0005-y.md"; lint "$(spec decisions "$(with ADR "$FULL" 'docs/decisions/0004-x.md, docs/architecture/0005-y.md')")")"
 check "hyphenated-name-is-a-path" "rc=0" \
   "$(printf 'n\n' > "$R/none-notes.md"; lint "$(spec hyph "$(with Research "$FULL" 'none-notes.md')")")"
-refused "glossary-under-adr-is-no-adr" "an ADR lives under an adr/ directory" \
+refused "glossary-under-adr-is-no-adr" "GLOSSARY.md is the glossary, not an ADR" \
   "$(printf '# g\n' > "$R/docs/adr/GLOSSARY.md"; lint "$(spec gadr "$(with ADR "$FULL" 'docs/adr/GLOSSARY.md')")")"
 refused "deleted-from-git-left-on-disk-refused" "is not changed on this branch: docs/research/old.md" \
   "$(git -C "$R" rm -q --cached docs/research/old.md; printf 'docs/research/old.md\n' >> "$R/.git/info/exclude"; lint "$(spec gone "$(with Research "$FULL" 'docs/research/old.md')")")"
@@ -140,7 +143,7 @@ refused "empty-entry-refused" "an entry of the list is empty" \
   "$(lint "$(spec comma "$(with ADR "$FULL" 'docs/adr/0002-refund-events.md,')")")"
 refused "glossary-must-be-a-glossary" "Glossary names GLOSSARY.md" \
   "$(lint "$(spec notgloss "$(with Glossary "$FULL" 'docs/adr/0002-refund-events.md')")")"
-refused "adr-must-be-an-adr" "an ADR lives under an adr/ directory" \
+refused "adr-must-be-an-adr" "GLOSSARY.md is the glossary, not an ADR" \
   "$(lint "$(spec glossadr "$(with ADR "$FULL" 'GLOSSARY.md')")")"
 refused "absolute-path-refused" "repo-relative" "$(lint "$(spec abs "$(with ADR "$FULL" "$R/docs/adr/0002-refund-events.md")")")"
 refused "dotdot-path-refused" "repo-relative" "$(lint "$(spec dotdot "$(with ADR "$FULL" 'docs/../docs/adr/0002-refund-events.md')")")"

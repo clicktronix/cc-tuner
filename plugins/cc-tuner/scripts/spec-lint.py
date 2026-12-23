@@ -8,15 +8,13 @@ usage: spec-lint.py design <spec> --base <ref>
 `refs/heads/main`). A path counts as this branch's work when it differs from the merge base of HEAD
 and <ref>, committed or not.
 
-/spec stated these steps as conditions the agent weighed, and over six real runs the glossary and
-ADRs were never touched: a skipped step cost nothing and showed nowhere. Here a missing answer, a
-placeholder, or a path the branch did not change fails before the spec is committed. /run does not
-call this, so a spec written before the section existed still runs.
+A missing answer, a placeholder, or a path the branch did not change fails before the spec is
+committed. /run does not call this, so a spec written before the section existed still runs.
 
     ## Domain model and design
     Research: <path>[, <path>...] | not needed — <reason>
     Glossary: <path to a GLOSSARY.md> | unchanged — <reason>
-    ADR: <path under an adr/ directory>[, <path>...] | none — <reason>
+    ADR: <path>[, <path>...] | none — <reason>
     Prototype: prototype/<name> | visual: <path>.html | not needed — <reason>
     Seams: <where the acceptance tests drive the change>
     Modules: <modules added or whose interface moves> | unchanged — <reason>
@@ -107,8 +105,8 @@ def check_paths(field, value, changed):
             errors.append(f"{field}: the file is not changed on this branch: {path}")
         elif field == "Glossary" and parts[-1] != "GLOSSARY.md":
             errors.append(f"Glossary names GLOSSARY.md, the file domain-modeling writes: {path}")
-        elif field == "ADR" and ("adr" not in parts[:-1] or parts[-1] == "GLOSSARY.md"):
-            errors.append(f"ADR: an ADR lives under an adr/ directory, where domain-modeling writes it: {path}")
+        elif field == "ADR" and parts[-1] == "GLOSSARY.md":
+            errors.append(f"ADR: GLOSSARY.md is the glossary, not an ADR: {path}")
 
 
 def check_branch(value):
