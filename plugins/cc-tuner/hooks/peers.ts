@@ -1676,7 +1676,7 @@ class Guard {
     } else if (sub === 'add') {
       const named = listed ? [] : operands(a).flatMap(braced)
       const wide: string[] = []
-      for (const x of named) if (unresolved(x) || await this.p.isDir(join(d, x)) || (GLOB.test(x) && !await this.p.exists(join(d, x)))) wide.push(x)
+      for (const x of named) if (unresolved(x) || await this.p.isDir(join(d, x)) || GLOB.test(x)) wide.push(x)
       const staged = this.staged.get(top) ?? []
       for (const x of named) if (!wide.includes(x)) staged.push(relpath(await this.p.real(join(d, x)), top))
       this.staged.set(top, staged)

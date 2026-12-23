@@ -165,6 +165,7 @@ class Machine {
     }
     if (cmd === 'ps') return { stdout: this.ps(a.includes('-p') ? a[a.indexOf('-p') + 1]!.split(',').map(Number) : undefined) }
     if (cmd === 'git' && a[2] === 'status') {
+      if (!this.dirs.has(a[1]!)) return { exitCode: 128, stdout: '' }
       const spec = a.includes('--') ? a.slice(a.indexOf('--') + 1) : undefined
       return { stdout: (this.status.get(a[1]!) ?? []).filter(e => a.includes('--ignored=matching') || !e.startsWith('!!')).filter(e => spec === undefined || spec.includes(e.slice(3))).map(e => `${e}\0`).join('') }
     }
@@ -4189,9 +4190,10 @@ test('guard: a path with brackets, a glob or braces reaches what it names, not t
   await start()
   const page = 'app/[id]/page.tsx'
   for (const f of [page, 'src/b.txt', 'src/c.txt', 'user.txt']) m.put(`${r}/${f}`, '')
-  m.dirty(r, ' M user.txt')
+  m.dirty(r, ' M user.txt', ' M src/d.txt')
   const note = async (command: string) => { const v = await $.tool.call({ tool: 'Bash', command }) as { deny?: string; context?: readonly string[] }; return v.deny ?? v.context?.join(' ') }
-  for (const c of [`git checkout -- '${page}'`, `git restore "${page}"`, 'git checkout -- src/*.txt', 'git restore src/b.*', 'git checkout -- src/{b,c}.txt', 'git clean -f "app/[id]"', 'rm -rf "app/[id]"', `git add "${page}"`, 'git add src/*.txt', `git commit -m x -- "${page}"`]) expect(await note(c), c).toBeUndefined()
+  for (const c of [`git checkout -- '${page}'`, `git restore "${page}"`, 'git checkout -- src/*b.txt', 'git restore src/b.*', 'git checkout -- src/{b,c}.txt', 'git clean -f "app/[id]"', 'rm -rf "app/[id]"', `git add "${page}"`, 'git add src/b*.txt', `git commit -m x -- "${page}"`]) expect(await note(c), c).toBeUndefined()
+  expect(await note('git add src/*.txt'), 'a glob that reaches one').toContain('stages src/d.txt')
   m.dirty(r, ` M ${page}`, ' M src/b.txt')
   for (const [c, f] of [[`git checkout -- '${page}'`, page], ['git restore "app/[id]"', page], ['git checkout -- src/*.txt', 'src/b.txt'], ['git checkout -- "*.txt"', 'src/b.txt'], ['git checkout -- src/{b,c}.txt', 'src/b.txt'], ['git restore src/{a..c}.txt', 'src/b.txt'], ['git restore "s*"', 'src/b.txt'], ['rm -rf "app/[id]"', page]] as const) expect(await deny(c), c).toContain(f)
 })
