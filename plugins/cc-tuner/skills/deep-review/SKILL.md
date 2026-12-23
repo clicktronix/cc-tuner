@@ -61,9 +61,8 @@ Use one read-only `cc-tuner:deep-review-lens` per lens and packet, with no unres
 `effort: high`:
 
 - Architecture, Security and Blind spots with `model: "opus"`;
-- any other lens on Sonnet, or on Opus when its packet is one of the Opus cases in
-  [placement](../run/references/placement.md#agent-selection). A sensitive surface alone is not one here: the
-  Security lens covers it.
+- any other lens on Sonnet, or on Opus when its packet decides performance by measurement, concurrency or data
+  integrity, or a cross-module invariant.
 
 When work continues in the checkout while they read, give them a detached worktree at the candidate. Each brief names:
 
@@ -106,7 +105,7 @@ Before dispatch, print one line and keep it in the review summary:
 deep-review: <n> lenses (<k> opus, <m> sonnet) × effort high, <concurrency> at a time
 ```
 
-Dispatch independent readers together within available host slots; queue remaining jobs in bounded
+Dispatch all lenses together, however small the diff; when the host has fewer slots, queue the rest in bounded
 batches. They never cut their own shards or delegate. A timeout, tool failure, unread artifact or missing lens is
 incomplete coverage, never approval: redispatch that lens once, then report it as `not covered`.
 
