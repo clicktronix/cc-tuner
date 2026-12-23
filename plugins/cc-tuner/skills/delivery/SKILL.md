@@ -2,7 +2,7 @@
 name: delivery
 description: Takes a pull request, or the current branch, from where it stands through checks, review, CI and the authorized merge. Use when the user asks what state a PR is in or whether it was reviewed, to handle its comments, to get it ready, or to merge it, with or without a spec; and when /cc-tuner:run reaches delivery.
 argument-hint: '[<pr number or URL> | <path-to-spec>]'
-allowed-tools: Agent, Bash, Read, Write, Edit, Glob, Grep, Skill, TaskCreate, TaskUpdate, TaskList, TaskGet, AskUserQuestion, WebFetch, mcp__context7, mcp__cc-tuner__peers_claim, mcp__cc-tuner__peers_report, mcp__cc-tuner__peers_release
+allowed-tools: Agent, Bash, Read, Write, Edit, Glob, Grep, Skill, TaskCreate, TaskUpdate, TaskList, TaskGet, AskUserQuestion, WebFetch, mcp__context7, mcp__chrome-devtools, mcp__cc-tuner__peers_claim, mcp__cc-tuner__peers_report, mcp__cc-tuner__peers_release
 ---
 
 # Delivery
@@ -10,12 +10,9 @@ allowed-tools: Agent, Bash, Read, Write, Edit, Glob, Grep, Skill, TaskCreate, Ta
 **Plugin root: `${CLAUDE_PLUGIN_ROOT}`.** Only this file gets the variable filled in: wherever a reference
 or a route writes `${CLAUDE_PLUGIN_ROOT}/…` or `<plugin root>/…`, use this path.
 
-`/cc-tuner:run` invokes this stage when the candidate is verified, and again on resume before any
-delivery step. The user starts it directly on any pull request. It owns everything from the first push to
-the reconcile after the merge, with merge authorization, target synchronization and owner feedback. `/run` owns
-the slices, the [local handoff](../run/SKILL.md#who-may-stop-the-run) and
-[ending the run](../run/SKILL.md#ending-the-run); [verify](../verify/SKILL.md#3-choose-the-proof-per-behaviour)
-owns when an earlier result still counts.
+This stage owns everything from the first push to the reconcile after the merge. `/cc-tuner:run` invokes it for a
+verified candidate and on resume; the user starts it on any pull request. `/run` owns the slices and the
+[local handoff](../run/SKILL.md#who-may-stop-the-run).
 
 ## Started on a pull request
 
@@ -30,39 +27,35 @@ Skip this section when `/run` invoked the stage.
 | get it ready | the whole [route](#the-route) up to the merge | the merge |
 | merge it | what is missing of "get it ready", then merge this PR | other PRs, deployment, migrations |
 
-**Find what exists before doing anything.** Resolve the PR from the argument or the current branch, and
-work in a clean checkout of its head. Read its state, discussion, reviews and the records earlier
-sessions published on it (`cc-tuner-verified`, `cc-tuner-verdict`, `cc-tuner-local-ci`), and the Codex thread
-state of that worktree. A record covers the SHA it names; for commits after it, run what they affect.
-Without a published verification, run `cc-tuner:verify`. An open slice in the PR's plan goes back to
-`/cc-tuner:run`. When creating a PR gets no answer, look for it by branch and head before trying again.
+**Read first.** Resolve the PR from the argument or the current branch. Read its state, discussion, reviews,
+`cc-tuner-*` records and Codex thread state. A record covers the SHA it names. A question about the state ends
+here, with the report.
+
+**For the other requests,** work in a clean checkout of the PR's head:
+- without a published verification, run `cc-tuner:verify`; for commits after a record, run what they affect;
+- an open slice in the PR's plan goes back to `/cc-tuner:run`;
+- on someone else's PR, report the changes you would make unless asked to push;
+- without a plan nothing stops an unqueued heavy check: start it through
+  [heavy.sh](../run/references/placement.md#heavy-checks) yourself.
 
 **Without a spec** the same checks run, with these sources:
-
 - host: the first field of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/host.sh" --delivery`, passed to the
-  [preflight](../run/references/hosts.md) as the spec's host. The target is the PR's base. When the preflight
-  answers `missing` for a delivery block, leave the PR's files alone: follow the plugin's route for that host with
-  the remote, hostname and project `host.sh` printed, after checking the CLI login;
+  [preflight](../run/references/hosts.md). When it answers `missing` for a delivery block, leave the PR's files
+  alone: check the CLI login and follow the plugin's route for that host with the destination `host.sh` printed;
+- target: the PR's base; strategy: the one the repository allows, asked once when it allows several;
 - acceptance: the PR description and its issue. Show the list with the first report; ask when there is none;
-- review: `none:<who decided>`. The advisory review of step 2 runs and you judge the candidate. Required
-  Codex review needs a spec tracked in the candidate; an advisory `/cc-codex-triage:review` does not;
-- CI: `required`, or `any` when the target requires none; with no CI at all, the user's decision and
-  [the local record](../run/references/local-ci.md);
-- strategy: the one the repository allows; ask once when it allows several;
-- records: write the verification to a file in a scratch directory made with `mktemp -d`. There is no plan for a
-  `Fixes:` line and no DoD: the commits and the acceptance list with its evidence take their place;
-- merge: `merge.sh --review 'none:<who>' …`. Its `--unmanaged` skips every check, so it is for a merge the
-  user asked to do unchecked.
-
-Push to the user's own PR. On someone else's, report the changes you would make unless asked to push.
-A session without a plan has no heavy-command barrier: start heavy checks through
-[heavy.sh](../run/references/placement.md#heavy-checks) yourself.
+- review: `none:<who decided>`, so you judge the candidate after step 2. Required Codex review needs a spec
+  tracked in the candidate; an advisory `/cc-codex-triage:review` does not;
+- CI: the mode [local-ci.md](../run/references/local-ci.md) gives; `none` is the user's decision;
+- records: a scratch directory from `mktemp -d` holds the verification. The commits and the acceptance list
+  with its evidence stand in for the `Fixes:` line and the DoD;
+- merge: `merge.sh --review 'none:<who>' …`. `--unmanaged` skips every check: only when the user asked for that.
 
 ## The report
 
 Every final answer of this stage, and every answer about a PR's state, opens with these lines. Say
 `not run` for what did not run; a general-purpose subagent that read the diff is `subagent review`,
-neither deep-review nor Codex.
+neither deep-review nor Codex. For a SHA other than the head, say what the newer commits change.
 
 ```text
 PR: #<n> — <title>, head <sha>
@@ -71,203 +64,134 @@ checks: <full suite | which tests>: <result> @<sha> · CI: <state> · verified: 
 waiting for: <what, and who can lift it> | nothing
 ```
 
-A SHA other than the head means the newer commits are not covered: say what they change.
-
 ## Checks between rounds
 
-The full suite earns its time twice: on the assembled candidate before the first review round, where it
-finds what focused tests missed, and on the commit the last approval covers. A CI job that runs the
-suite on that commit is the second run.
+The full suite runs:
+- on the assembled candidate, before the first review round;
+- before the closing round, when only that one is left: a failure found after it has no round of its own;
+- on the commit the last approval covers. A CI job or an earlier run on that commit counts.
 
 In between, after a fix batch or a merge of the target, run the tests of the changed code **and of what
-imports or calls it**, with the repository's quick whole-tree checks (types, lint, generated files).
-However widely the changed code is used, the full suite waits for the approval. Stop a queued or running
-check whose commit is no longer the candidate. When the last full run fails, its fix is an ordinary fix
-batch: a new commit, its tests, and the round that covers it. When only the closing round is left, run the
-suite before claiming it: a failure found after it has no round of its own.
+imports or calls it**, with the quick whole-tree checks (types, lint, generated files). However widely the
+changed code is used, the full suite waits. Stop a check whose commit is no longer the candidate. A failure in
+the last full run is an ordinary fix batch, with its tests and a round that covers it.
 
 ## Merge authorization
 
-User and repository permissions govern each write, including commits, push,
-PR/MR creation, comments, board updates and merge. A request for PR delivery covers its ordinary
-branch push, draft PR and evidence comments wherever repository policy permits them. `--auto` or an explicit request to merge
-authorizes a merge within those boundaries. It grants no deployment, release or migration authority.
-Continue through the last permitted action. When only merge is reserved, run the checked preflight
-and hand over the candidate and command.
+A write is **reserved** when the user, the repository's instructions or a permission rule leaves it to a
+person. Any other write is allowed once the task covers it:
+- starting `/cc-tuner:spec` covers the task branch and its commits, not a push;
+- `/cc-tuner:run` without `--local-only`, or a request to deliver a PR, covers commits, the push, the PR, its
+  records and comments, and board and tracker updates;
+- `--auto` or an explicit request to merge covers the merge. Nothing here covers a deployment, release or migration.
+
+Continue through the last allowed write, then hand over the first reserved one with its command.
 
 ## Synchronize the target
 
-Fetch the target before the first publishable candidate and before delivery. If offline, verify
-and review against the known local base and record the pending sync. Integrate an advanced target
-within scope, then reverify affected evidence. Prefer merge on published branches or after review
-began; rebase only unpublished work when policy permits. Preserve unrelated WIP, using a clean
-task checkout when needed. A conflict that needs a product decision blocks only its dependent work.
-
-Pass a literal synchronized target SHA as the initial review base; keep it and the spec path fixed
-for that thread. Later target updates are merged without changing that base. If target advances
-after approval, integrate it with a merge commit, refresh affected evidence and obtain approval for
-the new candidate; under `review: codex` claim that round with `begin --integration`, which reviews
-the integration, conflict resolutions included, without spending the cap. Put any other edit into its own
-commit. While rounds are still running, the closing one included, leave an advancing target alone unless
-it conflicts: merge it once, after the approval.
+- Fetch it before the first publishable candidate and before delivery. Offline, use the known base and record
+  the pending sync.
+- Merge an advanced target and reverify the evidence it affects; rebase only work that is neither published nor
+  reviewed. Keep unrelated WIP out. A conflict that needs a product decision blocks only what depends on it.
+- The review base is a literal synchronized target SHA. Keep it and the spec path fixed for the thread.
+- While rounds are running, the closing one included, leave an advancing target alone unless it conflicts.
+- After the approval, merge the target once, with a merge commit, and get approval for the new candidate.
+  Under `review: codex` claim `begin --integration` while that merge is HEAD: the round covers the conflict
+  resolutions and does not spend the cap. Any other edit goes into a later commit and takes a normal round.
 
 ## Owner feedback on a candidate
 
-A change the owner asks for on a candidate is a review finding, fixed as a fix batch. For UI, open the
-changed screen through the browser MCP and walk the scenario before answering. Then recheck the
-criteria the change touches and add what you observed to the verification record; your own observation
-is enough. Run `verify` again when the change alters behaviour beyond what you observed.
+Fix it as a [fix batch](#fix-batches). For UI, open the changed screen through the browser MCP and walk the
+scenario before answering. Recheck the criteria the change touches and record what you saw, with its SHA, beside
+the DoD evidence: your own observation is enough. Leave the verification record as it is, since the merge reads
+only the latest one. Run `verify` again when the change alters behaviour beyond what you observed.
 
 ## The route
 
-On resume, read the existing PR and review state, and reconcile an already merged PR instead of
-opening or merging it again.
+On resume, reconcile a merged PR instead of opening or merging it again. Repeat the
+[host preflight](../run/references/hosts.md) in every checkout and publish only after it passes; until then do step 2
+locally and follow the local handoff. A new commit needs its own approval and CI, but restarts no advisory pass.
+A shared task delivers the whole set [shared-task.md](../run/references/shared-task.md) defines.
 
-Repeat the [host preflight](../run/references/hosts.md) for every checkout. Publish only after it
-passes and the task permits the write. If publication is pending, complete the available local
-review from step 2 and follow the local handoff.
+1. **Push and open or locate the PR.** Look for it by branch and head first, also after a create that got no answer.
+   Create it with explicit `--head <branch>` and `--repo`, described with `mattpocock-skills:pr` when available.
+   Its repository, base and head SHA must match the clean candidate. Post the verifier's file unchanged:
+   `gh pr comment <pr> --body-file "$VERIFY_FILE" --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"`.
+   Move the card as [board.md](../run/references/board.md#card-lifecycle) says.
+2. **Choose one advisory workflow for the first clean candidate.** Classify the surface before the size.
+   - `deep-review` for a sensitive surface, at least 15 production files or 500 production lines, multiple
+     repositories/services, or a major architectural boundary. Sensitive surfaces are
+     authentication/authorization/secrets/cryptography; migrations or destructive data operations; public
+     APIs, persisted schemas or cross-service contracts; money/pricing/billing;
+     infrastructure/CI/deployment/release; and security-relevant input handling. Values, defaults, fixtures
+     and configuration count when they decide behaviour there.
+   - Your own check for a mechanical change: one that a tool or a single repeated edit produced and that
+     touches no sensitive surface, whatever its size. Repeat it on the base, compare the results, search for
+     leftovers, and review whatever differs as an ordinary change.
+   - Otherwise `mattpocock-skills:code-review`: the review base SHA is its fixed point, the spec path its spec,
+     the rule files `${CLAUDE_PLUGIN_ROOT}/assets/agent-rules/instruction.md` leads to its standards. Dispatch its
+     Standards and Spec subagents with placement's model and effort for ordinary review.
 
-A new commit needs fresh authoritative approval and CI, with acceptance and DoD evidence covering
-the resulting candidate. Local checks follow [Checks between rounds](#checks-between-rounds); a new SHA does not restart findings
-already read or advisory passes already completed. Shared-task delivery also covers the complete repository/SHA set defined in [shared-task.md](../run/references/shared-task.md).
+   When you suspect a risk no reviewer would look for, test it yourself or add a reviewer briefed on that risk
+   alone. If fixes newly meet a deep-review trigger, escalate once. Triage the findings per
+   `.claude/rules/sdlc.md`: validate each one, refute speculative extensions and code smells that cost nothing
+   here, and fix the rest as [fix batches](#fix-batches).
+3. **Get the verdict,** and publish each round's verdict before acting on its findings.
+   - `review: codex`: a cc-codex-triage `--required` round at the exact SHA, in the candidate worktree, with one
+     task-specific `--thread` for all rounds and `merge.sh`. A fix commit takes a new round;
+     [At the cap](#at-the-cap) says what follows the last one.
+   - `review: none:<reason>`: once step 2's findings are fixed or refuted with `file:line` evidence, you judge
+     the candidate. After a fix commit, re-check the affected findings and judge again.
+   - Paths deep-review reports as `not covered`: name them in the Codex round's brief. Under `none`, read them
+     yourself or ask the user to accept the gap.
 
-1. **Push and open or locate the PR.** Push the task branch to the selected remote and pass the explicit
-   `--head <branch>` and `--repo` when creating its PR. Verify its repository, base and full head SHA against the
-   clean candidate. Use `mattpocock-skills:pr` when available; otherwise describe the change and
-   its evidence. A small fix fits in a paragraph. Add a risk section when a concrete risk needs it.
-   Pass the verifier-owned file directly to `gh pr comment <pr> --body-file "$VERIFY_FILE" --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"`.
-   On resume reuse the matching record. When a board is named, move the card to In review if available.
-2. **Choose one advisory workflow for the first clean candidate.**
-   - `deep-review` for a sensitive surface, at least 15 production files or 500 production lines,
-     multiple repositories/services, or a major architectural boundary. Sensitive surfaces are
-     authentication/authorization/secrets/cryptography; migrations or destructive data operations;
-     public APIs, persisted schemas or cross-service contracts; money/pricing/billing;
-     infrastructure/CI/deployment/release; and security-relevant input handling. Values, defaults,
-     fixtures and configuration count when they decide behaviour on these surfaces. Deep-review owns
-     packet preparation, sharding, the lens limit and the line it prints before dispatch.
-   - Your own check for a mechanical change: one that a tool or a single repeated edit produced and
-     that touches none of these surfaces, whatever its size. Repeat the transformation on the base,
-     compare the results, and review whatever differs as an ordinary change.
-   - Otherwise `mattpocock-skills:code-review`: give it the review base SHA as its fixed point, the
-     spec path as its spec and the rule files found by following the agent-rules block in the root instruction file (`AGENTS.override.md` when non-empty, else `AGENTS.md`) as its standards, so it
-     neither asks for them nor guesses from issue links. Dispatch its two subagents, Standards
-     and Spec, with placement’s model and effort for ordinary review,
-     and keep their reports separate. When you suspect a risk neither would look for, test it
-     yourself, or add a reviewer briefed on that risk alone when an independent look is worth it. Fix a documented-standard or
-     spec finding once validated, and a code smell only when you agree it costs something here; list
-     the smells you declined.
-   - Claude Code's built-in `/code-review <level> <target>` only when the user asks for it. Put the
-     level first: a level written after the target is read as part of the target. It has no Spec
-     axis, so the spec's acceptance stays yours to check, and `max` dispatches a verifier per
-     candidate finding, which is costly on a large candidate. Pass base, candidate and spec; run
-     without publishing findings automatically.
-
-   Deep review already covers Spec and Standards, so one workflow is enough; a reviewer briefed on a
-   single risk may join either. If fixes newly meet a
-   deep-review trigger, escalate once. These are not merge gates. A deep-review `INCOMPLETE` names the
-   lenses/paths nobody read; the table below says who closes that gap.
-
-   Triage findings per `.claude/rules/sdlc.md`: validate them against the agreed outcome,
-   repository rules and evidence; refute speculative extensions outside the spec or rules (style
-   notes with no violation do not move the candidate); fix the rest grouped by cause, then verify the
-   affected findings and continue to required review.
-
-   **Fix batches.** A fix batch is the findings of one round grouped by cause. It has no slice; who
-   fixes it follows `/run`'s Delegating a slice, and a unit gets a fix brief: the findings, the paths
-   it may change, its focused check. Record it under the slices with the next fix commit, or the
-   delivery commit: `Fixes: round <n> → <commits> — <finding classes>` (the parser ignores the line).
-   When a finding's class is already on a `Fixes:` line, the earlier fix covered one instance: sweep
-   the class with `mattpocock-skills:diagnosing-bugs`, fixing every site of the same cause before the
-   next round.
-
-   **When rounds stop converging.** Two rounds in a row with defects in one mechanism, or findings that
-   sit in what earlier fixes added, mean the mechanism is wrong rather than unfinished. Before another
-   round, say what it is for and pick: a simpler one, one the repository already has, or none. Take the
-   first two yourself. Cutting it, or splitting it into its own PR, changes the scope: ask the user once,
-   with the rounds spent and what each option leaves uncovered. Record independent
-   future work through [sdlc.md](../run/references/sdlc.md#recording-independent-future-work).
-3. **Finish each required review round before acting on its findings.** Include the publication
-   command below in the required-review brief, including rounds after fixes. The round ends with
-   its recorded verdict on the PR when publication is authorized. Then triage findings, including
-   optional notes accompanying an APPROVE, and push any fix.
-
-   Give each round its own receipt in the run’s private scratch directory. Use the companion claim
-   as its filename for Codex, or a fresh UUID for your own judgement. Keep the filename and contents
-   for retries. Under `review: codex`, finish a recorded approval in one Bash call from the candidate:
-
-   ```bash
-   bash "$COMPANION/scripts/review-state.sh" check "$THREAD" > "$ROUND_FILE" &&
-     python3 "${CLAUDE_PLUGIN_ROOT}/scripts/finish-review.py" "$ROUND_FILE" --pr "$PR"
-   ```
-
-   Here `COMPANION` is the cc-codex-triage install and the helper belongs to cc-tuner. Pass the
-   expanded absolute helper path into the companion skill. For a validated REQUEST_CHANGES, including
-   blocking findings at the cap, use the SHA pinned at begin. For `review: none:<reason>`, use the
-   SHA and decision you judged. In either case write the one-line receipt
-   `cc-tuner-verdict: <APPROVE|REQUEST_CHANGES> <judged-sha>` and call the same helper.
-   An incomplete round has no verdict to publish.
-
-   Without publication authority, omit `--pr` and retain the receipt. If GitHub is unavailable,
-   continue safe local fixes. Retry the saved receipt on the same PR before the next push or
-   review round. On resume pass the existing file directly to the helper. The helper reuses the
-   authenticated author’s review for that round and pins GitHub's `commit_id` to the reviewed SHA. A
-   moved head needs its own review.
-
-   | | `codex` (default) | `none:<reason>` |
-   |---|---|---|
-   | verdict owner | cc-codex-triage `--required` at the exact SHA, one task-specific `--thread` for all rounds and `merge.sh`, in the candidate worktree | you: after step 2's findings are fixed or refuted with `file:line` evidence, you judge the candidate |
-   | after a fix commit | a new required round on the new SHA | re-check the affected findings on the new SHA, not a new fan-out, then judge again |
-   | deep-review `INCOMPLETE` | name the unread lenses/paths in the round's brief | read those paths yourself before judging, or ask the user to accept the gap |
-   | review cap (`--cap`; cc-codex-triage owns the default) | commit the fixes of the last round and claim the closing round over them, `begin … --closing`: one per set, no question needed. An older bridge answers with a usage error and has none. If it blocks, stop review rounds, keep fixing what is safe, and ask the user once, offering the simpler mechanism or the cut beside the rounds: more rounds (`review-state.sh renew <thread> --by <who> [--rounds N]`, same thread) or merge on their decision. `--by` names who agreed, in this conversation, to more rounds of this thread; one yes covers one renew. Pass `--rounds N` when they named a number, since without it the renewal is the whole cap; cc-codex-triage before 0.20.0 answers it with a usage error and renews nothing: then ask whether the whole cap is agreed, or update the bridge, and renew only on that answer | — |
-   | user decides to merge without an approval | merge under `--review 'none:<who> decided at the cap'` with a decision record (step 4) | decision record (step 4) |
-
-   An advisory review that returns reports rather than a verdict (Standards and Spec) is input to the
-   owner, never a verdict to copy. A finding refuted with evidence or deferred by the user needs no
-   code change: re-judge the same SHA. Do not manufacture an empty commit to move the candidate, and
-   do not reset a thread to seek a more favourable verdict.
-4. **Record a user decision to merge without approval** only after the user gave
-   it in this session, naming them and what they accepted:
-
-   ```bash
-   REC=$(mktemp) && cat > "$REC" <<'EOF'
-   cc-tuner-accepted: <head-sha> <who>: <what was accepted>
-   EOF
-   gh pr comment <pr> --body-file "$REC" --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"
-   ```
-
-   `merge.sh` honours it only under `--review none:<reason>` and only for that exact head.
-5. **Record the spec's DoD before merge.** Name each item and its evidence in a PR comment or body
-   section. Do not commit it to the spec (that moves the reviewed SHA) or to the integration target.
-6. **Mark the PR ready and deliver through the checked script.** When the candidate is verified,
-   judged and its DoD recorded, run `gh pr ready <pr> --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"` if
-   it is a draft and wait for the checks that start then. Recheck target advancement as
-   [Synchronize the target](#synchronize-the-target) describes. When
-   [Merge authorization](#merge-authorization) permits delivery, merge with the spec's
-   strategy, CI mode, pinned head and same review thread:
+   Publish it yourself, as [hosts.md](../run/references/hosts.md#publish-a-verdict-on-github) shows; the command
+   never goes into the Codex prompt. Then push the fixes. A refuted or deferred finding needs none: judge the
+   same SHA again, without an empty commit or a thread reset. After an `APPROVE`, fix an optional note only when it is
+   a real defect and a round is left; otherwise record it as
+   [future work](../run/references/sdlc.md#recording-independent-future-work).
+4. **Record a user decision to merge without approval** only after the user gave it in this session: a comment
+   `cc-tuner-accepted: <head-sha> <who>: <what was accepted>`, published from a file as
+   [local-ci.md](../run/references/local-ci.md) shows. `merge.sh` honours it under `--review 'none:<who> decided at
+   the cap'` and only for that head.
+5. **Record the DoD before the merge:** each item with its evidence, in a PR comment and not in a commit, which
+   would move the reviewed SHA. An acceptance criterion left `NOT PROVED` holds the merge until it is proved or
+   the user waives it; record who and when.
+6. **Mark the PR ready and merge through the checked script.** Run
+   `gh pr ready <pr> --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"` on a draft and wait for the checks it starts.
+   Recheck the [target](#synchronize-the-target), then use the spec's strategy, CI mode and review thread:
 
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" [--ci <mode>] [--review none:<reason>] <pr> <squash|merge> <candidate-sha> [<review-thread>]
    ```
 
-   Omit `--ci` for `required`. The thread is required under `review: codex`.
-   If any participating spec declares `none:<reason>`, read [local-ci.md](../run/references/local-ci.md)
-   before this step and record the exact candidate's local evidence as it requires.
-   For a shared task, complete the reference's preflight of **all** candidates before any merge,
-   then follow its declared-order and partial-delivery recovery instructions.
+   When the merge is not authorized, add `--check-only`, hand over the merge command and keep deliver pending
+   until the merge is observed. Fix any refusal, a person's standing request for changes included; do not
+   substitute raw CLI/web/API merge or direct push. Merging can ship: before ordering merges across repositories
+   or saying how a change reaches production, read the target's last deployment and the platform's settings.
+7. **Reconcile after the merge.** Clean up through [sdlc.md](../run/references/sdlc.md#after-the-merge). In the
+   tracker `docs/agents/issue-tracker.md` names, close only a fully delivered issue
+   ([local files](../run/references/local-issues.md)), and move the card. Report reserved updates.
 
-   Without merge authorization, run this command with `--check-only` and hand the passing candidate and merge
-   command to the user. `--check-only` requires everything a merge does; it only skips the final
-   merge action. Keep deliver pending until the merge is observed.
+Before the final answer, follow [runtime-cleanup.md](../run/references/runtime-cleanup.md).
 
-   The script stops while another person's request for changes stands. It rechecks required review, public verdict, the verify record, the selected CI
-   checks and PR head. Fix any refusal; do not substitute raw CLI/web/API merge or direct push.
-   Merging can ship. Before ordering merges across repositories, or telling the user how a change reaches
-   production, read how the target deploys from its last deployment and the platform's settings;
-   workflows and runbooks alone have been out of date.
-7. **Reconcile after merge.** Sync targets and clean up task branches/worktrees through
-   [sdlc.md](../run/references/sdlc.md#after-the-merge). If tracker writes are authorized, use the tracker named by
-   `docs/agents/issue-tracker.md`. Close only a fully delivered issue and set its card to Done.
-   For `tracker: local`, follow [local-issues.md](../run/references/local-issues.md).
-   Close an epic and move its card to Done only after its last sub-issue closes. A partial `Refs`
-   merge keeps both open; return the card to In Progress. Report reserved tracker updates in the
-   handoff. Keep completion records off the integration target.
+### Fix batches
+
+A fix batch is the findings of one round grouped by cause. `/run`'s
+[Delegating a slice](../run/SKILL.md#delegating-a-slice) says who fixes it. Commit its record under the plan's
+slices before the next round: `Fixes: round <n> → <commits> — <finding classes>[; outside slices: <paths>]`.
+When a class is already on such a line, the earlier fix covered one instance: sweep every site of the cause with
+`mattpocock-skills:diagnosing-bugs` first.
+
+**When rounds stop converging.** Two rounds in a row with defects in one mechanism, or findings in what earlier
+fixes added, mean the mechanism is wrong. Replace it with a simpler one or one the repository already has.
+Cutting it or moving it to its own PR changes the scope: ask the user once, with the rounds spent and what each
+option leaves uncovered.
+
+### At the cap
+
+1. Commit the last fixes, run the full suite and claim the closing round, `begin … --closing`. No question needed.
+2. If it blocks, or every finding was refuted and there is no fix to commit, ask the user once: the simpler
+   mechanism or the cut, more rounds, or a merge on their decision (step 4). Meanwhile keep fixing what is safe.
+3. More rounds: **At the cap** in the companion's `skills/codex-triage/references/required-review.md` has the
+   command and how many rounds to name.

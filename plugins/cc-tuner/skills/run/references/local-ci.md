@@ -34,6 +34,5 @@ gh pr comment <pr> --body-file "$REC" --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"
 The quoted heredoc keeps backticks and `$(...)` in the result as text. Use a comment, since
 `gh pr edit --body` replaces the description. The script checks the record but does not rerun its command.
 
-On a host other than GitHub the `cc-tuner-local-ci` record goes where the host's route reference says
-(`route-gitlab.md`: an MR note; `route-local.md`: a git note on the head commit), also published from a file;
-with host `local`, `ci:` is always `none:<reason>`.
+Outside GitHub the record goes where [the shared gate](hosts.md#records-and-gate-outside-github) and the host's
+route say. With host `local`, `ci:` is always `none:<reason>`.

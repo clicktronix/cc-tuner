@@ -66,7 +66,8 @@ fi
 # The mod's slice-close barrier reads the task subject (hooks/barriers.ts sliceOf).
 need "run-names-slice-tasks"              'Slice <n> — <title>' "$RUN"
 # The mod keeps both barriers on until this call; without the instruction they outlive the run.
-need "run-releases-the-run-record"        '`peers_release` with `run: true`' "$RUN"
+need "run-releases-the-run-record"        '`peers_release` with `run: true`' "$RUNTIME_CLEANUP"
+need "delivery-stops-what-it-started"     'references/runtime-cleanup.md)' "$DELIVERY"
 # The repeated-class sweep compares finding classes across rounds through this line.
 need "delivery-records-fix-batches"       'Fixes: round <n> → <commits> — <finding classes>' "$DELIVERY"
 # spec-lint.py reads the visual value; the template is where /spec learns it exists.
@@ -146,7 +147,7 @@ template_words="$(wc -w < "$RULE_TEMPLATE" | tr -d ' ')"
 [ "$template_words" -le 650 ] && echo "PASS template-stays-small ($template_words words)" \
   || { echo "FAIL template-stays-small ($template_words words; keep it <= 650)"; fails=1; }
 # One general instruction was replayed as `renew --by` six times on one thread.
-need "run-verdict-marker"           'cc-tuner-verdict: <APPROVE|REQUEST_CHANGES> <judged-sha>' "$DELIVERY"
+need "run-verdict-marker"           'cc-tuner-verdict: <APPROVE|REQUEST_CHANGES> <judged-sha>' "$HOSTS"
 need "run-merges-through-the-script" 'scripts/merge.sh' "$DELIVERY"
 need "run-codex-required-review"    '--required' "$DELIVERY"
 # Sentence matching used to grade task recovery, review routing, deferral and publication order.
@@ -385,21 +386,26 @@ else
 fi
 for rf in "$ROUTE_GITLAB" "$ROUTE_LOCAL"; do
   rn="${rf##*/}"
-  need "$rn-codex-review-state"        'review-state.sh check <thread>' "$rf"
-  need "$rn-codex-approval-marker"  'CC_CODEX_REQUIRED_REVIEW APPROVE thread=<thread> head=<head> tree=… base_sha=… spec_path=…' "$rf"
-  need "$rn-codex-head-is-the-worktree-head" 'the worktree'"'"'s `git rev-parse HEAD`' "$rf"
-  need "$rn-codex-finds-install-by-plugin-here" 'plugin-here.sh' "$rf"
-  need "$rn-verdict-record"            'cc-tuner-verdict: <APPROVE|REQUEST_CHANGES> <full sha>' "$rf"
-  need "$rn-verified-record"           'cc-tuner-verified: <full sha>' "$rf"
-  need "$rn-local-ci-record"           'cc-tuner-local-ci: <full sha> <command and result>' "$rf"
-  need "$rn-accepted-record"           'cc-tuner-accepted: <head sha> <who>: <what>' "$rf"
-  need "$rn-never-relabels"            'relabel a `REQUEST_CHANGES` as `APPROVE`' "$rf"
+  need "$rn-uses-the-shared-gate"      '(hosts.md#records-and-gate-outside-github)' "$rf"
+  need "$rn-records-the-dod"           '. **DoD.**' "$rf"
   need "$rn-records-from-a-quoted-heredoc" "<<'EOF'" "$rf"
   need "$rn-ci-none-needs-a-record"    'ci: none:<reason>' "$rf"
-  need "$rn-cleanup-by-merged-head"    'merged head' "$rf"
+  if tr -s ' \n' ' ' < "$rf" | grep -qF 'while its tip is still the merged head'; then echo "PASS $rn-cleanup-by-merged-head"; else echo "FAIL $rn-cleanup-by-merged-head"; fails=1; fi
   if grep -qF 'CLAUDE_PLUGIN_ROOT' "$rf"; then echo "FAIL $rn-no-plugin-root-variable (unset outside skill bodies)"; fails=1; else echo "PASS $rn-no-plugin-root-variable"; fi
   if grep -qE -- '--(message|body|m) "<record>"|append -m' "$rf"; then echo "FAIL $rn-no-inline-record"; fails=1; else echo "PASS $rn-no-inline-record"; fi
 done
+# The records and the gate both routes share are stated once.
+need "gate-codex-review-state"         'review-state.sh" check <thread>' "$HOSTS"
+need "gate-codex-approval-marker"      'CC_CODEX_REQUIRED_REVIEW APPROVE thread=<thread> head=<head> tree=… base_sha=… spec_path=…' "$HOSTS"
+need "gate-codex-head-is-the-worktree-head" 'the worktree'"'"'s `git rev-parse HEAD`' "$HOSTS"
+need "gate-finds-the-companion"        'scripts/setup/companion.sh" root cc-codex-triage@cc-codex-triage' "$HOSTS"
+need "gate-verdict-record"             'cc-tuner-verdict: <APPROVE|REQUEST_CHANGES> <full sha>' "$HOSTS"
+need "gate-verified-record"            'cc-tuner-verified: <full sha>' "$HOSTS"
+need "gate-local-ci-record"            'cc-tuner-local-ci: <full sha> <command and result>' "$HOSTS"
+need "gate-accepted-record"            'cc-tuner-accepted: <head sha> <who>: <what>' "$HOSTS"
+need "gate-never-relabels"             '`REQUEST_CHANGES` as `APPROVE`' "$HOSTS"
+need "route-gitlab-reads-the-reviewers"    'merge_requests/<iid>/reviewers' "$ROUTE_GITLAB"
+need "route-gitlab-stops-at-an-objection"  '`requested_changes`' "$ROUTE_GITLAB"
 need "route-gitlab-opens-a-draft"          'glab mr create --draft --yes --target-branch <target> --source-branch <branch>' "$ROUTE_GITLAB"
 need "route-gitlab-requires-target-branch" 'require `target_branch` equal to `<target>`' "$ROUTE_GITLAB"
 need "route-gitlab-requires-source-branch" '`source_branch` equal to `<branch>`' "$ROUTE_GITLAB"
@@ -632,7 +638,7 @@ need "readme-codex-triage-is-optional"     '**cc-codex-triage** is optional' "$R
 need "readme-codex-needs-login"            'logged-in Codex CLI' "$README_PLUGIN"
 
 need "run-states-its-plugin-root"            '**Plugin root: `${CLAUDE_PLUGIN_ROOT}`.**' "$RUN"
-need "run-accepted-from-a-file"              'gh pr comment <pr> --body-file "$REC"' "$DELIVERY"
+need "delivery-accepted-record"              'cc-tuner-accepted: <head-sha> <who>: <what was accepted>' "$DELIVERY"
 need "companions-uses-the-plugin-root-block" 'C="$PLUGIN/scripts/setup/companion.sh"' "$ROOT/plugins/cc-tuner/skills/setup/references/companions.md"
 if grep -q 'CLAUDE_PLUGIN_ROOT}/' "$ROOT/plugins/cc-tuner/skills/setup/references/companions.md"; then
   echo "FAIL companions-reference-does-not-expand-plugin-root"; fails=1
@@ -655,7 +661,7 @@ need "route-gitlab-strategy-before-check-only" '7. **Target and strategy.**' "$R
 COMPANIONS_MD="$ROOT/plugins/cc-tuner/skills/setup/references/companions.md"
 if [ "$(grep -n '^1\. \*\*Fallbacks' "$COMPANIONS_MD" | cut -d: -f1)" != '' ] && [ "$(grep -n '^1\. \*\*Fallbacks' "$COMPANIONS_MD" | cut -d: -f1)" -lt "$(grep -n '^2\. \*\*Nothing to do' "$COMPANIONS_MD" | cut -d: -f1)" ]; then echo "PASS companions-fallbacks-before-nothing-to-do"; else echo "FAIL companions-fallbacks-before-nothing-to-do"; fails=1; fi
 
-# Permission is decided once in /run; every delivery route follows that decision.
+# Permission is decided once in delivery; every delivery route follows that decision.
 need "delivery-owns-merge-authorization" '## Merge authorization' "$DELIVERY"
 if grep -qF '**Merge authorization.**' "$RUN"; then
   echo "FAIL run-leaves-merge-authorization-to-delivery"; fails=1
@@ -663,7 +669,7 @@ else
   echo "PASS run-leaves-merge-authorization-to-delivery"
 fi
 need "delivery-rechecks-what-feedback-touched" 'your own observation' "$DELIVERY"
-need "delivery-allows-a-risk-reviewer" 'briefed on that risk alone' "$DELIVERY"
+need "delivery-allows-a-risk-reviewer" 'add a reviewer briefed on that risk' "$DELIVERY"
 need "delivery-checks-mechanical-changes-itself" 'Your own check for a mechanical change' "$DELIVERY"
 need "run-fixes-outside-the-slices" 'a fix batch may change any file' "$RUN"
 # Outside /run nothing told a session when the full suite is due or what to say about reviews: the owner asked
@@ -678,7 +684,8 @@ if grep -qF 'does not need another identical local build' "$RUN"; then echo "FAI
 
 need "run-invokes-the-delivery-stage" '`cc-tuner:delivery`' "$RUN"
 need "run-invokes-delivery-on-every-host" 'verified, whatever the host' "$RUN"
-need "run-ends-on-three-records" 'when its SHA has three records' "$RUN"
+need "run-ends-on-three-records" 'three records' "$RUN"
+need "run-accepts-an-ancestor-verification" 'an ancestor whose evidence still covers it' "$RUN"
 need "delivery-states-its-plugin-root" '**Plugin root: `${CLAUDE_PLUGIN_ROOT}`.**' "$DELIVERY"
 need "verify-states-its-plugin-root" '**Plugin root: `${CLAUDE_PLUGIN_ROOT}`.**' "$VERIFY"
 for route in "$ROUTE_GITLAB" "$ROUTE_LOCAL" "$SHARED_TASK"; do
