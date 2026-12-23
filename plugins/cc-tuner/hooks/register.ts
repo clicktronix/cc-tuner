@@ -608,7 +608,7 @@ async function guard($: EngineInterface, event: Partial<Event> & Pick<Event, 'ph
   try {
     const t = Date.now()
     const session_id = await $.session.id()
-    const verdict = await peersOf($).check({ session_id, cwd: await $.session.cwd(), ...event })
+    const verdict = await peersOf($).check({ session_id, ...event, cwd: event.cwd ?? await $.session.cwd() })
     await Promise.resolve()
       .then(() => $.ui.log(`cc-tuner: peers decided ${verdict.decision} in ${Date.now() - t} ms`, { to: 'debug' }))
       .catch(() => undefined)
@@ -797,14 +797,16 @@ export const register: Register = on => {
     let faulted: Verdict | undefined
     const heavy = resting() ? undefined : await heavyBarrier($, unacked(e.command), parsed, leadAcks(e.command)).catch(async (err: unknown) => { faulted = await fault($, err, true); return undefined })
     if (heavy !== undefined) return { deny: heavy }
-    const before = faulted ?? await guard($, { phase: 'before', tool: 'Bash', steps: parsed, acks: acks(e.command) })
+    // The command can move the shell: its directories are read from the cwd it started in, before and after.
+    const cwd = await $.session.cwd().catch(() => undefined)
+    const before = faulted ?? await guard($, { phase: 'before', tool: 'Bash', cwd, steps: parsed, acks: acks(e.command) })
     if (before?.decision === 'stop') return { deny: before.reason ?? 'cc-tuner: stopped' }
     const ran = await next(command === e.command ? e : { ...e, command })
-    await guard($, { phase: 'after', tool: 'Bash', steps: parsed, seen: before?.seen, ok: ran.deny === undefined })
+    await guard($, { phase: 'after', tool: 'Bash', cwd, steps: parsed, seen: before?.seen, ok: ran.deny === undefined })
     if (ran.deny === undefined && ran.isError !== true && ran.result.backgroundTaskId) {
       const id = ran.result.backgroundTaskId
       started.add(id)
-      await withPeers($, async p => p.started(parsed, await $.session.cwd(), await $.session.id(), id))
+      await withPeers($, async p => p.started(parsed, cwd ?? await $.session.cwd(), await $.session.id(), id))
     }
     return noted(ran, before)
   })

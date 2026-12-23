@@ -174,7 +174,7 @@ class Machine {
     if (cmd === 'ps') return { stdout: this.ps(a.includes('-p') ? a[a.indexOf('-p') + 1]!.split(',').map(Number) : undefined) }
     if (cmd === 'git' && a[2] === 'status') {
       const spec = a.includes('--') ? a.slice(a.indexOf('--') + 1) : undefined
-      return { stdout: (this.status.get(a[1]!) ?? []).filter(e => spec === undefined || spec.includes(e.slice(3))).map(e => `${e}\0`).join('') }
+      return { stdout: (this.status.get(a[1]!) ?? []).filter(e => a.includes('--ignored=matching') || !e.startsWith('!!')).filter(e => spec === undefined || spec.includes(e.slice(3))).map(e => `${e}\0`).join('') }
     }
     if (cmd === 'git' && a[2] === 'diff') {
       const asked = a.slice(a.indexOf('--') + 1)
@@ -4148,4 +4148,15 @@ test('guard: a reason is one line under one prefix, names a peer session as one,
   expect(long.reason, 'guard-long-command-keeps-its-operand').toContain('before-the-end/wt`')
   expect(long.reason).toContain(' … ')
   void me
+})
+
+test('the module reads a call\'s directories from the cwd it started in, also when the call moved the shell', async ($, on) => {
+  const { m } = machine()
+  const r = m.repo('/w/r')
+  m.mkdir('/w/r/sub')
+  engine(on, m, m.spawn(), command => { if (command.startsWith('cd ..')) { m.head(r, 'feat'); sessionCwd = '/w/r' } })
+  sessionCwd = '/w/r/sub'
+  await $.tool.call({ tool: 'Bash', command: 'git status' })
+  expect((await $.tool.call({ tool: 'Bash', command: 'cd .. && git switch -c feat' })).deny).toBeUndefined()
+  expect((await $.tool.call({ tool: 'Bash', command: 'git commit -m m' })).deny).toBeUndefined()
 })
