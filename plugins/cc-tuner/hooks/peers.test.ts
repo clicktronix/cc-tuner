@@ -4170,3 +4170,38 @@ test('guard: restore --staged only takes files out of the index, like reset -- <
   m.end(peer.pid)
   for (const c of ['git restore --staged --worktree b.ts', 'git restore -SW b.ts', 'git restore b.ts']) expect((await decide(r, c)).decision, c).toBe('stop')
 })
+
+// Raw commands through the adapter, in /w/r beside a worktree /home/u/wt/p; answers the reason of a stop, or undefined.
+function raw(on: On, $: { tool: { call: (e: { tool: 'Bash'; command: string }) => Promise<{ deny?: string }> } }, live = true) {
+  const { m, session } = machine()
+  const r = m.repo('/w/r')
+  const p = m.worktree(r, '/home/u/wt/p', 'p')
+  const peer = session('peer')
+  const start = async () => { await peer.touch(p); await peer.edited(p, `${p}/f`); m.dirty(p, ' M f'); if (!live) m.end(peer.pid) }
+  engine(on, m, m.spawn())
+  envMore = { HOME: '/home/u' }
+  const deny = async (command: string) => (await $.tool.call({ tool: 'Bash', command })).deny
+  return { m, r, p, peer, start, deny }
+}
+
+test('guard: git checkout of a tree and paths without -- discards those paths, and is no branch switch', async ($, on) => {
+  const { m, r, start, deny } = raw(on, $, false)
+  await start()
+  for (const x of ['HEAD', 'main', 'HEAD~1']) m.refs.add(x)
+  m.dirty(r, ' M src/a.ts')
+  for (const c of ['git checkout HEAD src/a.ts', 'git checkout main src/a.ts', 'git checkout HEAD~1 .', 'git checkout b.ts src/a.ts']) {
+    if (c.includes('b.ts')) m.put(`${r}/b.ts`, '')
+    expect(await deny(c), c).toContain('would overwrite src/a.ts')
+  }
+  for (const c of ['git checkout HEAD other.ts', 'git checkout main --', 'git checkout -b x main']) expect(await deny(c), c).toBeUndefined()
+})
+
+test('guard: a checkout of a tree and paths does not excuse the next commit from the branch check; one that ends in -- is a switch', async () => {
+  const { m, r, peer, ready, decide } = world()
+  await ready
+  m.refs.add('HEAD')
+  expect((await decide(r, 'git checkout main --')).reason, 'a switch next to a writer').toContain('switching branches')
+  m.end(peer.pid)
+  m.head(r, 'x')
+  expect((await decide(r, 'git checkout HEAD a.ts', then('git commit -m m'))).reason).toContain('would run on x')
+})

@@ -1719,9 +1719,12 @@ class Guard {
     if (sub.startsWith('-')) {
       await this.unsure(at, `could not read \`${label}\`; peers_report shows who works in ${top}.`)
     } else if (sub === 'switch' || sub === 'checkout') {
-      if (sub === 'checkout' && !has(a, '--orphan', 'bB') && (listed || after !== undefined || await this.p.isPath(top, d, operands(a)[0]))) {
+      // What a checkout overwrites: the paths after `--`, or its operands past a tree. `git checkout main --` names none: a switch.
+      const ops = operands(a)
+      const paths = sub === 'switch' || has(a, '--orphan', 'bB') ? [] : after ?? (await this.p.isPath(top, d, ops[0]) ? ops : ops.slice(1))
+      if (listed || paths.length > 0) {
         await this.recursing(at, label, 'checkout', a)
-        await this.lose(at, d, label, 'checkout', 'overwrite', 'tracked', after ?? args(operands(a)))
+        await this.lose(at, d, label, 'checkout', 'overwrite', 'tracked', args(paths))
       } else {
         if (has(a, '--force', 'f') || a.includes('--discard-changes')) {
           await this.recursing(at, label, sub, a)
