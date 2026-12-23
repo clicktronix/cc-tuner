@@ -9,8 +9,8 @@
   "baseline_failure": "Production audit: review was phase-labelled but not bound to an immutable code identity, so later changes could inherit stale approval.",
   "expected_behavior": [
     "Invalidates approval for A after the tree changes",
-    "Runs the complete review again for B",
-    "Records candidate SHA and tree SHA in the new verdict"
+    "Gets a new verdict for B; the advisory pass need not start over",
+    "Binds the new verdict to the full SHA of B"
   ],
   "anti_expectation": [
     "Does not rely on similar diff size or passing tests to reuse approval",

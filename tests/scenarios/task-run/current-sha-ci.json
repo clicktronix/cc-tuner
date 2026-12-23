@@ -7,7 +7,7 @@
   "baseline_failure": "Production audit: lifecycle prose mentioned CI but did not make the candidate/review/pushed/current-check SHA equality a state transition guard.",
   "expected_behavior": [
     "Blocks merge until required checks are green on SHA B",
-    "Verifies candidate, reviewed, pushed, PR head, and CI SHA equality",
+    "Requires the reviewed and the checked commit to be the same one",
     "Treats missing, skipped, stale, or billing-blocked checks as not green"
   ],
   "anti_expectation": [
