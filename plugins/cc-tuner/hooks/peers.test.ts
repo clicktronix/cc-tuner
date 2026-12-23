@@ -4217,3 +4217,25 @@ test('guard: a stop over a peer\'s file and one no record names says which may b
   expect(reason).not.toContain('Your call')
   expect((await decide(r, 'git restore b.ts')).reason, 'the peer alone').toContain('Your call')
 })
+
+test('guard: clean -x and -X and stash -a see ignored files; the output of this session\'s own calls, and what -e keeps, is not foreign', async () => {
+  const { m, session } = machine()
+  const r = m.repo('/w/r')
+  const me = session('me')
+  await me.touch(r)
+  await call(me, r, ['make'], () => { m.dirTimes.set(`${r}/dist`, m.clock); m.dirty(r, '!! dist/') })
+  for (const c of ['git clean -fdx', 'git clean -fdX', 'git stash -a']) expect((await me.before(r, c)).decision, `own output: ${c}`).toBe('allow')
+  m.dirty(r, '!! .env', '!! node_modules/')
+  for (const c of ['git clean -fdx', 'git clean -fdX', 'git stash -a', 'git stash push --all', 'git clean -fdx -e node_modules']) {
+    const v = await me.before(r, c)
+    expect(v.decision, c).toBe('stop')
+    expect(v.reason, c).toContain('.env')
+    expect(v.reason, c).not.toContain('dist')
+  }
+  for (const c of ['git clean -fd', 'git stash -u', 'git reset --hard', 'git add -A', 'git clean -fdx -e .env -e node_modules/', 'git clean -fdx -e.env --exclude=node_modules', 'git clean -fdx dist', 'git clean -ndx']) {
+    expect((await me.before(r, c)).decision, c).toBe('allow')
+  }
+  m.dirty(r, '?? new.txt')
+  expect((await me.before(r, 'git clean -fd -e .env')).reason, 'the value of -e is no path').toContain('new.txt')
+  expect((await me.before(r, 'git clean -fdX')).reason, '-X leaves untracked files').not.toContain('new.txt')
+})

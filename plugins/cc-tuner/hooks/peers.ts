@@ -272,6 +272,12 @@ const glob = (spec: string) => new RegExp(`^${spec.replace(/[.+^${}()|\\]/g, '\\
 const unresolved = (spec: string) => spec.startsWith(':') || /[*?[]/.test(spec)
 const covers = (spec: string, f: string) =>
   spec === '.' || f === spec || f.startsWith(`${spec.replace(/\/+$/, '')}/`) || (f.endsWith('/') && spec.startsWith(f))
+// The changed files a command takes, by the first letter of their `git status` entry.
+const KINDS = {
+  all: (x: string) => x !== '!', tracked: (x: string) => !'?!'.includes(x), staged: (x: string) => !' ?!'.includes(x), untracked: (x: string) => x === '?',
+  ignored: (x: string) => x === '!', loose: (x: string) => '?!'.includes(x), everything: () => true,
+}
+type Kinds = keyof typeof KINDS
 const overlaps = (a: string, b: string) => {
   const [x, y] = [a.replace(/\/+$/, ''), b.replace(/\/+$/, '')]
   return x === '.' || y === '.' || x === y || x.startsWith(`${y}/`) || y.startsWith(`${x}/`)
@@ -312,6 +318,24 @@ const ending = (x: string) => /(?:^|[$`~][^/]*|\/\.\.)((?:\/(?!\.\.(?:\/|$))[^/$
 // A deletion in `git status`: nothing of the file is left in the index, and committing it loses nothing. Something can still
 // be on disk (a file taken out of the index only, a directory in its place).
 const deleted = ([x, y]: readonly [string, string, string]) => (x === 'D' && y === ' ') || (x === ' ' && y === 'D')
+// A `git clean` less its `-e` patterns, which name files it leaves.
+function cleanArgs(a: readonly string[]) {
+  const out = { rest: [] as string[], kept: [] as string[] }
+  for (let i = 0; i < a.length; i++) {
+    const [x, short] = [a[i]!, /^-([a-zA-Z]*?)e(.*)$/.exec(a[i]!)]
+    if (x === '--') { out.rest.push(...a.slice(i)); break }
+    if (x === '--exclude') out.kept.push(a[++i] ?? '')
+    else if (x.startsWith('--exclude=')) out.kept.push(x.slice('--exclude='.length))
+    else if (short === null) out.rest.push(x)
+    else { out.rest.push(`-${short[1]}`); out.kept.push(short[2] || (a[++i] ?? '')) }
+  }
+  return out
+}
+// Whether an ignore pattern matches a file or a directory above it: a name at any depth, or a path from the top.
+function ignores(pattern: string, f: string): boolean {
+  const [p, parts] = [glob(pattern.replace(/^\/|\/$/g, '')), f.split('/').filter(Boolean)]
+  return parts.some((x, i) => p.test(/\/./.test(pattern) || pattern.startsWith('/') ? parts.slice(0, i + 1).join('/') : x))
+}
 // What a `git stash` step does: `push` when it names nothing.
 const stashOp = (a: readonly string[]) => (a.length > 0 && !a[0]!.startsWith('-') ? a[0]! : 'push')
 const stashes = (step: Partial<Step>) => basename(step.words?.[0] ?? '') === 'git' && step.words?.[1] === 'stash' && ['push', 'save'].includes(stashOp(step.words.slice(2)))
@@ -332,7 +356,7 @@ function discards(w: readonly string[]): boolean {
     case 'checkout': return a.includes('--') || has(a, '--force', 'f') || (!has(a, '--orphan', 'bB') && operands(a).length > 1)
     case 'switch': return has(a, '--force', 'f') || a.includes('--discard-changes')
     case 'reset': return a.includes('--hard')
-    case 'clean': return !has(a, '--dry-run', 'n')
+    case 'clean': return !has(cleanArgs(a).rest, '--dry-run', 'n')
     case 'stash': return ['push', 'save', 'drop', 'clear'].includes(stashOp(a))
     case 'branch': return has(a, '--delete', 'dD')
     case 'worktree': return a[0] === 'remove'
@@ -1481,10 +1505,11 @@ export class Peers {
 
   // The changed files as [index, worktree, path], or undefined when git did not answer: that is not a clean tree.
   // A git found too old for the inspection stays so for this load: it is not asked again before every edit and commit.
-  async status([top]: Where, staged: readonly string[], path?: string): Promise<[string, string, string][] | undefined> {
+  // Ignored files (`!!`) are listed only on request, a directory an ignore rule names as one entry.
+  async status([top]: Where, staged: readonly string[], path?: string, ignored = false): Promise<[string, string, string][] | undefined> {
     if (this.tooOld) return undefined
     const spec = path === undefined ? [] : ['--', path]
-    const r = await this.read(top, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=all', ...spec).catch(() => undefined)
+    const r = await this.read(top, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=all', ...(ignored ? ['--ignored=matching'] : []), ...spec).catch(() => undefined)
     if (r === undefined || r.exitCode !== 0) return undefined
     let found: [string, string, string][] = []
     for (const e of r.stdout.split('\0')) if (e.length > 3) found.push([e[0]!, e[1]!, e.slice(3)])
@@ -1742,11 +1767,16 @@ class Guard {
       const op = stashOp(a)
       if (op === 'drop' || op === 'clear') await this.stashDrop(at, label, op === 'drop' ? operands(a.slice(1))[0] ?? '0' : undefined)
       else if (op === 'push' || op === 'save') {
-        const wide = has(a, '--include-untracked', 'u') || has(a, '--all', 'a')
-        await this.lose(at, d, label, 'stash', 'stash away', wide ? 'all' : 'tracked', after)
+        await this.lose(at, d, label, 'stash', 'stash away', has(a, '--all', 'a') ? 'everything' : has(a, '--include-untracked', 'u') ? 'all' : 'tracked', after)
       }
-    } else if (sub === 'clean' && !has(a, '--dry-run', 'n')) {
-      await this.lose(at, d, label, 'clean', 'delete', 'untracked', operands(a).length > 0 ? operands(a) : ['.'])
+    } else if (sub === 'clean' && discards(w)) {
+      const { rest, kept } = cleanArgs(a)
+      const [paths, only] = [operands(rest), has(rest, '-X', 'X')]
+      // -X takes the ignored files alone, and what -e names counts as ignored then; any other clean leaves it. Without -d
+      // an ignored directory stays.
+      const kinds = only ? (kept.length > 0 ? 'loose' : 'ignored') : has(rest, '-x', 'x') ? 'loose' : 'untracked'
+      await this.lose(at, d, label, 'clean', 'delete', kinds, paths.length > 0 ? paths : ['.'], undefined,
+        f => (!only && kept.some(p => ignores(p, f))) || (f.endsWith('/') && paths.length === 0 && !has(rest, '-d', 'd')))
     } else if (sub === 'restore' && discards(w)) {
       await this.recursing(at, label, 'restore', a)
       await this.lose(at, d, label, 'restore', 'overwrite', 'tracked', args(operands(a)))
@@ -1891,16 +1921,17 @@ class Guard {
   }
 
   // The changed files of a checkout this session did not edit, within the paths a command reaches.
-  // `into` is a commit about to be checked out over the tree: the untracked files its tree holds are overwritten too.
-  private async foreign(at: Where, kinds: string, specs: readonly string[] | undefined, d: string, into?: string, keeps = false, named = false): Promise<string[] | undefined> {
+  // `into` is a commit about to be checked out over the tree: the untracked files its tree holds are overwritten too;
+  // `spared` tells a file the command leaves.
+  private async foreign(at: Where, kinds: Kinds, specs: readonly string[] | undefined, d: string, into?: string, keeps = false, named = false, spared = (_: string) => false): Promise<string[] | undefined> {
     const top = at[0]
     const reach = specs === undefined || specs.some(unresolved) ? undefined : await Promise.all(specs.map(async x => relpath(await this.p.real(join(d, x)), top)))
-    const changed = await this.p.status(at, this.staged.get(top) ?? [])
+    const changed = await this.p.status(at, this.staged.get(top) ?? [], undefined, KINDS[kinds]('!'))
     if (changed === undefined) return undefined
     const theirs = await this.others(at, changed, keeps, named)
     const reached = changed
       .filter(e => reach === undefined || reach.some(x => covers(x, e[2])))
-      .filter(([x]) => !((kinds === 'tracked' && x === '?') || (kinds === 'untracked' && x !== '?') || (kinds === 'staged' && ' ?'.includes(x))))
+      .filter(([x, , f]) => KINDS[kinds](x) && !spared(f))
     const lost = [...new Set(reached.filter(theirs).map(([, , f]) => f))]
     this.beside = this.beside.filter(f => reached.some(e => e[2] === f && !deleted(e)))
     this.dropped = this.dropped.filter(f => reached.some(e => e[2] === f && deleted(e)))
@@ -1935,11 +1966,11 @@ class Guard {
   // A step that stages or commits keeps every file, so with no live peer it runs and the files it takes that this
   // session did not make are a note; one that discards them stops whoever is around. Next to a peer, files that changed
   // during this session's own calls alone are staged and committed with a note, once an hour for the same files.
-  private async lose(at: Where, d: string, label: string, action: string, verb: string, kinds: string, specs?: readonly string[], into?: string) {
+  private async lose(at: Where, d: string, label: string, action: string, verb: string, kinds: Kinds, specs?: readonly string[], into?: string, spared?: (f: string) => boolean) {
     const top = at[0]
     const keeps = verb === 'commit' || verb === 'stage'
     if (!keeps) this.configured(top, label)
-    const files = await this.foreign(at, kinds, specs, d, into, keeps, verb === 'commit' && specs !== undefined)
+    const files = await this.foreign(at, kinds, specs, d, into, keeps, verb === 'commit' && specs !== undefined, spared)
     if (this.dropped.length > 0) this.once(`dropped:${top}|${crc32([...this.dropped].sort().join('\n'))}`, `\`${label}\` ${verb}s the deletion of ${listing(this.dropped)}, which may not be this session's; check it is meant.`)
     if (files === undefined) {
       if (keeps) this.inactive = this.unreadable(top)
