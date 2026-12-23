@@ -655,6 +655,18 @@ test('stash: an entry popped or applied before a discard or a drop is saved, and
   is('only popped', [(await m.session('me', top).bash('git stash pop && git status')).decision, refsOf(top)], ['allow', []])
 })
 
+test('stash: new files a call adds, stashes and drops are saved with it', async () => {
+  for (const c of ['git add -A && git stash && git stash drop', 'git add . && git stash -q; git stash drop -q', 'git add new.txt && git stash && git stash clear', 'cd "$D" && git add -A && git stash && git stash drop', 'git stage -A && git reset --hard']) {
+    const m = new Machine()
+    const top = m.repo()
+    put(top + '/a.txt', 'user\n'); put(top + '/new.txt', 'new\n')
+    const was = disk(top)
+    const v = await m.session('me', top).bash(c)
+    is(c, [v.decision, disk(top)['new.txt']], ['note', undefined])
+    restored(c, top, refOf(v), was)
+  }
+})
+
 // --- 4. staging and committing ----------------------------------------------------------------------------------------
 test('staging and committing never stop, and name what another session edited or was changed at the start', async () => {
   const m = new Machine()

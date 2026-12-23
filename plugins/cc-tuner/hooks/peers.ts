@@ -1464,7 +1464,7 @@ class Guard {
     const name = basename(w[0]!)
     const scope = at ?? this.here
     await this.shared(w, at)
-    if (lost !== undefined && w[1] === 'add') this.adds.push({ d })
+    if (lost !== undefined && (w[1] === 'add' || w[1] === 'stage')) this.adds.push({ d })
     if (lost !== undefined && (name === 'git' || name === 'gh' || name === 'rm')) {
       // A `git checkout` with one operand discards when that is a file at the top of the cwd's checkout, and no ref.
       const file = name === 'git' && w[1] === 'checkout' && this.here !== undefined && await this.p.isPath(this.here[0], this.here[0], operands(w.slice(2))[0])
@@ -1571,7 +1571,7 @@ class Guard {
       const { rest } = message(a)
       const named = await Promise.all(operands(rest).map(x => this.p.exists(join(d, x))))
       await this.take(at, d, label, 'commits', listed || after !== undefined || has(rest, '--all', 'aio') || named.includes(true) ? 'tracked' : 'staged')
-    } else if (sub === 'add') {
+    } else if (sub === 'add' || sub === 'stage') {
       const named = listed || has(a, '--all', 'A') ? [] : operands(a)
       const specs = named.length > 0 ? named : undefined
       if (!has(a, '--update', 'u')) this.adds.push({ top, d, specs })
@@ -1703,9 +1703,7 @@ class Guard {
   // A step that loses uncommitted files: they are saved once no step of the call stopped (`keep`).
   private async lose(at: Where, d: string, label: string, kinds: keyof typeof BROAD, specs?: Specs, into?: string, spared?: Spared, safe?: (ignored: string[]) => string) {
     const found = await this.changes(at, d, this.reindexed.has(at[0]) ? BROAD[kinds] : kinds, specs, into, spared)
-    for (const x of kinds === 'tracked' ? this.adds.filter(x => x.top === undefined || x.top === at[0]) : []) {
-      found?.push(...await this.changes(at, x.top === undefined ? at[0] : x.d, 'untracked', x.specs, undefined, f => f.endsWith('/')) ?? [])
-    }
+    if (kinds === 'tracked') await this.added(at, found)
     if (found === undefined) this.unread(at[0], label)
     else this.losing(at, label, await this.savable(at, label, found, safe))
   }
@@ -1775,6 +1773,13 @@ class Guard {
     this.note(`what ${label} discards in ${top} is saved as ${saved.ref}: ${listing(shown)}${others.length > 0 ? ', which this session did not edit' : ''}. Bring back what is not yours: \`${back}\`.`)
   }
 
+  // The untracked files an earlier `git add` of the call named are tracked by now.
+  private async added(at: Where, found: Entry[] | undefined) {
+    for (const x of this.adds.filter(x => x.top === undefined || x.top === at[0])) {
+      found?.push(...await this.changes(at, x.top === undefined ? at[0] : x.d, 'untracked', x.specs, undefined, f => f.endsWith('/')) ?? [])
+    }
+  }
+
   private async stash(at: Where, d: string, label: string, a: readonly string[], after: readonly string[] | undefined, listed: boolean) {
     const [op, top] = [stashOp(a), at[0]]
     if (op === 'drop' || op === 'clear') {
@@ -1784,6 +1789,7 @@ class Guard {
       // The paths of a push stand after `--` or bare, past the message; a `save` takes its words as one.
       const paths = after ?? operands(a[0] === 'push' ? message(a.slice(1)).rest : [])
       const found = await this.changes(at, d, has(a, '--all', 'a') ? 'everything' : has(a, '--include-untracked', 'u') ? 'all' : 'tracked', listed || paths.length === 0 ? undefined : paths, undefined, (f, x) => x === '?' && f.endsWith('/'))
+      await this.added(at, found)
       if (found === undefined) return this.unread(top, label)
       const files = await this.savable(at, label, found, () => 'Use `-u`, which leaves them.')
       this.pushed.push({ at, files })
