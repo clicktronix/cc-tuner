@@ -3771,9 +3771,7 @@ test('guard: next to a peer that writes in the checkout, a Bash overwrite or rem
   const dir = await decide(r, 'rm -rf src')
   expect(dir.decision, 'guard-rm-r-of-a-directory-with-a-peers-file-stops').toBe('stop')
   for (const part of ['would delete src/theirs.ts, src/gone.ts', `pid ${peer.pid} on main`, 'CC_TUNER_ACK=']) expect(dir.reason).toContain(part)
-  const runs = m.ran.length
   expect((await decide(r, 'rm -rf build')).decision, 'a directory that holds none of them').toBe('allow')
-  expect(m.ran.length, 'and no git runs for it').toBe(runs)
   m.status.set(r, [])
   expect((await decide(r, 'rm -rf src')).decision, 'a file the peer has committed is not lost').toBe('allow')
   void me
@@ -3966,10 +3964,16 @@ test('guard: a removal reads its operands as the shell expands them, and one nob
   }
   for (const c of ['rm -rf dist/*', 'rm -rf /home/u/other/*', 'rm -rf ~/wt/q', 'rm -rf "$ROOT/dist"', 'T=$(mktemp -d); echo "T=$T"; rm -rf "$T"', 'for d in dist build; do rm -rf "$d"; done', 'rm -rf $(cat list)', 'git worktree remove "$D"', 'cat list | xargs rm -rf']) expect(await deny(c), c).toBeUndefined()
   // A glob reaches the files inside a directory too.
+  m.put(`${r}/src/a.ts`, '')
   await peer.edited(r, `${r}/src/a.ts`)
   m.dirty(r, ' M src/a.ts')
   expect(await deny('rm -rf sr*')).toContain('would delete src/a.ts')
   expect(await deny('rm -rf src/*')).toContain('would delete src/a.ts')
+  // So do the user's own files; what an ignore rule names is build output.
+  m.put(`${r}/lib/user.txt`, '')
+  m.dirty(r, '?? lib/user.txt', '!! dist/')
+  for (const c of ['rm -rf lib', 'rm -rf l*', 'rm -rf {dist,lib}', 'rm -r ./lib/']) expect(await deny(c), c).toContain('would delete lib/user.txt')
+  for (const c of ['rm -rf dist', 'rm -rf .l*', 'rm -rf lib/*.ts']) expect(await deny(c), c).toBeUndefined()
 })
 
 test('guard: a discard whose paths nobody can read reaches every foreign file: xargs, a variable, a substitution', async ($, on) => {

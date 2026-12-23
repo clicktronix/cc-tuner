@@ -243,15 +243,13 @@ const glob = (spec: string) => new RegExp(`^${spec.replace(/[.+^${}()|\\]/g, '\\
 const unresolved = (spec: string) => spec.startsWith(':') || /[*?[]|\$[(@]/.test(spec)
 // A word with an expansion the shell alone can make.
 const expands = (x: string) => /^~|\$/.test(x)
-// The paths an operand of a removal with a glob or braces can name.
-function pattern(path: string): RegExp {
-  const literal = (s: string) => s.replace(/[^\w/]/g, '\\$&')
-  // Braces that hold more than a list of plain names stand for anything.
-  const token = /\{([^{}*?[]*,[^{}*?[]*)\}|(\{.*\})|(\*|\[[^\]]*\]|\?)|([^])/g
-  return new RegExp(`^${path.replace(token, (_, either?: string, any?: string, some?: string, c?: string, i = 0) => (either ? `(?:${either.split(',').map(literal).join('|')})` : any ? '.*'
-    // A glob leaves out the names that start with a dot.
-    : some ? `${path[i - 1] === '/' ? '(?!\\.)' : ''}[^/]${some === '*' ? '*' : ''}` : literal(c!)))}$`)
+// The words the shell makes of one with a brace list: `{a,b}` is two, a nested list too.
+const braced = (p: string): string[] => {
+  const m = /^(.*)\{([^{}]*,[^{}]*)\}(.*)$/.exec(p)
+  return m === null ? [p] : m[2]!.split(',').flatMap(x => braced(`${m[1]}${x}${m[3]}`))
 }
+// One segment of a path as the names its glob matches: a leading dot only when it is written. A range (`{1..3}`) is any name.
+const segment = (s: string) => new RegExp(`^${/^[*?[{]/.test(s) ? '(?!\\.)' : ''}${s.replace(/(\*|\{[^}]*\})|(\?|\[[^\]]*\])|([^])/g, (_, any?: string, one?: string, c?: string) => (any ? '.*' : one ? '.' : c!.replace(/\W/, '\\$&')))}$`)
 const covers = (spec: string, f: string) =>
   spec === '.' || f === spec || f.startsWith(`${spec.replace(/\/+$/, '')}/`) || (f.endsWith('/') && spec.startsWith(f))
 // The changed files a command takes, by the first letter of their `git status` entry.
@@ -1439,6 +1437,7 @@ export class Peers {
     }
   }
 
+  names = async (dir: string) => (await this.w.list(dir).catch(() => [])).map(x => x.name)
   exists = async (p: string) => (await this.w.stat(p)) !== undefined
   isDir = async (p: string) => (await this.w.stat(p))?.kind === 'dir'
 }
@@ -1971,21 +1970,27 @@ class Guard {
     return found
   }
 
-  // What an operand of a removal names: its path, or every known checkout, file another session edited and directory above
-  // them that its glob covers. undefined when a variable, a substitution or xargs names it.
+  // The paths an operand of a removal names, a glob read from the disk; undefined when a variable, a substitution or xargs
+  // names them.
   private async reached(p: string, d: string): Promise<string[] | undefined> {
-    const path = await this.p.real(join(d, p))
-    if (!(expands(p) || GLOB.test(p)) || await this.p.exists(path)) return [path]
-    if (expands(p)) return undefined
-    const re = pattern(path)
-    const known = [this.here?.[0] ?? [], ...[...this.recs, [this.name, this.r] as const].flatMap(([n, r]) => Object.entries(r.checkouts).flatMap(([top, co]) => [top, ...(n === this.name ? [] : co.paths.map(f => join(top, f)))]))].flat()
-    const above = known.flatMap(x => x.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/')))
-    return [...new Set(above)].filter(x => x !== '' && re.test(x)).sort()
+    const paths = await this.p.exists(join(d, p)) ? [p] : expands(p) ? undefined : braced(p)
+    if (paths === undefined) return undefined
+    const found = await Promise.all(paths.map(async x => {
+      if (!GLOB.test(x) || await this.p.exists(join(d, x))) return [await this.p.real(join(d, x))]
+      let tops = ['']
+      for (const s of join(d, x).split('/').slice(1)) {
+        tops = !GLOB.test(s) ? tops.map(t => `${t}/${s}`)
+          : (await Promise.all(tops.map(async t => (await this.p.names(t || '/')).filter(n => segment(s).test(n)).map(n => `${t}/${n}`)))).flat()
+      }
+      return Promise.all(tops.map(t => this.p.real(t)))
+    }))
+    return found.flat()
   }
 
   private async remove(at: Where | undefined, d: string, label: string, paths: readonly string[]) {
     const reached = await Promise.all(paths.map(p => this.reached(p, d)))
     if (at !== undefined && reached.includes(undefined)) await this.unsure(at, `cannot tell what \`${label}\` removes: a variable, a substitution or xargs names it.`)
+    const inside = new Map<string, [Where, string[]]>()
     for (const path of new Set(reached.flatMap(x => x ?? []))) {
       const there = await this.p.where(path)
       const roots = await this.roots(path, at, there)
@@ -2001,14 +2006,13 @@ class Guard {
         if (files === undefined) this.unread(w[0], label, 'delete')
         else if (files.length > 0) await this.foreignStop('remove', w[0], files, `\`${label}\` would delete ${listing(files)} in ${w[0]}`)
       }
-      // A directory inside a checkout: the uncommitted files under it that another session's record names go with it.
-      if (there === undefined || !path.startsWith(`${there[0]}/`)) continue
-      const rel = relpath(path, there[0])
-      const theirs = [...this.recs].filter(([n]) => n !== this.name).flatMap(([, r]) => r.checkouts[there[0]]?.paths ?? []).filter(f => covers(rel, f))
-      if (theirs.length === 0) continue
-      const files = (await this.foreign(there, 'all', [rel], there[0]))?.filter(f => owns(theirs, f))
-      if (files === undefined) this.unread(there[0], label, 'delete')
-      else if (files.length > 0) await this.foreignStop('remove', there[0], files, `\`${label}\` would delete ${listing(files)} in ${there[0]}`)
+      if (there !== undefined && path.startsWith(`${there[0]}/`)) inside.set(there[0], [there, [...inside.get(there[0])?.[1] ?? [], path]])
+    }
+    // Inside a checkout: the files under the paths that are not this session's go with them, the ignored ones aside.
+    for (const [top, [there, under]] of inside) {
+      const files = await this.foreign(there, 'all', under, top)
+      if (files === undefined) this.inactive = this.unreadable(top)
+      else if (files.length > 0) await this.foreignStop('remove', top, files, `\`${label}\` would delete ${listing(files)} in ${top}`)
     }
   }
 

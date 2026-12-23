@@ -214,8 +214,7 @@ Stops:
 
 - Next to a peer writing in the same checkout: a branch switch, `rebase`, `merge`, `pull`, `reset --keep`.
 - Losing files this session did not make, peer or not: `reset --hard`, `clean`, `restore`,
-  `checkout -- <path>`, `stash`, `rm -r` or `worktree remove` of their checkout, `rm -r` of a directory
-  with another session's uncommitted files. `clean -x`, `clean -X` and `stash -a` lose ignored files too;
+  `checkout -- <path>`, `stash`, `rm -r` of a checkout or of a directory in one, `worktree remove`. `clean -x`, `clean -X` and `stash -a` lose ignored files too;
   an ignored directory of more than 5000 files counts as not this session's.
 - Next to a peer in the same checkout: staging or committing such files (`add -A`, `commit -a`), unless they changed during
   this session's own Bash calls while no call of the peer ran.
