@@ -180,7 +180,7 @@ CI and the head SHA, refuses unless they agree at that commit, and pins the head
 needs a PR comment recording the local result for the same commit. No mode lets a check it reads fail;
 a skipped check does not count either way, and at least one must pass.
 A pull request with neither a plan nor a named review is refused, drafts are refused until marked ready,
-and `--unmanaged` merges only an ordinary pull request outside a run.
+and `--unmanaged` merges a pull request with no plan and no named review, without any check, when the user asks for exactly that.
 
 cc-tuner's hooks see only the agent's own tool calls, so a raw CLI call, the merge button on
 github.com, `git push` and the REST API can all bypass `merge.sh`. It is workflow discipline, not a
@@ -255,7 +255,7 @@ Stops:
 Notes:
 
 - With no live peer: files a staging or committing step takes that this session did not make.
-- With a live peer, once an hour: files such a step takes that only the times of the calls show to be this
+- With a live peer, once an hour for the same files: files such a step takes that only the times of the calls show to be this
   session's.
 - An edit of a changed file this session did not make; an edit, `>` or `rm` on a file a peer edited; an edit
   where a peer writes or of a path it claimed; a branch switch where a peer's cwd is.
@@ -263,10 +263,12 @@ Notes:
   checkout.
 
 Direct edits identify a writer. For Bash, the guard infers ownership from a file's `ctime` during
-a saved command interval while no peer is writing; a deleted or moved file is dated by the directory it
-left, and a worktree this session's own command made is judged the same way from the start. Once a peer has written in the checkout, that holds
+a saved command interval while no peer is writing. Once a peer has written in the checkout, that holds
 only for staging and committing, and only for a file no peer's call overlaps; a discard asks for direct
-edits. An editor save or a peer's background task during a build can look like the
+edits. A deletion leaves nothing to lose, so while no peer writes in the checkout, one that came after the
+session did is not questioned, the user's own included; next to a peer it is this session's when its
+`rm`, `mv`, `git rm` or `git mv` named the file. A worktree is this session's from its birth when its own
+`git worktree add` made it; one a script made is not known, and removing it with changed files stops. An editor save or a peer's background task during a build can look like the
 build's edit, including after resume. Inspect the actual diff before discarding or staging it.
 
 For a Bash stop, the reason names the action and its `CC_TUNER_ACK=<key>`. The acknowledgement

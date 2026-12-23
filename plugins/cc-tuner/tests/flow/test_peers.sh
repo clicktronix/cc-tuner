@@ -223,6 +223,23 @@ check  "alone-a-discard-of-a-change-from-before-the-session-stops" "would overwr
 check  "alone-the-stop-says-when-the-ack-is-right" "If the task itself calls for it, rerun it prefixed CC_TUNER_ACK=" "$(cat "$W/api.log")"
 equals "alone-the-stopped-discard-kept-the-file" "user" "$(tail -1 "$RS/a.txt")"
 
+# A worktree the session added is its own to drop with its changes; one the user made while a call of the session ran is not.
+RS="$(repo)"; commit_file "$RS" a.txt a
+( until [ -e "$W/long.call" ]; do sleep 0.05; done; git -C "$RS" worktree add -q "$W/wt-user" -b user 2>/dev/null; echo user >> "$W/wt-user/a.txt"; touch "$W/user.done" ) &
+script "$(jq -nc --arg w "$W" '{when: "", calls: [
+  {name: "Bash", input: {command: ("git worktree add -q " + $w + "/wt-own -b own && echo b >> " + $w + "/wt-own/a.txt")}},
+  {name: "Bash", input: {command: ("touch " + $w + "/long.call; until [ -e " + $w + "/user.done ]; do sleep 0.05; done; sleep 0.2")}},
+  {name: "Bash", input: {command: ("git worktree remove --force " + $w + "/wt-own")}},
+  {name: "Bash", input: {command: ("git worktree remove --force " + $w + "/wt-user")}},
+  {name: "Bash", input: {command: "rm a.txt"}},
+  {name: "Write", input: {file_path: "'"$RS"'/b.txt", content: "b"}},
+  {name: "Bash", input: {command: "git reset -q --hard"}}]}')"
+e2e "$RS" go
+equals "worktree-its-own-add-made-is-dropped" "gone" "$([ -e "$W/wt-own" ] && echo kept || echo gone)"
+equals "worktree-the-user-made-during-a-call-is-kept" "user" "$(tail -1 "$W/wt-user/a.txt" 2>/dev/null)"
+check  "worktree-the-stop-names-the-file" "would delete a.txt in" "$(cat "$W/api.log")"
+equals "deletion-then-a-write-beside-it-may-be-reset" "a" "$(cat "$RS/a.txt" 2>/dev/null)"
+
 # --- git's own view: eol normalisation, info/attributes and a SHA-256 repository read as git reads them -------------------
 RE="$(repo)"; printf '*.txt text eol=crlf\n' > "$RE/.gitattributes"; printf 'hello\r\n' > "$RE/line.txt"
 ( cd "$RE" && git add . && git commit -q -m crlf )
