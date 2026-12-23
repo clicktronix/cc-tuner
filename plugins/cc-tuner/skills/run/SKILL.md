@@ -18,12 +18,13 @@ allowed: delivery's [Merge authorization](../delivery/SKILL.md#merge-authorizati
 
 **Read the spec.** It owns acceptance, tests, target, merge strategy, CI and review policy, and DoD. If the
 argument is missing or names a plan, take the spec from the plan's `**Spec:**` header and say which one you took;
-stop if neither names an existing spec. Unattended delivery requires `auto_ready: yes`. When the only obstacle is
+stop if neither names an existing spec. When the only obstacle is
 a destination or publication prerequisite, do the approved local work and hold delivery.
 
 **Load the repository's rules** before the first slice: start from the root instruction file
 (`AGENTS.override.md` when non-empty, else `AGENTS.md`) and follow
 `${CLAUDE_PLUGIN_ROOT}/assets/agent-rules/instruction.md`.
+
 **Re-detect the host** with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/host.sh"`. For every delivery host,
 follow [hosts.md](references/hosts.md) before the first slice. A missing delivery prerequisite does not hold
 local work.

@@ -112,7 +112,7 @@ what the spike must establish.
 
 - `[machine]` criterion — an exact command or browser-driving step decides it.
 - `[eyes]` criterion — only a person can judge it. Record the human step, a machine replacement (or `none`) and a
-  dated waiver (or `none`). With neither replacement nor waiver, set `auto_ready: no`.
+  dated waiver (or `none`). With neither, it holds the merge until a person has looked.
 
 [board.md](../run/references/board.md) says when work is an epic with sub-issues; write one spec per sub-issue. For
 coupled work across repositories, read [shared-task.md](../run/references/shared-task.md) before drafting.
@@ -139,8 +139,6 @@ describes.
   Settle the value before the approval.
 - `tracker:` — set `tracker:` from `docs/agents/issue-tracker.md`, or `none` when the user chose to continue without
   it. Create or update no issue before the approval.
-- `auto_ready: yes` — needs a branch and target per repository, a complete Definition of Ready, `ci`,
-  `target_test` and `full_test`, and a replacement or waiver for every `[eyes]` item.
 
 **Blind spots, before the approval.** Run this pass once the whole draft is written. Skip it only for a mechanical or
 documentation-only change, and say so; one changed file is not a reason to skip.
@@ -211,4 +209,4 @@ with the Priority approved in section 6. Report failed moves.
 Print the spec and plan paths, branch, target and the next command, which takes the spec path:
 `/cc-tuner:run docs/PLANS/2026-07-31-thing.md`, with `--local-only` when the files are not committed. When the user
 asked for the task to be implemented, not only planned, start `/cc-tuner:run` yourself. Use `--auto` only when the
-user asked for unattended delivery and the spec says `auto_ready: yes`.
+user asked for unattended delivery.

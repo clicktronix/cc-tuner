@@ -125,5 +125,5 @@ target in delivery's Synchronize the target, and the push and PR of its route's 
 ## Writing the spec
 
 Record the detected host in the spec. If the destination is unresolved but the local base is known,
-record `host: pending` and `auto_ready: no`. Resolve it before delivery. On `other`,
+record `host: pending`. Resolve it before delivery. On `other`,
 `/cc-tuner:setup install delivery-route` records the owner's route. Use `board: none` outside GitHub.

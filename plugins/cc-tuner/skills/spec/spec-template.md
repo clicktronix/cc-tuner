@@ -53,7 +53,6 @@ merge: squash|merge|ff — ff only with host: local
 second-repo: <checkout path>, branch <name>, spec <repo-relative path> — <contribution,
     prerequisites, merge order and why>. Omit for one repository
 shared-task: <primary repository, branch and spec path>. Only in the companion spec
-auto_ready: yes|no — <reason when no>
 ci: required|any|none:<reason> — <the checks, and how to observe them>
 review: codex|none:<reason> — codex when cc-codex-triage reviews this repository (merge.sh or the route
     then requires its exact-candidate approval); none records why no second-provider review is required

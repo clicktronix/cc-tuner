@@ -121,7 +121,8 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
    Its repository, base and head SHA must match the clean candidate. Post the verifier's file unchanged:
    `gh pr comment <pr> --body-file "$VERIFY_FILE" --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"`.
    Move the card as [board.md](../run/references/board.md#card-lifecycle) says.
-2. **Choose one advisory workflow for the first clean candidate.** Take the first that matches.
+2. **Choose one advisory workflow for the first clean candidate.** Take the first that matches;
+   judge the surface before the size.
    - Your own check for a mechanical change: one that a tool or a single repeated edit produced and that
      touches no sensitive surface, whatever its size. Repeat it on the base, compare the results, search for
      leftovers, and review whatever differs as an ordinary change.
