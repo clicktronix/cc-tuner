@@ -71,7 +71,7 @@ start the command. Exit 127: the command could not be executed.
 
 ## Brief and return
 
-Pass the worktree, starting SHA, spec path, slice text or fix brief, shared prerequisites, concurrent writers,
+Pass the worktree, starting SHA, spec path, slice text or fix brief, the rule files that cover it, shared prerequisites, concurrent writers,
 any partial result, the resolved `heavy.sh` command, and what the user said in this conversation about how
 the code should be written: a unit sees none of it otherwise. The unit definition owns its checks and
 return format. In local-only mode the orchestrator works directly in the approved checkout.
@@ -103,9 +103,9 @@ parameters, else the agent definition's, else the session's. The ladder:
   - a slice the plan marks `Model: opus — <reason>`;
   - a retry after the same deciding check failed twice on Sonnet, with that failure output in the brief.
 
-  Size alone is not a case: a long mechanical slice stays on Sonnet. Write the reason as one line in
-  the brief and, for a slice, beneath it in the plan, where `Evidence:` lines go:
-  `Opus-reason: <the failed check and its output | the plan's reason | the case above>`. Pass the
+  Size alone is not a case: a long mechanical slice stays on Sonnet. Unless the plan already gives the reason, write
+  it as one line in the brief and, for a slice, beneath it in the plan, where `Evidence:` lines go:
+  `Opus-reason: <the failed check and its output | the case above>`. Pass the
   effort explicitly, or the agent's definition would run Opus at high. After an Opus attempt fails,
   the orchestrator takes the slice and runs `mattpocock-skills:diagnosing-bugs` on that check before
   editing: repeated failed attempts mean the cause is not where the briefs looked.

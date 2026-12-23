@@ -23,8 +23,7 @@ a destination or publication prerequisite, do the approved local work and hold d
 
 **Load the repository's rules** before the first slice: start from the root instruction file
 (`AGENTS.override.md` when non-empty, else `AGENTS.md`) and follow
-`${CLAUDE_PLUGIN_ROOT}/assets/agent-rules/instruction.md`. Give each unit the rule files that cover its slice.
-
+`${CLAUDE_PLUGIN_ROOT}/assets/agent-rules/instruction.md`.
 **Re-detect the host** with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/host.sh"`. For every delivery host,
 follow [hosts.md](references/hosts.md) before the first slice. A missing delivery prerequisite does not hold
 local work.
@@ -33,7 +32,7 @@ For work spanning repositories, or a spec naming `second-repo`/`shared-task`, re
 [shared-task.md](references/shared-task.md) now and apply it throughout.
 
 **Resolve the plan.** Set `SPEC` to the repository-relative spec path. Set `plan_mode=(--local-only)` when commits
-are reserved, otherwise `plan_mode=()`: then plan and spec must match HEAD. Run in one Bash call:
+are reserved or the user asked for `--local-only`, otherwise `plan_mode=()`: then plan and spec must match HEAD. Run in one Bash call:
 
 ```bash
 ROOT=$(git rev-parse --show-toplevel) && cd "$ROOT" || exit 1
@@ -71,9 +70,7 @@ Get the next safe batch from the parser, passing every running slice (omit `--ac
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-lint.sh" ready-batches <the resolved plan path> --active <n,n,...>
 ```
 
-1. Dispatch every returned `SLICE` record at once. Under `--auto` check each `blockedBy` edge; native tasks do not
-   enforce it.
-2. After each return and on resume, refresh the active set from task status and agent handles, and ask again. An
+1. Dispatch every returned `SLICE` record at once.2. After each return and on resume, refresh the active set from task status and agent handles, and ask again. An
    empty `BATCH` with open slices means all are active, blocked or conflicting: wait for a writer or resolve the
    blocker.
 3. Close a slice after reading its diff and its deciding check's evidence on the assembled result. Tick it with the
@@ -144,8 +141,6 @@ Read [placement.md](references/placement.md) before dispatching a unit or invoki
   [Checks between rounds](../delivery/SKILL.md#checks-between-rounds) owns it.
 - **Heavy checks** go through the machine's slots, as [placement.md](references/placement.md#heavy-checks) says.
 - **Earlier results:** [verify](../verify/SKILL.md#3-choose-the-proof-per-behaviour) says when one still counts.
-- **Unresolved `[eyes]` criteria** stop even `--auto`, until the human step is done or the user waives it, recorded with
-  who and when.
 
 ## Prepare the candidate
 
@@ -172,8 +167,8 @@ again on resuming delivery and when the owner answers with a change or a merge r
 
 ## Ending the run
 
-A committed candidate is ready to hand over or merge when its route holds a review verdict and a CI result for its
-SHA, and a verification for that SHA or for an ancestor whose evidence still covers it. Look for the three records
+A committed candidate is ready to hand over or merge when its route holds a review verdict and, once pushed, a CI
+result for its SHA, and a verification for that SHA or for an ancestor whose evidence still covers it. Look for these records
 before the final answer and run the stage whose record is missing.
 
 Before every final answer — after the merge, at the handoff before it, or on a block — stop what this run started,

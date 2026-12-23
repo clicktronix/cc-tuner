@@ -11,7 +11,7 @@ fixes and the target.
 
 ## Inputs and packet
 
-Require candidate SHA, base commit/target ref, and the committed spec when one exists. Resolve refs
+Require candidate SHA, base commit/target ref, and the committed spec, or the caller's acceptance list when there is none. Resolve refs
 to literal SHAs; refuse dirty/mismatched candidates and unresolved/unrelated bases. Review the pinned
 candidate even when the target has advanced. Read the spec, acceptance, rules, architecture and verification
 evidence for this candidate; green CI and another review's summary do not prove correctness.

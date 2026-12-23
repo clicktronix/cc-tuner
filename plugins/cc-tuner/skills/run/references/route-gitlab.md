@@ -82,7 +82,7 @@ glab api "projects/$GITLAB_PROJECT_ID/merge_requests/<iid>/notes?sort=asc&order_
    ```
 
    `--auto-merge=false` stops GitLab queueing a merge on a pipeline nobody checked. Leave out
-   `--remove-source-branch`: step 9 cleans up.
+   `--remove-source-branch`: the project's own setting decides about the remote branch.
 9. **After the merge.** Confirm with `glab mr view <iid> --repo "$GITLAB_REPO"` that the state is `merged`, then clean up
    through [sdlc.md](sdlc.md#after-the-merge). Delete a task branch or worktree only while its tip is still the merged
    head.

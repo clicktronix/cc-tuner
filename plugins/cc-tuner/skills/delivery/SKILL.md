@@ -32,8 +32,8 @@ Skip this section when `/run` invoked the stage.
 here, with the report.
 
 **For the other requests,** work in a clean checkout of the PR's head:
-- to get it ready or merge it, run `cc-tuner:verify` when no verification is published, and what later commits
-  affect when one is;
+- to get it ready or merge it, run `cc-tuner:verify` when no verification is published; when one is and later
+  commits exist, prove again what they affect, in a record that still lists every criterion;
 - an open slice in the PR's plan goes back to `/cc-tuner:run`;
 - on someone else's PR, report the changes you would make unless asked to push;
 - nothing stops an unqueued heavy check here: start it through
@@ -44,13 +44,14 @@ here, with the report.
   [preflight](../run/references/hosts.md). When it answers `missing` for a delivery block, leave the PR's files
   alone: check the CLI login and follow the plugin's route for that host with the destination `host.sh` printed;
 - target: the PR's base; strategy: the one the repository allows, asked once when it allows several;
-- acceptance: the PR description and its issue. Show the list with the first report; ask when there is none;
-- review: `none:<who decided>`, so you judge the candidate after step 2. Required Codex review needs a spec
+- acceptance: the PR description and its issue. Write the list to a file, pass it wherever a step names the spec,
+  and show it with the first report; ask when there is none;
+- review: `none:no spec`, so you judge the candidate after step 2. Required Codex review needs a spec
   tracked in the candidate; an advisory `/cc-codex-triage:review` does not;
 - CI: the mode [local-ci.md](../run/references/local-ci.md) gives; `none` is the user's decision;
 - records: a scratch directory from `mktemp -d` holds the verification. The commits and the acceptance list
   with its evidence stand in for the `Fixes:` line and the DoD;
-- merge: `merge.sh --review 'none:<who>' …`. `--unmanaged` skips every check: only when the user asked for that.
+- merge: `merge.sh --review 'none:no spec' …`. `--unmanaged` skips every check: only when the user asked for that.
 
 ## The report
 
@@ -97,7 +98,7 @@ Continue through the last allowed write, then hand over the first reserved one w
   reviewed. Keep unrelated WIP out. A conflict that needs a product decision blocks only what depends on it.
 - The review base is a literal synchronized target SHA. Keep it and the spec path fixed for the thread.
 - While rounds are running, the closing one included, leave an advancing target alone unless it conflicts.
-- After the approval, merge the target once, with a merge commit, and get approval for the new candidate.
+- After the approval, merge an advanced target with a merge commit and get approval for the new candidate.
   Under `review: codex` claim `begin --integration` while that merge is HEAD: the round covers the conflict
   resolutions and does not spend the cap. Any other edit goes into a later commit and takes a normal round.
 
@@ -111,8 +112,8 @@ only the latest one. Run `verify` again when the change alters behaviour beyond 
 ## The route
 
 On resume, reconcile a merged PR instead of opening or merging it again. Repeat the
-[host preflight](../run/references/hosts.md) in every checkout and publish only after it passes; until then
-keep the records as files and stop before the push. A new commit needs its own approval and CI, but restarts no advisory pass.
+[host preflight](../run/references/hosts.md) in every checkout and publish only after it passes. While the push
+is reserved or blocked, do steps 2 and 3 on the local candidate and keep the records as files. A new commit needs its own approval and CI, but restarts no advisory pass.
 A shared task delivers the whole set [shared-task.md](../run/references/shared-task.md) defines.
 
 1. **Push and open or locate the PR.** Look for it by branch and head first, also after a create that got no answer.
@@ -120,16 +121,16 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
    Its repository, base and head SHA must match the clean candidate. Post the verifier's file unchanged:
    `gh pr comment <pr> --body-file "$VERIFY_FILE" --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"`.
    Move the card as [board.md](../run/references/board.md#card-lifecycle) says.
-2. **Choose one advisory workflow for the first clean candidate.** Classify the surface before the size.
+2. **Choose one advisory workflow for the first clean candidate.** Take the first that matches.
+   - Your own check for a mechanical change: one that a tool or a single repeated edit produced and that
+     touches no sensitive surface, whatever its size. Repeat it on the base, compare the results, search for
+     leftovers, and review whatever differs as an ordinary change.
    - `deep-review` for a sensitive surface, at least 15 production files or 500 production lines, multiple
      repositories/services, or a major architectural boundary. Sensitive surfaces are
      authentication/authorization/secrets/cryptography; migrations or destructive data operations; public
      APIs, persisted schemas or cross-service contracts; money/pricing/billing;
      infrastructure/CI/deployment/release; and security-relevant input handling. Values, defaults, fixtures
      and configuration count when they decide behaviour there.
-   - Your own check for a mechanical change: one that a tool or a single repeated edit produced and that
-     touches no sensitive surface, whatever its size. Repeat it on the base, compare the results, search for
-     leftovers, and review whatever differs as an ordinary change.
    - Otherwise `mattpocock-skills:code-review`: the review base SHA is its fixed point, the spec path its spec,
      the rule files `${CLAUDE_PLUGIN_ROOT}/assets/agent-rules/instruction.md` leads to its standards. Dispatch its
      Standards and Spec subagents with placement's model and effort for ordinary review.
@@ -156,8 +157,8 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
    [local-ci.md](../run/references/local-ci.md) shows. `merge.sh` honours it under `--review 'none:<who> decided at
    the cap'` and only for that head.
 5. **Record the DoD before the merge:** each item with its evidence, in a PR comment and not in a commit, which
-   would move the reviewed SHA. An acceptance criterion left `NOT PROVED` holds the merge until it is proved or
-   the user waives it; record who and when.
+   would move the reviewed SHA. An acceptance criterion left `NOT PROVED`, an `[eyes]` one
+   included, holds the merge, also under `--auto`, until it is proved or the user waives it; record who and when.
 6. **Mark the PR ready and merge through the checked script.** Run
    `gh pr ready <pr> --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"` on a draft and wait for the checks it starts.
    Recheck the [target](#synchronize-the-target). Under `ci: none` publish [the local record](../run/references/local-ci.md)
@@ -181,7 +182,7 @@ Before the final answer, follow [runtime-cleanup.md](../run/references/runtime-c
 
 A fix batch is the findings of one round grouped by cause. `/run`'s
 [Delegating a slice](../run/SKILL.md#delegating-a-slice) says who fixes it. Commit its record under the plan's
-slices before the next round: `Fixes: round <n> → <commits> — <finding classes>[; outside slices: <paths>]`.
+slices before the next round: `Fixes: <advisory | round n> → <commits> — <finding classes>[; outside slices: <paths>]`.
 When a class is already on such a line, the earlier fix covered one instance: sweep every site of the cause with
 `mattpocock-skills:diagnosing-bugs` first.
 

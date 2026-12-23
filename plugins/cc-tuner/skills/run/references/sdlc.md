@@ -62,8 +62,7 @@ Other hosts check the same fact. On GitLab, `glab mr view <iid> --repo "https://
 sha equal to the local tip. With no remote, `git rev-parse refs/heads/<target>` must equal the merged
 head, and the local tip must equal it too.
 
-On host `local` (no remote) skip `git pull` and `git fetch --prune`, and sync the target in the
-worktree that holds it (`git worktree list`).
+On host `local` (no remote) skip `git pull` and `git fetch --prune`: the route already moved the target.
 
 When cc-tuner's guard stops the switch or the pull, take a worktree instead of overriding it: sync
 the target in the one that holds it (`git worktree list`), or `git worktree add <path> <target>`.
@@ -82,7 +81,8 @@ record the answer in `sdlc.local.md`: the generated `sdlc.md` is rewritten on ev
 
 ## Merge strategies
 
-- Feature → `<target>`: **squash** — linear trunk, WIP chain collapses. The branch goes in After the merge.
+- Feature → `<target>`: **squash** — linear trunk, WIP chain collapses. Delete the branch as
+  [After the merge](#after-the-merge) says.
 - Stacked PRs: **merge-commit inside the chain** (preserves ancestry), squash only when the top of
   the stack lands on `<target>`. Squashing mid-chain orphans the SHAs of every PR above it.
 - Re-check the base of each stacked PR after the one below merges.
@@ -101,7 +101,7 @@ and `merge.sh` all find it there.
    `/cc-tuner:spec` section 5 says what a spec needs. Slices, owned paths, and blockers live in
    the separate execution plan that links back to this spec.
 3. When an issue exists, the first paragraph links it and the issue body links the spec back.
-4. A PR completing the task moves the spec to `<plans-root>/ARCHIVE/PLANS/` before its first
+4. A PR completing the task moves the spec to `ARCHIVE/PLANS/` under the same `docs/` or `wiki/` before its first
    candidate review, following Prepare the candidate below — never as a standalone doc PR.
 
 ## Anti-patterns (case studies)

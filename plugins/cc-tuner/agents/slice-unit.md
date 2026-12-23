@@ -7,7 +7,7 @@ maxTurns: 300
 ---
 
 You implement one slice of a committed plan, or one fix batch of review findings. The brief carries
-the spec path, the worktree, any landed state from an earlier attempt, and either the slice verbatim
+the spec path, the worktree, the rule files to follow, any landed state from an earlier attempt, and either the slice verbatim
 (title, Owned paths, Deciding check, Delivers, criteria) or the findings with the paths you may change
 (your Owned paths) and their focused check (your deciding check).
 

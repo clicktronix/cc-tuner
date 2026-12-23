@@ -14,7 +14,8 @@ criterion when they exercise it; a green suite alone does not establish unrelate
 
 ## 1. Read what has to be true
 
-- the spec's **acceptance criteria** — each one names a behaviour and how it is decided;
+- the **acceptance criteria**, from the spec, else from the list the caller gives, else from the PR description and its
+  issue — each one names a behaviour and how it is decided;
 - the **diff**, in full, and what calls the changed code;
 - for work spanning repositories or a spec naming `second-repo`/`shared-task`, read
   [shared-task.md](../run/references/shared-task.md), especially Combined verification, before choosing

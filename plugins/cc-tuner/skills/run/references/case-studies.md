@@ -1,6 +1,6 @@
 # SDLC case studies
 
-Incidents behind the concise rules in the parent skill, with repository, PR and issue identifiers
+Incidents behind the concise rules in [sdlc.md](sdlc.md) and the installed rule file, with repository, PR and issue identifiers
 removed: check the mechanism against your own history.
 
 ## Contents

@@ -69,7 +69,7 @@ need "run-names-slice-tasks"              'Slice <n> — <title>' "$RUN"
 need "run-releases-the-run-record"        '`peers_release` with `run: true`' "$RUNTIME_CLEANUP"
 need "delivery-stops-what-it-started"     'references/runtime-cleanup.md)' "$DELIVERY"
 # The repeated-class sweep compares finding classes across rounds through this line.
-need "delivery-records-fix-batches"       'Fixes: round <n> → <commits> — <finding classes>' "$DELIVERY"
+need "delivery-records-fix-batches"       'Fixes: <advisory | round n> → <commits> — <finding classes>' "$DELIVERY"
 # spec-lint.py reads the visual value; the template is where /spec learns it exists.
 need "spec-template-offers-a-visual"      'Prototype: prototype/<name> | visual: <path>.html | not needed — <reason>' "$SPEC_TEMPLATE"
 # merge.sh reads these tags (tests/flow/test_merge.sh); the producer has to keep writing them, and the
@@ -79,7 +79,7 @@ need "verify-record-keeps-not-proved"     'NOT PROVED: <what is missing' "$VERIF
 # Opus ran in about half of all units on "genuinely hard from the start", which any slice can claim.
 # The ladder names closed cases instead; an open criterion must not come back.
 # Both admitted reasons leave a line a reader can check.
-need "placement-opus-reason-line"         'Opus-reason: <the failed check and its output | the plan' "$PLACEMENT"
+need "placement-opus-reason-line"         'Opus-reason: <the failed check and its output | the case above>' "$PLACEMENT"
 need "plan-template-marks-opus-slices"    'Model: opus — <' "$ROOT/plugins/cc-tuner/skills/spec/plan-template.md"
 if grep -qF 'genuinely hard' "$PLACEMENT"; then
   echo "FAIL placement-opus-has-an-open-criterion"; fails=1
@@ -678,13 +678,13 @@ need "delivery-owns-checks-between-rounds" '## Checks between rounds' "$DELIVERY
 need "run-hands-the-cadence-to-delivery" '(../delivery/SKILL.md#checks-between-rounds)' "$RUN"
 need "delivery-reports-what-did-not-run" 'not run' "$DELIVERY"
 need "delivery-claims-the-closing-round" 'begin … --closing' "$DELIVERY"
-need "delivery-forbids-unmanaged-without-a-request" "merge.sh --review 'none:<who>'" "$DELIVERY"
+need "delivery-forbids-unmanaged-without-a-request" "merge.sh --review 'none:no spec'" "$DELIVERY"
 need "verify-owns-reuse" 'does not need another identical local build' "$VERIFY"
 if grep -qF 'does not need another identical local build' "$RUN"; then echo "FAIL run-restates-the-reuse-rule"; fails=1; else echo "PASS run-leaves-reuse-to-verify"; fi
 
 need "run-invokes-the-delivery-stage" '`cc-tuner:delivery`' "$RUN"
 need "run-invokes-delivery-on-every-host" 'verified, whatever the host' "$RUN"
-need "run-ends-on-three-records" 'three records' "$RUN"
+need "run-ends-on-its-records" 'Look for these records' "$RUN"
 need "run-accepts-an-ancestor-verification" 'an ancestor whose evidence still covers it' "$RUN"
 need "delivery-states-its-plugin-root" '**Plugin root: `${CLAUDE_PLUGIN_ROOT}`.**' "$DELIVERY"
 need "verify-states-its-plugin-root" '**Plugin root: `${CLAUDE_PLUGIN_ROOT}`.**' "$VERIFY"

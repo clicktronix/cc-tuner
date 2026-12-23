@@ -271,8 +271,9 @@ if [ "$CI_MODE" = none ]; then
       | "\(.first)   — " + (.author.login // "unknown") ]
     | last // ""')"
   [ -n "$LOCAL_CI" ] \
-    || die "'ci: none' waives CI on $HEAD_SHA, so what stood in for it has to be on the record:
-  $GH pr comment $PR --repo $REPOSITORY --body \"cc-tuner-local-ci: $HEAD_SHA <the command that ran, and what it returned>\""
+    || die "'ci: none' waives CI on $HEAD_SHA, so what stood in for it has to be on the record. Write this line to a file:
+  cc-tuner-local-ci: $HEAD_SHA <the command that ran, and what it returned>
+and publish it: $GH pr comment $PR --repo $REPOSITORY --body-file <file>"
   printf 'cc-tuner merge: no CI reported on %s; merging under a recorded waiver: %s\n' "$HEAD_SHA" "$CI_REASON" >&2
   printf 'cc-tuner merge: local verification claimed on the pull request: %s\n' "$LOCAL_CI" >&2
 else
