@@ -34,7 +34,7 @@ emit() {  # emit <context text> -- jq builds the JSON so the text cannot break o
 LOCAL_PLAN=0
 if ! PLAN="$(bash "$SCRIPTS/plan-path.sh" resolve 2>/dev/null)"; then
   if ! PLAN="$(bash "$SCRIPTS/plan-path.sh" resolve --local-only 2>/dev/null)"; then
-    CLAIMS="$(bash "$SCRIPTS/plan-path.sh" resolve 2>&1 >/dev/null | sed -n '/plans claim branch/,$p')"
+    CLAIMS="$(bash "$SCRIPTS/plan-path.sh" resolve --local-only 2>&1 >/dev/null | sed -n '/plans claim branch/,$p')"
     [ -z "$CLAIMS" ] || emit "cc-tuner: the task list was not restored. $CLAIMS
 Keep one plan for this branch."
     exit 0

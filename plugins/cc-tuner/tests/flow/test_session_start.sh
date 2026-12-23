@@ -278,6 +278,9 @@ R_TWO="$(repo_with_plan feat/two 2026-01-01-feat-two.md "$HALF")"
 C_TWO="$(context "$R_TWO")"
 check "two-plans-are-named"        "plans claim branch feat/two" "$C_TWO"
 check "two-plans-name-both-files"  "docs/task-plans/2026-02-02-feat-two.md" "$C_TWO"
+# Two uncommitted ones are said too.
+( cd "$R_TWO" && git rm -q --cached -r docs/task-plans && git commit -q -m untrack )
+check "two-uncommitted-plans-are-named" "plans claim branch feat/two" "$(context "$R_TWO")"
 
 # A different index or working file cannot silently become the branch's committed task list.
 (
