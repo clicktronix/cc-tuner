@@ -1,4 +1,4 @@
-<!-- cc-tuner:sdlc v0.31.2 — Shared by Claude Code and Codex. Review the diff before updating. -->
+<!-- cc-tuner:sdlc v0.32.0 — Shared by Claude Code and Codex. Review the diff before updating. -->
 
 # SDLC — repository rules
 
@@ -60,11 +60,10 @@ One commit = one logical change; squash-on-merge collapses a WIP chain.
   or explicitly waived by the user. If access or a user decision blocks it, continue available work
   and report the dependency; do not claim completion. Recording independent future work does not
   pause the run or require a new confirmation for work already authorised.
-- **Update the configured board when authorized.** Skip project commands for `board: none`,
-  local-only work or tasks without an issue. Add missing cards and preserve later statuses.
-  The `spec` and `run` skills handle cards. Outside those skills, set Todo when filed,
-  In Progress when work starts, In review when the PR opens and Done after the closing merge.
-  A partial `Refs` merge returns it to In Progress.
+- **Update the configured board when authorized.** Skip it for `board: none`, local-only work or tasks
+  without an issue. Add a missing card. Set Todo when filed, In Progress when work starts, In review when
+  the PR opens, where the board has that status, and Done after the closing merge. Move a card back only
+  after a partial `Refs` merge, to In Progress.
 - **Link verification evidence.** Link the passing CI run or the agreed local verification record.
   Keep raw output in the logs.
 - Match the body's length to the change. Say what changed, why, and what is still open. A one-file

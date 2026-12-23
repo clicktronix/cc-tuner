@@ -136,7 +136,7 @@ else
 fi
 # Work done outside /spec and /run left cards where they were (stokli, marqa); the always-on rule is
 # what such work reads.
-if tr -s ' \n' ' ' < "$RULE_TEMPLATE" | grep -qF "Outside those skills, set Todo when filed, In Progress when work starts"; then
+if tr -s ' \n' ' ' < "$RULE_TEMPLATE" | grep -qF "Set Todo when filed, In Progress when work starts"; then
   echo "PASS rule-template-moves-cards-outside-commands"
 else
   echo "FAIL rule-template-moves-cards-outside-commands"
@@ -713,7 +713,7 @@ need "setup-names-the-machine-resources-file"    '~/.config/cc-tuner/resources.j
 need "readme-documents-the-ack"             'CC_TUNER_ACK=<key>' "$README_PLUGIN"
 need "readme-documents-the-repository-resources-file" '.claude/cc-tuner-resources.json' "$README_PLUGIN"
 need "readme-documents-the-machine-resources-file"    '~/.config/cc-tuner/resources.json' "$README_PLUGIN"
-need "rule-template-marker-bumped"          'cc-tuner:sdlc v0.31.2' "$RULE_TEMPLATE"
+need "rule-template-marker-bumped"          'cc-tuner:sdlc v0.32.0' "$RULE_TEMPLATE"
 need "rule-template-branch-directly"        'git switch -c <branch>' "$RULE_TEMPLATE"
 need "rule-template-lease-requires-user"    '`--force-with-lease` only with explicit user approval' "$RULE_TEMPLATE"
 need "setup-uses-shared-format-check"      'bash "$PLUGIN/scripts/setup/sdlc-format.sh" "$SRC" "$DEST"' "$TASK_FLOW_REF"
