@@ -78,17 +78,14 @@ version_gt() {
 }
 
 # --- 1. command-line tools ----------------------------------------------------------------------
-# Only git blocks: nothing here works without it. jq blocks two named consumers, not this tool, and
-# both refuse on their own -- the statusline node checks before it patches settings.json, and
-# tests/run.sh will not start. A global MISS made doctor exit non-zero, and /cc-tuner:setup stops on a
-# non-zero exit, so a missing jq halted the whole setup over a tool most nodes never call.
-# A blocker belongs to the capability that needs it, not to the tool that reports on all of them.
+# Only git blocks: nothing here works without it. jq and python3 are warnings: the capability that needs
+# one refuses on its own, and /cc-tuner:setup records a MISS and continues with the nodes that do not.
 # gh and glab are not here: which one matters depends on the repository's host, and a tool nobody on
 # this host uses is not a finding. Section 2 checks the one the host needs.
 # Plain `if`, not `a && b || c`: that chain runs `c` whenever `b` fails, so one day a reporting
 # helper returns non-zero and the script starts claiming things are missing that are not.
 if command -v git     >/dev/null 2>&1; then ok "git";     else bad "git — required for every command here"; fi
-if command -v jq      >/dev/null 2>&1; then ok "jq";      else warn "jq — the statusline node refuses to patch settings.json without it and the test runner will not start; both say so themselves. Install: https://jqlang.github.io/jq/download/"; fi
+if command -v jq      >/dev/null 2>&1; then ok "jq";      else warn "jq — needed by the companion checks, the statusline node and the plan restore at session start. Install: https://jqlang.github.io/jq/download/"; fi
 # python3 3.9+ carries /cc-tuner:spec (it stops before approval without it), review-verdict publication,
 # heavy-check slots, agent-rules setup and the statusline's usage segment. A warning, not a blocker, as for jq:
 # the capability that needs it refuses on its own.
@@ -140,14 +137,11 @@ case "${CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH:-}" in
 esac
 
 # --- 2. the repository's host, and the CLI that host needs ---------------------------------------
-# scripts/setup/host.sh owns the answer, offline: the host comes from the origin remote's URL (or the
+# scripts/setup/host.sh owns the answer, offline: the host comes from the selected remote's URL (or the
 # host a CLI is logged in to, for an SSH alias or a self-hosted forge), never from asking the network.
-# It was `gh repo view` here until 2026-11, which needed a connection and a live token to name a host,
-# and /spec, /run and setup each restated the rule in prose; they disagreed. Doctor only checks that
-# the CLI of the host host.sh names is installed and logged in to that host, which is the part that can
-# actually fail on this machine. `local` has no remote to authenticate against, `other` has no CLI to ask
-# (delivery there needs a route the user describes, section 2b checks it is written), `ambiguous` has no
-# answer until the user names an origin. A tool nobody on this host uses is not a finding.
+# Doctor only checks that the CLI of that host is installed and logged in to it. `local` has no remote
+# to authenticate against, `other` has no CLI to ask (delivery there needs a route the user describes;
+# section 2b checks it is written), `ambiguous` has no answer until the user names a remote.
 #
 # A missing or logged-out CLI is a MISS on both github and gitlab: delivery goes through it and cannot
 # run without it, and warning here let a run start and stop at the first merge. glab also needs
@@ -157,7 +151,7 @@ esac
 # `gh project *` fails with an opaque GraphQL error when the token lacks `project`. That error is the
 # single most common reason an agent silently gives up on the board, so name it before it happens.
 # It warns rather than blocks: a spec may say `board: none` (see skills/spec/SKILL.md), and such a
-# repo never runs a board command. The refusal belongs to step 4 of /cc-tuner:setup and to the board
+# repo never runs a board command. The refusal belongs to node 6 of /cc-tuner:setup and to the board
 # recipes in /run's board reference, which know whether a board is in play; this tool does not.
 HOST=""; HOST_VIA=""; REMOTE=""; REMOTE_HOST=""
 if [ -n "$REPO_ROOT" ]; then
@@ -170,18 +164,22 @@ if [ -n "$REPO_ROOT" ]; then
   fi
 fi
 
+# Only the active account counts: a stale second account must not fail the check. A gh without --active
+# falls through to the check of every account.
+gh_status() { gh auth status --active "$@" || gh auth status "$@"; }
+
 case "$HOST" in
   github)
     ok "host: github (remote $REMOTE, $REMOTE_HOST)"
     if ! command -v gh >/dev/null 2>&1; then
       bad "gh — the GitHub delivery route and the board recipes in /run's board reference need it; install: https://cli.github.com"
-    elif ! gh auth status --hostname "$REMOTE_HOST" >/dev/null 2>&1; then
+    elif ! gh_status --hostname "$REMOTE_HOST" >/dev/null 2>&1; then
       bad "gh is not authenticated for $REMOTE_HOST — run: gh auth login --hostname $REMOTE_HOST"
     else
       ok "gh (authenticated for $REMOTE_HOST)"
       # Match the scope exactly rather than as a substring: `read:project` contains "project" but
       # cannot run `project item-edit`, so a substring test would report a working board and be wrong.
-      if gh auth status --hostname "$REMOTE_HOST" 2>&1 | sed -n "s/.*Token scopes: //p" | tr -d "'" | tr ',' '\n' | tr -d ' ' \
+      if gh_status --hostname "$REMOTE_HOST" 2>&1 | sed -n "s/.*Token scopes: //p" | tr -d "'" | tr ',' '\n' | tr -d ' ' \
          | grep -qx project; then
         ok "gh token has the 'project' scope"
       else
@@ -316,11 +314,16 @@ esac
 # is an environment this tool cannot see into, the second is a finding about the environment.
 PLUGIN_LIST="$(${CC_TUNER_PLUGIN_LIST_CMD:-claude plugin list --json} 2>/dev/null)" || PLUGIN_LIST=""
 
+# update_text: the commands that update the installed copy, as state_of's FOUND_ID names it.
+update_text() { printf 'update:\n      claude plugin marketplace update %s\n      claude plugin update %s' "${FOUND_ID#*@}" "$FOUND_ID"; }
+
 companion() {  # companion <id>
-  local id="$1" what; what="$(needed_by "$1")"
+  local id="$1" what gone; what="$(needed_by "$1")"
   state_of "$id"
   case "$ST" in
-    installed) ok "$id $FOUND — $what" ;;
+    installed) gone="$(bash "$COMPANION" missing-skills "$id" "$REPO_ROOT" 2>/dev/null | sed "s/$TAB.*//" | tr '\n' ' ')"
+               if [ -z "$gone" ]; then ok "$id $FOUND — $what"
+               else bad "$id $FOUND — lacks the skill(s) ${gone% }; $(update_text)"; fi ;;
     # Disabled is its own finding with its own command: `install` fails on a plugin that is there.
     disabled)  fix_of "$id"; bad "$id is disabled for this repo — $what; enable:$FIX_TXT" ;;
     # Not installed is a finding about the environment; unable to tell is a limit of this tool, and
@@ -345,7 +348,7 @@ triage_check() {
   case "$ST" in
     installed)
       if [ "$review" = codex ]; then ok "$id $FOUND — $what"
-      elif [[ "$review" == setup:* ]]; then bad "$id $FOUND — $why; update:"$'\n      /plugin marketplace update '"${FOUND_ID#*@}"$'\n      /plugin update '"$FOUND_ID"
+      elif [[ "$review" == setup:* ]]; then bad "$id $FOUND — $why; $(update_text)"
       elif [ "$opted" -eq 1 ]; then say "     $id $FOUND — installed, $why; specs use review: $review"
       else warn "$id $FOUND — installed, but $why: the review bridge cannot run (specs use review: $review)"
       fi ;;
@@ -514,7 +517,14 @@ if [ -n "$REPO_ROOT" ]; then
   # run is active the mod denies a step that equals one of them. Without it the barrier has nothing to act
   # on, and a run spends the full suite wherever a unit decides to start one.
   if [ -f "$REPO_ROOT/.claude/cc-tuner/heavy-commands" ]; then
-    ok "heavy-command list (.claude/cc-tuner/heavy-commands)"
+    hv_n="$(grep -cvE '^[[:space:]]*(#|$)' "$REPO_ROOT/.claude/cc-tuner/heavy-commands")"
+    if [ "$hv_n" -eq 0 ]; then
+      warn "heavy-command list has no entries — add the commands that start a heavy check to .claude/cc-tuner/heavy-commands"
+    elif [ "$hv_n" -eq 1 ]; then
+      ok "heavy-command list: 1 entry (.claude/cc-tuner/heavy-commands)"
+    else
+      ok "heavy-command list: $hv_n entries (.claude/cc-tuner/heavy-commands)"
+    fi
   else
     warn "heavy-command list not written — /cc-tuner:setup install heavy-commands; without it a run cannot tell which commands start a heavy check"
   fi
@@ -685,11 +695,8 @@ EOF
     fi
   fi
 
-  # --- 5g. hook commands with a missing path or a masked exit status --------------------------------
-  # Heuristic, WARN only. Skips a command with quotes, escapes, #, $ (other than $CLAUDE_PROJECT_DIR) or mkdir.
-  # The pipe check is off when the command has pipefail; the masking check when it has set -e or exit 2.
-  # Exit 2 blocks only on HK_BLOCKING events (docs: hooks, "Exit code 2 behavior per event").
-  HK_BLOCKING=" PreToolUse UserPromptSubmit UserPromptExpansion PreSkillShellCommand Stop SubagentStop TeammateIdle TaskCreated TaskCompleted ConfigChange PostToolBatch PreCompact PreModelSwitch Elicitation ElicitationResult WorktreeCreate WorktreeRemove "
+  # --- 5g. hook commands with a missing path -------------------------------------------------------
+  # WARN only. Skips a command with quotes, escapes, #, $ (other than $CLAUDE_PROJECT_DIR) or mkdir.
   if command -v jq >/dev/null 2>&1; then
     for hk_rel in .claude/settings.json .claude/settings.local.json; do
       [ -f "$REPO_ROOT/$hk_rel" ] || continue
@@ -718,17 +725,7 @@ EOF
              done <<EOP
 $hk_found
 EOP
-             [ -z "$hk_gone" ] || hk_warn "$hk_gone does not exist (for repository paths use \$CLAUDE_PROJECT_DIR)"
-             case "$HK_BLOCKING" in *" $hk_ev "*)
-               if printf '%s' "$hk_plain" | grep -Eq '(^|[^|])\|[[:space:]]*(head|tail)([[:space:]]|$)' \
-                  && ! printf '%s' "$hk_plain" | grep -q pipefail; then
-                 hk_warn "a pipe into head/tail discards the check's exit status (set -o pipefail keeps it)"
-               fi
-               hk_mask="$(printf '%s' "$hk_plain" | grep -Eo '(\|\|[[:space:]]*(true|:)|;[[:space:]]*exit[[:space:]]+0|;[[:space:]]*echo[^;&|]*\$\?[^;&|]*)[[:space:];]*$' | head -n 1)"
-               if [ -n "$hk_mask" ] && ! printf '%s' "$hk_plain" | grep -Eq 'exit[[:space:]]+2|set[[:space:]]+-[a-zA-Z]*e'; then
-                 hk_warn "ends with '${hk_mask%%[ ;]}': the final command replaces the check's exit status"
-               fi ;;
-             esac ;;
+             [ -z "$hk_gone" ] || hk_warn "$hk_gone does not exist (for repository paths use \$CLAUDE_PROJECT_DIR)" ;;
         esac
       done <<EOF
 $hk_rows
@@ -743,7 +740,7 @@ fi
 if [ ! -f "$CONFIG_DIR/cc-tuner-statusline.sh" ]; then
   say "     statusline not installed (optional — /cc-tuner:setup install statusline)"
 elif cmp -s "$CONFIG_DIR/cc-tuner-statusline.sh" "$PLUGIN_ROOT/assets/statusline/statusline.sh"; then
-  ok "statusline script installed and current"
+  ok "statusline script current (settings.json is not read)"
 else
   warn "statusline script differs from the plugin's — /cc-tuner:setup install statusline"
 fi

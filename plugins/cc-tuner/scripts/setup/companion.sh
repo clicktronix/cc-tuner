@@ -10,6 +10,7 @@
 #   companion.sh state <plugin-id> [repo-root]
 #   companion.sh root  <plugin-id> [repo-root]
 #   companion.sh hint  <plugin-id> [repo-root]
+#   companion.sh missing-skills <plugin-id> [repo-root]
 #   companion.sh commands <plugin-id>
 #
 #   table   TSV, one row per companion: <id> <marketplace> <source> <needed-by> <also>. <id> names the
@@ -33,6 +34,8 @@
 #           the resolver's own; an enabled copy under any accepted id wins over a disabled one.
 #   root    the install path of the enabled copy, exit 0; nothing and exit 1 when there is none
 #           (absent or disabled), 2 when it cannot be told.
+#   missing-skills  one line `<skill><TAB><what needs it>` for each skill the flow calls that the installed copy
+#           lacks; every one when it is not installed. A skill is found by its directory name under skills/.
 #   commands  the two `/plugin` lines that install the companion from nothing, from the table alone.
 #   hint    the one command that fixes the state, in `/plugin` form: `/plugin enable <found-id>` for a
 #           disabled copy; `/plugin install <id>` when the marketplace is configured from the expected
@@ -43,13 +46,9 @@
 #
 # Exit 2 on a usage error or when the question cannot be answered (no `jq`, no plugin list).
 #
-# **One owner, and that is the whole point.** The companion table (id, marketplace, source), the codex
-# test with its two reason strings, the opt-out and the install hint were restated in doctor.sh,
-# prereq-check.sh and the setup node's prose, and the copies had already diverged: the node's
-# marketplace test matched a marketplace by name only, so a same-named marketplace from another
-# repository got a one-yes, user-scope install of whatever it carried. A marketplace counts as
-# configured only when its name AND its repo match; a name match from another repo is a stop that
-# names both sources, not an install.
+# One owner for the companion table, the codex test with its two reason strings, the opt-out and the
+# install hint. A marketplace counts as configured only when its name AND its repo match; a name match
+# from another repo is a stop that names both sources, not an install.
 #
 # An unreadable marketplace list counts as "not configured": the add step is the safe one to repeat.
 # `marketplace update` and `plugin update` presuppose both a marketplace and an install, so offering
@@ -57,7 +56,7 @@
 #
 # Seams: CC_TUNER_PLUGIN_LIST_CMD (read by plugin-here.sh) and CC_TUNER_MARKETPLACE_LIST_CMD (default
 # `claude plugin marketplace list --json`) stand in for the real commands in tests.
-# Only bash, git, jq, grep, sed and head: doctor runs this on a minimal PATH. bash 3.2 compatible:
+# Only bash, git, jq, find, grep, sed and head: doctor runs this on a minimal PATH. bash 3.2 compatible:
 # macOS ships 3.2.57.
 set -u
 
@@ -91,7 +90,7 @@ EOF
   return 1
 }
 
-usage() { printf 'companion: usage: companion.sh table [plugin-id] | codex | codex-error | review|why|optout [repo-root] | state|root|hint <plugin-id> [repo-root] | commands <plugin-id>\n' >&2; exit 2; }
+usage() { printf 'companion: usage: companion.sh table [plugin-id] | codex | codex-error | review|why|optout [repo-root] | state|root|hint|missing-skills <plugin-id> [repo-root] | commands <plugin-id>\n' >&2; exit 2; }
 
 root_of() { # root_of [repo-root]
   local r="${1:-}"
@@ -229,6 +228,33 @@ cmd_root() { # root <id> <repo-root>
   printf '%s\n' "${row%%$TAB*}"
 }
 
+# required_skills <id>: `<skill>|<what needs it>` per line, for a companion whose skills the flow calls.
+required_skills() {
+  case "$1" in
+    mattpocock-skills@mattpocock) printf '%s\n' \
+      'grilling|/spec grilling pass' \
+      'domain-modeling|/spec vocabulary pass' \
+      'codebase-design|/spec design step' \
+      'code-review|the review layer /cc-tuner:run requires' \
+      'diagnosing-bugs|the fix-the-class step of delivery' ;;
+  esac
+}
+
+cmd_missing_skills() { # missing-skills <id> <repo-root>
+  local root skill what
+  [ -n "$(col "$1" 2)" ] || { printf 'companion: %s is not a companion plugin\n' "$1" >&2; exit 2; }
+  root="$(resolve "$1" "$2")"; case $? in 0|1) ;; *) return 2 ;; esac
+  case "$root" in *"${TAB}disabled${TAB}"*) root="" ;; *) root="${root%%$TAB*}" ;; esac
+  while IFS='|' read -r skill what; do
+    [ -n "$skill" ] || continue
+    if [ -z "$root" ] || [ -z "$(find "$root/skills" -path "*/$skill/SKILL.md" -print 2>/dev/null | head -n 1)" ]; then
+      printf '%s\t%s\n' "$skill" "$what"
+    fi
+  done <<EOF
+$(required_skills "$1")
+EOF
+}
+
 cmd_hint() { # hint <id> <repo-root>
   local id="$1" mkt src st repo mkts
   mkt="$(col "$id" 2)"; src="$(col "$id" 3)"
@@ -287,6 +313,10 @@ case "$SUB" in
     [ -n "${1:-}" ] || usage
     command -v jq >/dev/null 2>&1 || { printf 'companion: jq is required\n' >&2; exit 2; }
     cmd_root "$1" "$(root_of "${2:-}")"; exit $? ;;
+  missing-skills)
+    [ -n "${1:-}" ] || usage
+    command -v jq >/dev/null 2>&1 || { printf 'companion: jq is required\n' >&2; exit 2; }
+    cmd_missing_skills "$1" "$(root_of "${2:-}")"; exit $? ;;
   hint)
     [ -n "${1:-}" ] || usage
     command -v jq >/dev/null 2>&1 || { printf 'companion: jq is required\n' >&2; exit 2; }

@@ -246,8 +246,11 @@ preflight() {
   (cmd_check "$host" "$root") || return $?
   case "$host" in github) cli=gh ;; gitlab) cli=glab ;; *) cli="" ;; esac
   if [ -n "$cli" ]; then
-    "$cli" auth status --hostname "$hostname" >/dev/null 2>&1 ||
+    # Only the active gh account matters; a gh without --active falls through to the check of every account.
+    if [ "$cli" = gh ] && gh auth status --active --hostname "$hostname" >/dev/null 2>&1; then :
+    elif ! "$cli" auth status --hostname "$hostname" >/dev/null 2>&1; then
       fail "delivery needs $cli auth login --hostname $hostname" 16
+    fi
   fi
   printf 'destination\t%s\t%s\t%s\n' "$remote" "$hostname" "$project"
 }

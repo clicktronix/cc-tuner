@@ -2,22 +2,8 @@
 # Are the companion plugins this flow depends on installed, enabled, and carrying the contracts it
 # needs? Exit 0 if so; otherwise 1, naming each miss with the command that fixes it.
 #
-# This is a setup-time capability check, and it lives beside doctor.sh because that is what it is. It
-# spent its life under scripts/execute-task/ as part of a run-state machine that no longer exists,
-# and kept that address and an `execute_task_` prefix after everything around it was deleted -- a
-# directory named for a subsystem that is gone is a wrong answer to "where does this belong".
-#
-# Which installation applies is asked once, of scripts/setup/plugin-here.sh, which doctor.sh also
-# uses. It used to be asked twice: doctor read `claude plugin list --json`, this script parsed
-# `~/.claude/plugins/installed_plugins.json` by hand, and the two answers had already diverged --
-# doctor skipped `enabled: false`, this did not, so a disabled plugin passed the preflight and then
-# failed to load the very command the run depends on.
-#
-# Presence is not the whole question. `plugin-here.sh` answers "installed and enabled for this repo";
-# the content checks below answer "and does that copy implement the contract", which no version
-# number can. Declarative plugin dependencies in plugin.json would replace the first half once the
-# upstream repositories tag releases as {plugin-name}--v{version} -- measured on 2026-08-14, neither
-# cc-codex-triage (no tags at all) nor mattpocock/skills (v1.2.3) publishes them.
+# Which installation applies is plugin-here.sh's answer, shared with doctor.sh. The checks below ask
+# whether that copy carries the contract the flow calls, which no version number can say.
 #
 # bash 3.2 compatible: macOS ships 3.2.57.
 set -u
@@ -44,25 +30,6 @@ if [ -n "$UNANSWERABLE" ]; then
   exit 1
 fi
 
-# root_of <plugin-id> -- the install path that applies here, or empty.
-#
-# One install, never a search across several. An earlier version looped over every applicable root
-# and passed if a file turned up in any of them, which reported `prereqs OK` for a `local` install
-# missing the code-review skill because a `user` install two rows down still had it. Only the top
-# install loads, so a check satisfied by a lower one is checking files nothing will read.
-# Asked of companion.sh, because a companion may be installed under more than one marketplace id.
-root_of() { bash "$COMPANION" root "$1" "$PROJECT_ROOT" 2>/dev/null; }
-
-# has_file <plugin-id> <relative path> -- does the applicable install carry this file?
-# A companion skill is found by its directory name anywhere under the plugin's skills/, not by an
-# internal path: mattpocock-skills has already moved skills between category folders once, and every
-# move turned into a false MISSING.
-has_skill() {
-  local root; root="$(root_of "$1")"
-  [ -n "$root" ] && [ -d "$root/skills" ] \
-    && [ -n "$(find "$root/skills" -path "*/$2/SKILL.md" -print 2>/dev/null | head -n 1)" ]
-}
-
 # Which plugin is installed, disabled or absent, and the command that fixes it, are companion.sh's
 # answers, shared with doctor.sh and the setup node; so are codex's state and the repository's opt-out
 # of Codex review. This script keeps only what is its own: whether the installed copy carries the
@@ -76,7 +43,7 @@ state_of() {
   case "$ST" in installed|disabled) FOUND_ID="${out##*$TAB}" ;; esac
 }
 # update_of: the command that updates the installed copy, from its own marketplace.
-update_of() { printf '/plugin marketplace update %s\n/plugin update %s\n' "${FOUND_ID#*@}" "$FOUND_ID"; }
+update_of() { printf 'claude plugin marketplace update %s\nclaude plugin update %s\n' "${FOUND_ID#*@}" "$FOUND_ID"; }
 # show <label> <commands>: one line per command, each starting with the label. A slash command takes the
 # rest of its line as arguments, so commands are never chained; callers grep for '^  <label>: '.
 show() { printf '%s\n' "$2" | sed "s/^/  $1: /"; }
@@ -92,14 +59,8 @@ fix_line() {
   esac
 }
 
-# mattpocock-skills: /cc-tuner:spec grills with `grilling` + `domain-modeling`, and /cc-tuner:run
-# reviews the candidate SHA with `/mattpocock-skills:code-review`. This replaced the old superpowers
-# requirement, which gated skills that neither command invokes any more — blocking runs that did not
-# need it while letting the dependency they DO need go unchecked until the review step of an
-# unattended run.
-#
-# Not installed and installed-but-incomplete are different findings with different commands: `update`
-# fixes a stale copy and fails on a plugin that was never installed.
+# mattpocock-skills: not installed and installed-but-incomplete are different findings with different
+# commands: `update` fixes a stale copy and fails on a plugin that was never installed.
 MP='mattpocock-skills@mattpocock'
 state_of "$MP"
 MP_UPDATE="$(update_of)"
@@ -112,18 +73,13 @@ if [ "$ST" != installed ]; then
   fix_line "$MP"
   missing=1
 else
-  while IFS='|' read -r skill purpose; do
-    if ! has_skill "$MP" "$skill"; then
-      echo "MISSING: mattpocock-skills $skill skill ($purpose)" >&2
-      show update "$MP_UPDATE" >&2
-      missing=1
-    fi
-  done <<'EOF'
-grilling|/spec grilling pass
-domain-modeling|/spec vocabulary pass
-codebase-design|/spec design step
-code-review|the review layer /cc-tuner:run requires
-diagnosing-bugs|the fix-the-class step of delivery
+  while IFS="$TAB" read -r skill purpose; do
+    [ -n "$skill" ] || continue
+    echo "MISSING: mattpocock-skills $skill skill ($purpose)" >&2
+    show update "$MP_UPDATE" >&2
+    missing=1
+  done <<EOF
+$(bash "$COMPANION" missing-skills "$MP" "$PROJECT_ROOT")
 EOF
 fi
 

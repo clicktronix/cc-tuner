@@ -108,7 +108,7 @@ case "$OUT" in *NOTE:*) fail "current-companion-has-no-note ($OUT)" ;; *) pass "
 OUT="$(run_with "$(rows "$(matt_root matt-old)" "$(codex_root codex-old old)")")"; rc=$?
 [ "$rc" -eq 1 ] && pass "old-companion-rc1" || fail "old-companion-rc1 (rc=$rc)"
 case "$OUT" in *"MISSING: cc-codex-triage"*) pass "old-companion-is-missing" ;; *) fail "old-companion-is-missing ($OUT)" ;; esac
-case "$OUT" in *"update:"*"/plugin marketplace update cc-codex-triage"*"/plugin update cc-codex-triage@cc-codex-triage"*) pass "old-companion-names-the-update" ;; *) fail "old-companion-names-the-update ($OUT)" ;; esac
+case "$OUT" in *"update:"*"claude plugin marketplace update cc-codex-triage"*"claude plugin update cc-codex-triage@cc-codex-triage"*) pass "old-companion-names-the-update" ;; *) fail "old-companion-names-the-update ($OUT)" ;; esac
 case "$OUT" in *"&&"*) fail "update-commands-are-not-chained ($OUT)" ;; *) pass "update-commands-are-not-chained" ;; esac
 # companions.md detects an outdated companion with this grep: every update command line carries the label.
 n_upd="$(printf '%s\n' "$OUT" | grep -c '^  update: ')"
@@ -116,9 +116,9 @@ n_upd="$(printf '%s\n' "$OUT" | grep -c '^  update: ')"
 # The bridge has to carry everything delivery calls: begin --integration and --closing, check, renew --by and --rounds.
 for variant in noclosing nointegration norounds norenew; do
   OUT="$(run_with "$(rows "$M" "$(codex_root "codex-$variant" "$variant")")")"; rc=$?
-  { [ "$rc" -eq 1 ] && case "$OUT" in *"MISSING: cc-codex-triage"*"/plugin update cc-codex-triage@cc-codex-triage"*) true ;; *) false ;; esac; } \
+  { [ "$rc" -eq 1 ] && case "$OUT" in *"MISSING: cc-codex-triage"*"claude plugin update cc-codex-triage@cc-codex-triage"*) true ;; *) false ;; esac; } \
     && pass "bridge-without-$variant-is-missing" || fail "bridge-without-$variant-is-missing (rc=$rc $OUT)"
-  printf '%s\n' "$OUT" | grep -q '^  update: /plugin update cc-codex-triage@cc-codex-triage' \
+  printf '%s\n' "$OUT" | grep -q '^  update: claude plugin update cc-codex-triage@cc-codex-triage' \
     && pass "bridge-without-$variant-is-found-by-the-update-grep" || fail "bridge-without-$variant-is-found-by-the-update-grep ($OUT)"
 done
 case "$OUT" in *"prereqs OK"*|*NOTE:*) fail "old-companion-neither-ok-nor-note ($OUT)" ;; *) pass "old-companion-neither-ok-nor-note" ;; esac
@@ -134,7 +134,7 @@ OFFICIAL_STALE="$(jq -nc --arg m "$(matt_root matt-official-stale engineering/co
   [ {id:"mattpocock-skills@claude-plugins-official", version:"1.0.0", scope:"user", enabled:true, installPath:$m},
     {id:"cc-codex-triage@cc-codex-triage", version:"1.0.0", scope:"user", enabled:true, installPath:$c} ]')"
 OUT="$(run_with "$OFFICIAL_STALE")"
-case "$OUT" in *"update:"*"/plugin marketplace update claude-plugins-official"*"/plugin update mattpocock-skills@claude-plugins-official"*) pass "official-marketplace-update-names-its-own-id" ;; *) fail "official-marketplace-update-names-its-own-id ($OUT)" ;; esac
+case "$OUT" in *"update:"*"claude plugin marketplace update claude-plugins-official"*"claude plugin update mattpocock-skills@claude-plugins-official"*) pass "official-marketplace-update-names-its-own-id" ;; *) fail "official-marketplace-update-names-its-own-id ($OUT)" ;; esac
 
 # --- each dependency, missing on its own ----------------------------------------------------------
 OUT="$(run_with "$(rows "$W/nope" "$C")")"
@@ -156,9 +156,9 @@ case "$OUT" in *domain-modeling*) pass "mp-domain-modeling-missing" ;; *) fail "
 for sk in codebase-design diagnosing-bugs grilling; do
   cat_dir=engineering; [ "$sk" != grilling ] || cat_dir=productivity
   OUT="$(run_with "$(rows "$(matt_root "matt-no-$sk" "$cat_dir/$sk")" "$C")")"; rc=$?
-  { [ "$rc" -eq 1 ] && case "$OUT" in *"MISSING: mattpocock-skills $sk skill"*"/plugin update mattpocock-skills@mattpocock"*) true ;; *) false ;; esac; } \
+  { [ "$rc" -eq 1 ] && case "$OUT" in *"MISSING: mattpocock-skills $sk skill"*"claude plugin update mattpocock-skills@mattpocock"*) true ;; *) false ;; esac; } \
     && pass "mp-$sk-missing-names-the-update" || fail "mp-$sk-missing-names-the-update (rc=$rc $OUT)"
-  printf '%s\n' "$OUT" | grep -q '^  update: /plugin update mattpocock-skills@mattpocock' \
+  printf '%s\n' "$OUT" | grep -q '^  update: claude plugin update mattpocock-skills@mattpocock' \
     && pass "mp-$sk-missing-is-found-by-the-update-grep" || fail "mp-$sk-missing-is-found-by-the-update-grep ($OUT)"
 done
 
@@ -188,6 +188,9 @@ case "$OUT" in *"/plugin enable mattpocock-skills@mattpocock"*) pass "disabled-p
 case "$OUT" in *"/plugin install"*|*"marketplace add"*) fail "disabled-plugin-no-install-hint ($OUT)" ;; *) pass "disabled-plugin-no-install-hint" ;; esac
 
 # --- scope ----------------------------------------------------------------------------------------
+# A plugin an organisation installs (scope managed) applies to every repository, like a user one.
+OUT="$(run_with "$(rows "$M" "$C" managed)")"
+case "$OUT" in *"prereqs OK"*) pass "managed-scope-passes" ;; *) fail "managed-scope-passes ($OUT)" ;; esac
 OUT="$(run_with "$(rows "$M" "$C" project "$PROJECT")")"
 case "$OUT" in *"prereqs OK"*) pass "matching-project-scope-passes" ;; *) fail "matching-project-scope-passes ($OUT)" ;; esac
 
@@ -350,7 +353,7 @@ case "$OUT" in *"marketplace add clicktronix"*|*"marketplace update"*) fail "tri
 
 # an installed copy that lacks the contract is the only case for `update`
 OUT="$(run_on "$CODEX_BIN:$NOCODEX" "$(rows "$M" "$(codex_root codex-stale state)")")"
-case "$OUT" in *"/plugin marketplace update cc-codex-triage"*"/plugin update cc-codex-triage@cc-codex-triage"*) pass "triage-stale-gets-update" ;; *) fail "triage-stale-gets-update ($OUT)" ;; esac
+case "$OUT" in *"claude plugin marketplace update cc-codex-triage"*"claude plugin update cc-codex-triage@cc-codex-triage"*) pass "triage-stale-gets-update" ;; *) fail "triage-stale-gets-update ($OUT)" ;; esac
 case "$OUT" in *"marketplace add"*) fail "triage-stale-no-add ($OUT)" ;; *) pass "triage-stale-no-add" ;; esac
 
 # --- mattpocock-skills: same split between not installed and installed-but-incomplete -------------
@@ -360,7 +363,7 @@ OUT="$(run_on "$CODEX_BIN:$NOCODEX" '[]' '[{"installLocation":"/x/m","name":"mat
 case "$OUT" in *"/plugin install mattpocock-skills@mattpocock"*) pass "matt-marketplace-configured-installs" ;; *) fail "matt-marketplace-configured-installs ($OUT)" ;; esac
 case "$OUT" in *"marketplace add mattpocock"*) fail "matt-marketplace-configured-no-add ($OUT)" ;; *) pass "matt-marketplace-configured-no-add" ;; esac
 OUT="$(run_on "$CODEX_BIN:$NOCODEX" "$(rows "$(matt_root matt-incomplete engineering/code-review)" "$C")")"
-case "$OUT" in *"/plugin marketplace update mattpocock"*"/plugin update mattpocock-skills@mattpocock"*) pass "matt-incomplete-gets-update" ;; *) fail "matt-incomplete-gets-update ($OUT)" ;; esac
+case "$OUT" in *"claude plugin marketplace update mattpocock"*"claude plugin update mattpocock-skills@mattpocock"*) pass "matt-incomplete-gets-update" ;; *) fail "matt-incomplete-gets-update ($OUT)" ;; esac
 case "$OUT" in *"marketplace add"*) fail "matt-incomplete-no-add ($OUT)" ;; *) pass "matt-incomplete-no-add" ;; esac
 
 # --- a same-named marketplace from another repository is a stop naming both sources -----------------
