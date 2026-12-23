@@ -452,10 +452,11 @@ export class Peers {
 
   private now() { return Math.floor(this.w.now() / 1000) }
 
-  // Whether a path came to be after this session's process started: the session made it. Unknown, or the same second, is older.
+  // Whether a path came to be after this session's process started: the session made it. Unknown is older, and so is the first
+  // moment of the session: ps gives the start in whole seconds, on Linux off by one more.
   async born(path: string, start: string): Promise<boolean> {
     const r = await this.run(['/bin/sh', '-c', BORN, 'sh', path]).catch(() => undefined)
-    return r?.exitCode === 0 && Number(r.stdout) * 1000 > Date.parse(`${start} UTC`)
+    return r?.exitCode === 0 && Number(r.stdout) * 1000 > Date.parse(`${start} UTC`) + 2000
   }
 
   // Saves changed files, as the disk and the index have them, before a command loses them: the ref, or why there is none.

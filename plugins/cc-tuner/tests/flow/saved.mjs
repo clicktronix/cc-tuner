@@ -599,6 +599,15 @@ test('stop: a main checkout with changes whose .git goes too, unless this sessio
   is('the user\'s own repository inside', [(await t.judge('git clean -ffd')).decision, (await t.judge('rm -rf vendor')).decision, (await t.judge('git clean -fd')).decision], ['stop', 'stop', 'allow'])
 })
 
+test('stop: a repository made just before the session is not the session\'s', async () => {
+  const m = new Machine()
+  const top = m.repo()
+  put(top + '/a.txt', 'user\n')
+  const s = m.session('me', m.dir)
+  m.live.set(s.pid, lstart(Date.now() - 1500))
+  is('rm of it', [(await s.bash('rm -rf r')).decision, text(top + '/a.txt')], ['stop', 'user\n'])
+})
+
 // --- 3. stashes ---------------------------------------------------------------------------------------------------------
 test('stash: a push saves nothing and names what is not this session\'s', async () => {
   const m = new Machine()
@@ -656,7 +665,7 @@ test('stash: an entry popped or applied before a discard or a drop is saved, and
 })
 
 test('stash: new files a call adds, stashes and drops are saved with it', async () => {
-  for (const c of ['git add -A && git stash && git stash drop', 'git add . && git stash -q; git stash drop -q', 'git add new.txt && git stash && git stash clear', 'cd "$D" && git add -A && git stash && git stash drop', 'git stage -A && git reset --hard']) {
+  for (const c of ['git add -A && git stash && git stash drop', 'git add . && git stash -q; git stash drop -q', 'git add new.txt && git stash && git stash clear', 'D=.; cd "$D" && git add -A && git stash && git stash drop', 'git stage -A && git reset --hard']) {
     const m = new Machine()
     const top = m.repo()
     put(top + '/a.txt', 'user\n'); put(top + '/new.txt', 'new\n')
