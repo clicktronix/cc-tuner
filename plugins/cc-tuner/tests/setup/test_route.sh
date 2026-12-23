@@ -225,6 +225,12 @@ ERR="$(bash "$ROUTE" write local "$F" 2>&1 >/dev/null)"
 has "symlink-refusal-names-the-symlink" "symlink" "$ERR"
 if [ -L "$F" ]; then pass "refused-write-keeps-the-symlink"; else fail "refused-write-keeps-the-symlink"; fi
 same_file "refused-write-leaves-the-symlink-target-untouched" "$T/shared.before" "$T/shared.md"
+# Through a link, a write that changes nothing is not a replacement: it reports unchanged.
+fresh; bash "$ROUTE" write local "$F" >/dev/null; mv "$F" "$T/shared.md"; ln -s "$T/shared.md" "$F"; cp "$T/shared.md" "$T/shared.before"
+eq "unchanged-write-through-a-symlink-succeeds" "unchanged" "$(bash "$ROUTE" write local "$F")"
+if [ -L "$F" ]; then pass "unchanged-write-keeps-the-symlink"; else fail "unchanged-write-keeps-the-symlink"; fi
+eq "changing-write-through-a-symlink-is-refused" 3 "$(rc_of bash "$ROUTE" write gitlab "$F")"
+same_file "refused-change-leaves-the-symlink-target-untouched" "$T/shared.before" "$T/shared.md"
 
 # --- the route texts: record lines are the forms merge.sh accepts, and the commands keep them literal ---
 # The routes are /run references read from the plugin (skills/run/references/route-<host>.md). Outside
