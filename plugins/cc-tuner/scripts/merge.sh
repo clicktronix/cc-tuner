@@ -90,7 +90,7 @@ trap 'rm -f "$GH_ERR"' EXIT
 
 # A pull request opened from a fork lives in the base repository, not in the one this remote pushes to.
 PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json headRefOid,baseRefName,isDraft,reviews,comments 2>"$GH_ERR")" \
-  || die "cannot resolve pull request '$PR' in $REPOSITORY, the repository remote '$REMOTE' pushes to (gh said: $(head -n 1 "$GH_ERR" | cut -c1-200)). A pull request opened from a fork lives in the base repository, which this script does not deliver to"
+  || die "cannot resolve pull request '$PR' in $REPOSITORY, the repository remote '$REMOTE' pushes to (gh said: $(grep -m1 . "$GH_ERR" | cut -c1-200)). A pull request opened from a fork lives in the base repository, which this script does not deliver to"
 
 HEAD_SHA="$(printf '%s' "$PRJSON" | jq -r '.headRefOid // empty')"
 [ -n "$HEAD_SHA" ] || die "pull request $PR reports no head commit"
@@ -139,7 +139,7 @@ git -C "$MERGE_ROOT" cat-file -e "$SHA^{commit}" 2>/dev/null \
   || die "candidate $SHA is not in this clone, so it cannot be compared with the target. Run this from the task checkout, or fetch it: git fetch -- $REMOTE pull/$PR/head"
 fetch_target_tip() { # sets TARGET_TIP
   local err
-  err="$(git -C "$MERGE_ROOT" fetch -q -- "$REMOTE" "$BASE_REF" 2>&1)" \
+  err="$(git -C "$MERGE_ROOT" fetch -q -- "$REMOTE" "refs/heads/$BASE_REF" 2>&1)" \
     || die "cannot fetch $BASE_REF from remote '$REMOTE', so the target cannot be compared with the candidate: $err"
   TARGET_TIP="$(git -C "$MERGE_ROOT" rev-parse FETCH_HEAD)" || die "cannot read the fetched tip of $BASE_REF"
 }
@@ -294,8 +294,17 @@ fi
 
 # Movement during the checks above. Only --match-head-commit is atomic, and only for the head.
 CHECKED_TIP="$TARGET_TIP"
-CURRENT_PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json headRefOid,mergeStateStatus,reviewDecision 2>/dev/null)" \
-  || die "cannot re-read pull request '$PR' after the checks"
+reread() {
+  CURRENT_PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json headRefOid,mergeStateStatus,reviewDecision 2>/dev/null)" \
+    || die "cannot re-read pull request '$PR' after the checks"
+  MERGE_STATE="$(printf '%s' "$CURRENT_PRJSON" | jq -r '.mergeStateStatus // ""')"
+}
+reread
+# GitHub computes mergeability on demand and answers UNKNOWN until it has; only the preflight needs it.
+tries=0
+while [ -n "$CHECK_ONLY" ] && [ "$MERGE_STATE" = UNKNOWN ] && [ "$tries" -lt 3 ]; do
+  sleep 1; tries=$((tries + 1)); reread
+done
 fetch_target_tip
 CURRENT_HEAD="$(printf '%s' "$CURRENT_PRJSON" | jq -r '.headRefOid // empty')"
 [ "$CURRENT_HEAD" = "$HEAD_SHA" ] && [ "$TARGET_TIP" = "$CHECKED_TIP" ] \
@@ -303,8 +312,11 @@ CURRENT_HEAD="$(printf '%s' "$CURRENT_PRJSON" | jq -r '.headRefOid // empty')"
 
 # GitHub decides the real merge, and a bypass actor may merge what it blocks. The preflight is what
 # other repositories of a shared task rely on, so it reports a block instead of "all check out".
-if [ -n "$CHECK_ONLY" ] && [ "$(printf '%s' "$CURRENT_PRJSON" | jq -r '.mergeStateStatus // ""')" = BLOCKED ]; then
-  die "GitHub reports $PR as BLOCKED (review decision: $(printf '%s' "$CURRENT_PRJSON" | jq -r '.reviewDecision // "" | if . == "" then "none" else . end')), so it would refuse this merge until what blocks it is met"
+if [ -n "$CHECK_ONLY" ]; then
+  case "$MERGE_STATE" in
+    UNKNOWN) die "GitHub has not computed mergeability for $PR yet; retry in a minute" ;;
+    BLOCKED) die "GitHub reports $PR as BLOCKED (review decision: $(printf '%s' "$CURRENT_PRJSON" | jq -r '.reviewDecision // "" | if . == "" then "none" else . end')): an approval, a check or another branch rule is not met, so it would refuse this merge. A merge-queue branch can also read BLOCKED" ;;
+  esac
 fi
 
 [ -z "$CHECK_ONLY" ] || { printf 'would merge %s (--%s) at %s: review (%s), verdict, verification, CI (--ci %s) and head all check out\n' "$PR" "$STRATEGY" "$HEAD_SHA" "$REVIEW_MODE" "$CI_MODE"; exit 0; }

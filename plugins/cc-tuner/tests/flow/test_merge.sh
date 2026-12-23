@@ -80,7 +80,8 @@ case "$1 $2" in
     # merge.sh is busy consulting CI and the companion.
     n=0; [ ! -f "$D/pr-view-count" ] || n="$(cat "$D/pr-view-count")"; n=$((n + 1)); printf '%s\n' "$n" > "$D/pr-view-count"
     [ "$n" -le 1 ] || [ ! -f "$D/on-reread" ] || sh "$D/on-reread"
-    if [ "$n" -gt 1 ] && [ -f "$D/pr.json.2" ]; then serve pr.json.2; else serve pr.json; fi ;;
+    if [ "$n" -gt 2 ] && [ -f "$D/pr.json.3" ]; then serve pr.json.3
+    elif [ "$n" -gt 1 ] && [ -f "$D/pr.json.2" ]; then serve pr.json.2; else serve pr.json; fi ;;
   "pr checks")
     # Real `gh pr checks` exits 1 and reports on stderr when there is nothing to report; it never
     # returns an empty array. A stub that returns [] tests a CLI that does not exist -- the behaviour
@@ -221,9 +222,16 @@ set_target "$SHA"
 D="$(BASE_NAME=no-such-branch world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
 OUT="$(run "$D" 42 squash "$SHA")"
 check  "unfetchable-target-named"          "cannot fetch no-such-branch from remote 'origin'" "$OUT"
-check  "unfetchable-target-carries-gits-error" "couldn't find remote ref no-such-branch"     "$OUT"
+check  "unfetchable-target-carries-gits-error" "couldn't find remote ref refs/heads/no-such-branch" "$OUT"
 check  "unfetchable-target-rc1"            "rc=1"                                      "$OUT"
 absent "unfetchable-target-no-merge"       "MERGED"                                    "$OUT"
+# A tag with the target's name must not hide the advanced branch: the branch is what is fetched.
+"$REAL_GIT" -C "$FIX_BARE" tag main "$BASE_SHA"
+set_target "$ADVANCED"
+D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
+check  "same-named-tag-does-not-hide-the-advanced-target" "does not include it" "$(run "$D" --check-only 42 squash "$SHA")"
+"$REAL_GIT" -C "$FIX_BARE" tag -d main > /dev/null
+set_target "$SHA"
 ( cd "$FIX_REPO" && git merge -q --no-edit advanced )
 INTEGRATED="$(git -C "$FIX_REPO" rev-parse main)"
 set_target "$INTEGRATED"
@@ -268,6 +276,18 @@ OUT="$(run "$D" 42 squash "$SHA")"
 check  "blocked-merge-left-to-github"      "MERGED pr merge 42"                        "$OUT"
 D="$(MERGE_STATE=BLOCKED world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
 check  "blocked-without-decision-says-none" "review decision: none" "$(run "$D" --check-only 42 squash "$SHA")"
+# GitHub computes mergeability on demand: UNKNOWN is read again, and never reported as ready.
+D="$(MERGE_STATE=UNKNOWN REVIEW_DECISION=REVIEW_REQUIRED world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
+jq -c '.mergeStateStatus = "BLOCKED"' "$D/pr.json" > "$D/pr.json.3"
+check  "unknown-then-blocked-is-refused"   "reports 42 as BLOCKED" "$(run "$D" --check-only 42 squash "$SHA")"
+jq -c '.mergeStateStatus = "CLEAN"' "$D/pr.json" > "$D/pr.json.3"
+check  "unknown-then-clean-passes"         "would merge"           "$(run "$D" --check-only 42 squash "$SHA")"
+rm -f "$D/pr.json.3"
+OUT="$(run "$D" --check-only 42 squash "$SHA")"
+check  "unknown-for-good-is-not-ready"     "has not computed mergeability"  "$OUT"
+check  "unknown-for-good-rc1"              "rc=1"                           "$OUT"
+absent "unknown-for-good-no-would-merge"   "would merge"                    "$OUT"
+check  "blocked-says-a-queue-reads-blocked" "merge-queue" "$(MERGE_STATE=BLOCKED run "$(MERGE_STATE=BLOCKED world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")" --check-only 42 squash "$SHA")"
 D="$(MERGE_STATE=BEHIND world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
 check  "other-merge-state-passes"          "would merge"                               "$(run "$D" --check-only 42 squash "$SHA")"
 
@@ -808,7 +828,11 @@ D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"; rm -f "$D/pr.json"
 check "unresolvable-pr-refused" "cannot resolve" "$(run "$D" 42 squash "$SHA")"
 # gh's own reason travels with the refusal: an old gh that does not know a field is not a fork.
 D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"; printf 'Unknown JSON field: "mergeStateStatus"\n' > "$D/pr-err"
-check "unresolvable-pr-carries-gh-error" 'gh said: Unknown JSON field: "mergeStateStatus"' "$(run "$D" 42 squash "$SHA")"
+# gh puts the reason on the first line and lists the available fields after it.
+printf 'Unknown JSON field: "mergeStateStatus"\nAvailable fields:\n  url\n' > "$D/pr-err"
+OUT="$(run "$D" 42 squash "$SHA")"
+check  "unresolvable-pr-carries-gh-error" 'gh said: Unknown JSON field: "mergeStateStatus")' "$OUT"
+absent "unresolvable-pr-drops-the-field-list" '  url' "$OUT"
 
 D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"; rm -f "$D/api-files"
 check "unreadable-file-list-refused" "refusing rather than guessing" "$(run "$D" 42 squash "$SHA")"
@@ -847,5 +871,8 @@ D="$(world "$PLAN_FILES" "$(review agent-bot "$C_SHA" 2026-01-01T00:00:00Z "cc-t
 OUT="$(cd "$CLONE" && UPSTREAM="$UPSTREAM" CC_TUNER_GH="$D/gh" CC_TUNER_PLUGIN_LIST_CMD="cat $D/plugins.json" bash "$MERGE" 42 squash "$C_SHA" review-default 2>&1; printf 'rc=%s\n' "$?")"
 check  "target-fetched-from-named-remote" "does not include it"                    "$OUT"
 absent "named-remote-not-unfetchable"     "cannot fetch"                           "$OUT"
+
+# The exec of the real merge replaces the shell, so nothing may be left for an EXIT trap to remove.
+absent "no-temp-file-left-behind" "cc-tuner-gh" "$(ls "$TMPDIR")"
 
 exit $fails
