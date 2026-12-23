@@ -1973,6 +1973,12 @@ class Guard {
       if (files === undefined) this.unread(w[0], label, 'delete')
       else if (files.length > 0) await this.foreignStop('remove', w[0], files, `\`${label}\` would delete ${listing(files)} in ${w[0]}`)
     }
+    // A worktree can stand in an ignored directory, or beside the checkout, with no session that was in it.
+    const linked = async (w: Where, under: readonly string[]) => {
+      const tops = (await this.p.git(w[0], 'worktree', 'list', '--porcelain').catch(() => undefined))?.split('\n').filter(l => l.startsWith('worktree ')).map(l => l.slice(9)) ?? []
+      for (const t of tops) if (under.some(u => t === u || t.startsWith(`${u}/`)) && await this.p.exists(t)) await gone([t, w[1]])
+    }
+    const outside: string[] = []
     for (const path of new Set(reached.flatMap(x => x ?? []))) {
       const there = await this.p.where(await this.p.real(path) === path ? path : dirname(path))
       const roots = await this.roots(path, at, there)
@@ -1984,13 +1990,13 @@ class Guard {
         }
       }
       for (const w of roots) await gone(w)
+      if (at !== undefined && there?.[0] !== at[0] && there?.[0] !== path) outside.push(path)
       if (there !== undefined && path.startsWith(`${there[0]}/`)) inside.set(there[0], [there, [...inside.get(there[0])?.[1] ?? [], path]])
     }
+    if (at !== undefined && outside.length > 0 && await this.p.exists(`${at[1]}/worktrees`)) await linked(at, outside)
     // Inside a checkout: the files under the paths that are not this session's go with them, the ignored ones aside.
     for (const [top, [there, under]] of inside) {
-      // A worktree can stand in an ignored directory with no session that was in it.
-      const linked = (await this.p.git(top, 'worktree', 'list', '--porcelain').catch(() => undefined))?.split('\n').filter(l => l.startsWith('worktree ')).map(l => l.slice(9)) ?? []
-      for (const t of linked) if (under.some(u => t === u || t.startsWith(`${u}/`)) && await this.p.exists(t)) await gone([t, there[1]])
+      await linked(there, under)
       const files = await this.foreign(there, 'all', under, top)
       if (files === undefined) this.inactive = this.unreadable(top)
       else if (files.length > 0) await this.foreignStop('remove', top, files, `\`${label}\` would delete ${listing(files)} in ${top}`)

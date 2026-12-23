@@ -4231,6 +4231,16 @@ test('guard: removing a directory reaches the worktrees of its repository under 
   m.dirty(wt, ' M user.txt')
   for (const c of ['rm -rf .worktrees', 'rm -rf .worktrees/u', 'rm -rf .worktree*']) expect((await me.before(r, c)).reason, c).toContain(`user.txt in ${wt}`)
   expect((await me.before(r, 'rm -rf dist')).decision).toBe('allow')
+  const beside = m.worktree(r, '/w/wts/v', 'v')
+  m.linked.set(r, [beside])
+  m.dirty(beside, ' M late.txt')
+  expect((await me.before(r, 'rm -rf ../wts')).reason, 'beside the checkout').toContain(`late.txt in ${beside}`)
+  // A repository with no worktree is asked nothing.
+  const alone = m.repo('/w/alone')
+  await me.touch(alone)
+  m.ran.length = 0
+  expect((await me.before(alone, 'rm -rf /tmp/x')).decision).toBe('allow')
+  expect(m.ran.filter(a => a.includes('worktree'))).toEqual([])
 })
 
 test('guard: rm of a link removes the link, not what it points to', async () => {
