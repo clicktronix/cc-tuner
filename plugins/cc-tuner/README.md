@@ -222,10 +222,8 @@ Stops:
 - Commit, push or PR while HEAD is not the branch this session was last on; the ack makes HEAD that branch.
 - A peer's branch or worktree deleted, its branch force-pushed, its process killed, a stash entry not this
   session's dropped.
-- A step that loses work in a directory the guard cannot read (`cd "$DIR"` or `git -C "$DIR"`). The guard reads `~`,
-  `$HOME`, `$PWD`, `$(pwd)`, `$(git rev-parse --show-toplevel)`, and a variable the same command assigns once, in a
-  command of its own that nothing gates.
-- With a live peer: `rm -r` or `worktree remove` of an operand the guard cannot read (`"$DIR"`, from `xargs`).
+- A step that loses work in a directory the guard cannot read (`cd "$DIR"`, `git -C "$DIR"`), when a checkout it may
+  mean holds such files: the cwd's, or one of its repository or product a session was in. `~`, `$HOME` and `$PWD` are read.
 - Bash stopping a shared resource another session uses: the agent can acknowledge that specific stop.
 - `TaskStop` for a shared task in use, or a tool leased exclusively to another session: wait for the
   other session to finish or release its lease. These operations have no Bash acknowledgement.
@@ -237,6 +235,7 @@ Notes:
   session's.
 - An edit of a changed file this session did not make; an edit, `>` or `rm` on a file a peer edited; an edit
   where a peer writes or of a path it claimed; a branch switch where a peer's cwd is.
+- With a live peer: a git, `gh` or `rm -r` step whose directory or operand the guard cannot read.
 - Once a session, `the peers guard is inactive (…)`: it failed, or could not read the process list or a
   checkout.
 

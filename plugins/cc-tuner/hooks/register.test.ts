@@ -712,6 +712,7 @@ const COMMANDS = [
   ['false || git switch c; true', ['. - false', '. || git switch c', '. ; true']],
   ['false && git switch c; git commit -m m', ['. - false', '. && git switch c', '. ; git commit -m m']],
   ["a && bash -c 'b; c'", ['. - a', '. && b', '. ; c']],
+  ['a &&\nb', ['. - a', '. && b']],
   ['cat x > f', ['. - cat x >']],
   ['cat x >> f', ['. - cat x >']],
   ['cat x &> f', ['. - cat x >']],
@@ -773,7 +774,7 @@ test('a step names the substitution it runs in, so a chain does not cross a $( )
 
 test('a cd the guard cannot resolve leaves the later steps in a directory it does not know', () => {
   for (const command of ['cd "$X" && git reset --hard', 'cd ~/x && git reset --hard', 'cd - && git reset --hard', 'cd && git reset --hard',
-    'cd x && cd "$Y/z" && git reset --hard', 'cd "$(pwd; x)" && git reset --hard', 'cd "$X"; cd y; git reset --hard']) {
+    'cd x && cd "$Y/z" && git reset --hard', 'cd "$(pwd)" && git reset --hard', 'cd "$X"; cd y; git reset --hard']) {
     expect(steps(command).at(-1)?.dir, command).toBe(UNKNOWN)
   }
   expect(steps('(cd "$X"; git log); git reset --hard').map(s => s.dir), 'a subshell keeps its own cd').toEqual([UNKNOWN, ''])
@@ -797,27 +798,14 @@ test('a cd to the home directory or under the directory the shell is in is read;
   const dir = (command: string, home = '/home/u') => steps(command, home).at(-1)!.dir
   for (const [command, want] of [['cd ~ && git add .', '/home/u'], ['cd ~/proj && git commit -m x', '/home/u/proj'], ['cd "$HOME/proj" && git add .', '/home/u/proj'],
     ['cd ${HOME}/proj && git add .', '/home/u/proj'], ['cd && git add .', '/home/u'], ['cd "$PWD/pkg/app" && git add f.ts', './pkg/app'],
-    ['cd "$PWD"/pkg && git add f.ts', './pkg'], ['cd $(pwd)/pkg && git add f.ts', './pkg'], ['cd "`pwd`/pkg" && git add f.ts', './pkg'], ['cd sub && cd $PWD/x && git add .', 'sub/./x'], ['cd ~/a; git add .', '/home/u/a']] as const) {
+    ['cd "$PWD"/pkg && git add f.ts', './pkg'], ['cd sub && cd $PWD/x && git add .', 'sub/./x'], ['cd ~/a; git add .', '/home/u/a']] as const) {
     expect(dir(command), command).toBe(want)
   }
-  for (const command of ['cd ~other/x && git add .', 'cd "$REPO" && git add .', 'cd $(pwd; x)/sub && git add .',
-    'cd "`pwd; x`/sub" && git add .', 'cd $HOMEDIR/x && git add .', 'cd - && git add .', 'cd "$X"; cd y; git add .']) {
+  for (const command of ['cd ~other/x && git add .', 'cd "$REPO" && git add .', 'cd $(git rev-parse --show-toplevel) && git add .', 'cd $(pwd)/sub && git add .',
+    'cd "`pwd`/sub" && git add .', 'cd $HOMEDIR/x && git add .', 'cd - && git add .', 'cd "$X"; cd y; git add .']) {
     expect(dir(command), command).toBe(UNKNOWN)
   }
   expect(dir('cd ~/proj && git add .', ''), 'no-home-no-directory').toBe(UNKNOWN)
-})
-
-test('a variable the command assigned once is read as its value; one it assigned twice, looped over or read is not', () => {
-  const last = (command: string) => { const s = steps(command, '/home/u').at(-1)!; return [s.dir, s.words.join(' ')] }
-  expect(last('W=/wt/a; git -C "$W" status')).toEqual(['/wt/a', 'git status'])
-  expect(last('W=$HOME/wt && cd "${W}/a" && git status')).toEqual(['/home/u/wt/a', 'git status'])
-  expect(last('T="$(mktemp -d)"; git -C "$T" status')).toEqual(['/dev/null/~T', 'git status'])
-  for (const command of ['W=/a; W=/b; cd "$W"; git status', 'W=/a; read W; cd "$W"; git status', 'W=/a; for W in b c; do git -C "$W" status', 'if x; then W=/a; else\nW=/b; fi; cd "$W"; git status',
-    '[ -n "$W" ] || W=/a; cd "$W"; git status', 'W=$(cat f); cd "$W"; git status', 'W=$PWD/a; cd b; cd "$W"; git status', 'W="a b"; cd $W; git status', 'W=/a git -C "$W" status', '[ -d /x ] && W=/a; cd "$W" && git status', 'if x\nthen\nW=/a\nfi\ncd "$W" && git status', 'f() { W=/a; }; cd "$W"; git status', '(W=/a); cd "$W"; git status',
-    'W=/a | cat; cd "$W"; git status', 'W=/a & cd "$W"; git status', 'case x in\nx) W=/a;; esac; cd "$W"; git status', 'A=1 W=/a; cd "$W"; git status', 'x || {\nW=/a\n}; cd "$W"; git status', 'x &&\nW=/a; cd "$W"; git status']) {
-    expect(last(command)[0], command).toBe(UNKNOWN)
-  }
-  expect(last("git commit -m '$W'")[1]).toBe('git commit -m $W')
 })
 
 test('a step names the files its redirections write, from where the command starts', () => {

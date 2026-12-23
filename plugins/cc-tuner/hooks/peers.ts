@@ -43,8 +43,6 @@ export const UNKNOWN = '\0'
 // The arguments xargs adds to a command, as a word of the step.
 export const ADDED = '$@'
 export const GLOB = /[*?[{]/
-// In a step's directory: the top of the checkout of what comes before it.
-export const TOP = '$(git rev-parse --show-toplevel)'
 // op joins a step to the one before it: `&&`, `||`, `;` or `|`, empty for the first.
 // config: git configuration the step gives itself; place: what points its git at another repository or index.
 // assumed: `dir` holds only if a `cd` the step does not wait on succeeded; outputs: the files its redirections write,
@@ -243,18 +241,14 @@ const glob = (spec: string) => new RegExp(`^${spec.replace(/[.+^${}()|\\]/g, '\\
 const unresolved = (spec: string) => spec.startsWith(':') || /[*?[]|\$[(@]/.test(spec)
 // A word with an expansion the shell alone can make.
 const expands = (x: string) => /^~|\$/.test(x)
-// The paths a removal's operand can name, when the shell alone knows which: a glob, or what a variable or a substitution
-// stands for (anything). undefined when it says nothing of the path.
-function pattern(path: string): RegExp | undefined {
-  // A `..` takes back what came before it.
-  const x = (expands(path) ? path.replace(/^.*\/\.\.(?=\/|$)/, '$()') : path).replace(/\/+$/, '')
-  if (!/\w/.test(x.replace(/\$\{[^}]*\}|\$\w+|\$\([^)]*\)|^~[^/]*/g, ''))) return undefined
+// The paths an operand of a removal with a glob or braces can name.
+function pattern(path: string): RegExp {
   const literal = (s: string) => s.replace(/[^\w/]/g, '\\$&')
   // Braces that hold more than a list of plain names stand for anything.
-  const token = /\{([^{}*?[$]*,[^{}*?[$]*)\}|(\$\{[^}]*\}|\$\w+|\$\([^)]*\)|\$@|^~[^/]*|\{.*(?:,|\.\.).*\})|(\*|\[[^\]]*\]|\?)|([^])/g
-  return new RegExp(`^${x.replace(token, (_, either?: string, any?: string, some?: string, c?: string, i = 0) => (any ? '.*' : either ? `(?:${either.split(',').map(literal).join('|')})`
+  const token = /\{([^{}*?[]*,[^{}*?[]*)\}|(\{.*\})|(\*|\[[^\]]*\]|\?)|([^])/g
+  return new RegExp(`^${path.replace(token, (_, either?: string, any?: string, some?: string, c?: string, i = 0) => (either ? `(?:${either.split(',').map(literal).join('|')})` : any ? '.*'
     // A glob leaves out the names that start with a dot.
-    : some ? `${x[i - 1] === '/' ? '(?!\\.)' : ''}[^/]${some === '*' ? '*' : ''}` : literal(c!)))}$`)
+    : some ? `${path[i - 1] === '/' ? '(?!\\.)' : ''}[^/]${some === '*' ? '*' : ''}` : literal(c!)))}$`)
 }
 const covers = (spec: string, f: string) =>
   spec === '.' || f === spec || f.startsWith(`${spec.replace(/\/+$/, '')}/`) || (f.endsWith('/') && spec.startsWith(f))
@@ -1242,8 +1236,7 @@ export class Peers {
     const plan: Planned[] = []
     if (ev.phase !== 'start' && ev.tool === 'Bash') {
       for (const st of ev.steps ?? [{} as Partial<Step>]) {
-        const [from, under] = (st.dir === UNKNOWN ? '' : st.dir ?? '').split(TOP) as [string, string?]
-        const d = join(under === undefined ? ev.cwd : (await this.where(join(ev.cwd, from)))?.[0] ?? ev.cwd, under === undefined ? from : `.${under}`)
+        const d = join(ev.cwd, st.dir === UNKNOWN ? '' : st.dir ?? '')
         // Why the step's directory is unknown, if it is: a `cd` nobody can read, or one assumed to have worked whose
         // directory is not there.
         const lost = (st.place ?? []).length > 0 ? `git is pointed elsewhere (${listing(st.place!)})`
@@ -1590,10 +1583,8 @@ class Guard {
     const scope = at ?? this.here
     await this.shared(w, at)
     if (lost !== undefined && (name === 'git' || name === 'gh' || name === 'rm')) {
-      // Where nobody can tell the checkout: a step that loses work stops, any other the guard decides stops only next
-      // to a live peer, and the rest is a note there.
-      if (discards(w) || (destroys(w) && await this.near(scope))) await this.unresolved(w, scope, lost, st.place)
-      else if (!destroys(w)) await this.unsure(scope, `could not read the directory of \`${brief(w)}\`; peers_report shows who works there.`)
+      if (discards(w)) await this.anywhere(w, scope, lost)
+      await this.unsure(scope, `could not read the directory of \`${brief(w)}\`; peers_report shows who works there.`)
       return
     }
     if (name === 'git' && at !== undefined) await this.git(w, at, d)
@@ -1604,21 +1595,23 @@ class Guard {
     if (at !== undefined) await this.clobbers(w, st, at, d)
   }
 
-  // Whether a live session works next to `scope`, or anywhere when the cwd is in no repository.
-  private async near(scope: Where | undefined): Promise<boolean> {
-    return scope === undefined ? (await this.p.users(this.recs, this.name, undefined, true)).length > 0 : (await this.peers(scope)).length > 0
-  }
-
-  // A step in a directory nobody could tell (`lost` says why) acts on a checkout nobody can name, so it stops. The
-  // absolute operands of a removal do not depend on the directory.
-  private async unresolved(w: string[], scope: Where | undefined, lost: string, place: readonly string[] = []) {
-    const rm = basename(w[0]!) === 'rm'
-    const named = rm ? operands(w.slice(1)) : []
-    const known = named.filter(x => x.startsWith('/'))
-    if (rm) await this.remove(scope, '/', brief(w), known)
-    if (!rm || known.length < named.length) {
-      this.stop('unresolved', `${this.here?.[0] ?? ''}|${[...place, ...w].join(' ')}`, `cannot tell which checkout \`${brief(w)}\` runs in: ${lost}.`,
-        'Use `cd <literal dir> && …` or `git -C <literal dir>`.', false)
+  // A step that loses work in a directory nobody can tell (`lost` says why) is judged in every checkout it may mean: the
+  // cwd's, those this session was in, and those of its repository and product other sessions are in.
+  private async anywhere(w: string[], scope: Where | undefined, lost: string) {
+    const records = [...this.recs.values()].flatMap(r => Object.entries(r.checkouts)).filter(([, co]) => scope === undefined || co.repo === scope[1]).map(([top]) => top)
+    const peers = scope === undefined ? [] : (await this.peers(scope)).flatMap(([, cos]) => cos.map(([top]) => top))
+    try {
+      const [rm, named] = [basename(w[0]!) === 'rm', operands(w.slice(1))]
+      const placed = (x: string) => x.startsWith('/') || expands(x)
+      if (rm) await this.remove(scope, '/', brief(w), named.filter(placed))
+      for (const top of new Set([this.here?.[0] ?? [], Object.keys(this.r.checkouts), records, peers].flat())) {
+        const at = await this.p.where(top)
+        if (at?.[0] !== top) continue
+        if (!rm) await (basename(w[0]!) === 'gh' ? this.gh(w, at, UNKNOWN) : this.git(w, at, UNKNOWN))
+        else if (named.some(x => !placed(x))) await this.lose(at, UNKNOWN, brief(w), 'remove', 'delete', 'all', named.filter(x => !placed(x)))
+      }
+    } catch (err) {
+      throw err instanceof Halt ? new Halt(`cannot tell which checkout \`${brief(w)}\` runs in: ${lost}. If it is this one, ${err.message}`) : err
     }
   }
 
@@ -1660,7 +1653,7 @@ class Guard {
     } else if (sub === 'switch' || sub === 'checkout') {
       // What a checkout overwrites: the paths after `--`, or its operands past a tree. `git checkout main --` names none: a switch.
       const ops = operands(a)
-      const paths = sub === 'switch' || has(a, '--orphan', 'bB') ? [] : after ?? (ops[0] === ADDED || await this.p.isPath(top, d, ops[0]) ? ops : ops.slice(1))
+      const paths = sub === 'switch' || has(a, '--orphan', 'bB') ? [] : after ?? (ops[0] === ADDED || (d === UNKNOWN && ops.length > 1) || await this.p.isPath(top, d, ops[0]) ? ops : ops.slice(1))
       if (listed || paths.length > 0) {
         await this.recursing(at, label, 'checkout', a)
         await this.lose(at, d, label, 'checkout', 'overwrite', 'tracked', args(paths))
@@ -1669,11 +1662,11 @@ class Guard {
           await this.recursing(at, label, sub, a)
           await this.lose(at, d, label, sub, 'discard', 'tracked', undefined, has(a, '--orphan') ? undefined : checkedOut(a))
         }
-        await this.switch(at)
-        this.moved.add(top)
+        await this.switch(at, d)
+        if (d !== UNKNOWN) this.moved.add(top)
       }
     } else if (rewrites(sub, a)) {
-      await this.switch(at, `\`${label}\``)
+      await this.switch(at, d, `\`${label}\``)
     } else if (sub === 'reset' && a.includes('--hard')) {
       await this.recursing(at, label, 'reset', a)
       await this.lose(at, d, label, 'reset', 'discard', 'tracked', undefined, operands(a.slice(0, a.includes('--') ? a.indexOf('--') : a.length))[0] ?? 'HEAD')
@@ -1740,8 +1733,8 @@ class Guard {
     const label = brief(w)
     if (w[2] === 'checkout') {
       if (has(w.slice(3), '--force', 'f')) await this.lose(at, d, label, 'gh pr checkout', 'discard', 'tracked')
-      await this.switch(at)
-      this.moved.add(at[0])
+      await this.switch(at, d)
+      if (d !== UNKNOWN) this.moved.add(at[0])
       return
     }
     await this.drift(at, label)
@@ -1760,7 +1753,9 @@ class Guard {
 
   // What moves the files of a checkout under a peer that works there: a branch switch, or `what` (a rebase, a merge, a
   // pull, a reset that keeps local changes). One ack covers them all for the checkout.
-  private async switch(at: Where, what = 'switching branches') {
+  private async switch(at: Where, d: string, what = 'switching branches') {
+    // A forced one in a directory nobody can tell: which checkout moves is unknown.
+    if (d === UNKNOWN) return
     const top = at[0]
     const here = (await this.peers(at)).flatMap(([r, cos]) => cos.filter(([t]) => t === top).map(([, co]) => [r, co] as const))
     const busy = here.filter(([, co]) => co.writer !== null && this.now - co.writer < WRITER_WINDOW)
@@ -1843,14 +1838,20 @@ class Guard {
     const top = at[0]
     const status = await this.p.status(at, this.staged.get(top) ?? [], undefined, KINDS[kinds]('!'))
     if (status === undefined) return undefined
-    let reach: string[] | undefined = []
+    let reach: ((f: string) => boolean)[] | undefined = []
     for (const x of specs ?? [':/']) {
+      // In a directory nobody can tell, a relative path can stand at any depth.
+      if (d === UNKNOWN && !x.startsWith('/') && !unresolved(x) && !expands(x)) {
+        const n = norm(x)
+        reach.push(n === '.' || n.startsWith('..') ? () => true : f => `/${f}/`.includes(`/${n}/`))
+        continue
+      }
       const f = relpath(await this.p.real(join(d, x)), top)
       // An expansion the shell alone can make reaches every file, unless a file has that name.
       if (unresolved(x) || (!keeps && expands(x) && !status.some(e => e[2] === f) && !await this.p.exists(join(d, x)))) { reach = undefined; break }
-      reach.push(f)
+      reach.push(e => covers(f, e))
     }
-    const takes = ([x, , f]: readonly [string, string, string]) => (reach === undefined || reach.some(r => covers(r, f))) && KINDS[kinds](x) && !spared(f, x)
+    const takes = ([x, , f]: readonly [string, string, string]) => (reach === undefined || reach.some(r => r(f))) && KINDS[kinds](x) && !spared(f, x)
     const changed = (await Promise.all(status.map(e => (e[0] === '!' && e[2].endsWith('/') && takes(e) ? this.p.inside(top, e) : [e])))).flat()
     const theirs = await this.others(at, changed, keeps, named)
     const reached = changed.filter(takes)
@@ -1860,7 +1861,8 @@ class Guard {
     const loose = into === undefined ? [] : changed.filter(e => e[0] === '?' && theirs(e) && !lost.includes(e[2])).map(([, , f]) => f)
     if (loose.length === 0) return lost
     const tree = await this.p.tree(top, into!)
-    if (tree === undefined) return undefined
+    // A commit a checkout does not have is not what the step puts there.
+    if (tree === undefined) return d === UNKNOWN ? lost : undefined
     // A path collides when the tree holds it, a file above it, or a directory at it.
     const dirs = new Set<string>()
     for (const t of tree) for (let i = t.indexOf('/'); i !== -1; i = t.indexOf('/', i + 1)) dirs.add(t.slice(0, i))
@@ -1960,12 +1962,12 @@ class Guard {
   }
 
   // What an operand of a removal names: its path, or every known checkout, file another session edited and directory above
-  // them that a glob or an expansion can stand for. undefined when it can stand for anything.
+  // them that its glob covers. undefined when a variable, a substitution or xargs names it.
   private async reached(p: string, d: string): Promise<string[] | undefined> {
     const path = await this.p.real(join(d, p))
     if (!(expands(p) || GLOB.test(p)) || await this.p.exists(path)) return [path]
-    const re = pattern(/^[~$]/.test(p) ? p : path)
-    if (re === undefined) return undefined
+    if (expands(p)) return undefined
+    const re = pattern(path)
     const known = [this.here?.[0] ?? [], ...[...this.recs, [this.name, this.r] as const].flatMap(([n, r]) => Object.entries(r.checkouts).flatMap(([top, co]) => [top, ...(n === this.name ? [] : co.paths.map(f => join(top, f)))]))].flat()
     const above = known.flatMap(x => x.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/')))
     return [...new Set(above)].filter(x => x !== '' && re.test(x)).sort()
@@ -1973,9 +1975,7 @@ class Guard {
 
   private async remove(at: Where | undefined, d: string, label: string, paths: readonly string[]) {
     const reached = await Promise.all(paths.map(p => this.reached(p, d)))
-    if (at !== undefined && reached.includes(undefined) && (await this.peers(at)).length > 0) {
-      this.stop('unresolved', `${this.here?.[0] ?? ''}|${label}|${paths.join(' ')}`, `cannot tell what \`${label}\` removes: a variable, a substitution or xargs names it.`, 'Name the directory literally.', false)
-    }
+    if (at !== undefined && reached.includes(undefined)) await this.unsure(at, `cannot tell what \`${label}\` removes: a variable, a substitution or xargs names it.`)
     for (const path of new Set(reached.flatMap(x => x ?? []))) {
       const there = await this.p.where(path)
       const roots = await this.roots(path, at, there)
