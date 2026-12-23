@@ -1,6 +1,6 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
 import { HEAVY_LIST, closeDenial, heavyDenial, heavySteps, planOf, progressOf, runConfig, sliceOf, specOf } from './barriers'
-import { Peers, UNKNOWN, join, world, type Event, type Verdict } from './peers'
+import { ADDED, GLOB, Peers, UNKNOWN, join, world, type Event, type Verdict } from './peers'
 
 // Claude Code stops a session's background tasks when the process exits, but
 // a /clear ends the conversation and leaves them running under the next one.
@@ -170,19 +170,21 @@ const TEMPLATE = /\.(example|sample|template|dist|schema|md)$/
 // there is one) and whether its standard output goes to a file (`out`, /dev/null included). A `cd` moves the
 // commands after it. Those joined to it by `&&` run only if it succeeded; any other (after `;`, a newline, `||`, or
 // once the chain ended) is `assumed` to be there: the guard checks that the directory exists. A `cd` whose target
-// cannot be read (a variable other than HOME and PWD, a substitution, `-`, `~user`) leaves the directory unknown
+// cannot be read (a variable other than HOME, PWD and the ones `assign` follows, a substitution, `-`, `~user`) leaves the directory unknown
 // (UNKNOWN). A $( … ), backquote or ( … ) keeps its own `cd` to itself, and so does a pipeline stage. The commands
 // of one $( … ) or backquote share a `scope` of their own: what they do gates nothing outside, since the substitution's
 // failure does not fail the command around it.
 interface Simple {
   words: string[]; inputs: string[]; dir: string; op: string; writes: boolean; scope: number
   assumed: boolean; out: boolean; outputs: string[]
-  // The indexes of the words a substitution wrote part of.
-  dynamic: number[]
 }
 let scopes = 0
 const METACHARS = ' \t\n;&|()<>'
 const OPERATORS = ['&&', '||', '|&', '|', ';', '&']
+// What stands in a word for the text of a substitution.
+const SUBSTITUTED = '$()'
+// The parent of what `mktemp` in a variable makes: a path in no checkout.
+const FRESH = '/dev/null'
 const at = (dir: string, to: string) => to.startsWith('/') || dir === '' ? to : dir === UNKNOWN ? UNKNOWN : `${dir}/${to}`
 // A path as the shell expands it where that can be read: `~`, `$HOME` and `$PWD` at its head (the directory the shell is
 // in, so the rest is relative). undefined for any other expansion, `~user` and `-`.
@@ -197,9 +199,8 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
   const heredocs: { end: string; tabs: boolean; quoted: boolean }[] = []
   let i = 0
   let quoted = false
-  // Whether the word just read held a substitution, and how many substitutions were read so far.
-  let dynamic = false
-  let substituted = 0
+  // The variables this text assigned once, each to a value that can be read; undefined for any other it touched.
+  const vars = new Map<string, string | undefined>()
   let literal = false
   let dir = base
   // Whether `dir` came from a `cd` the steps so far depend on: the chain of `&&` that ends it ends it.
@@ -208,7 +209,7 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
   let loose = loosely
   let op = first
   let scope = top
-  const fresh = (): Simple => ({ words: [], inputs: [], dir, op, writes: false, scope, assumed: loose, out: false, outputs: [], dynamic: [] })
+  const fresh = (): Simple => ({ words: [], inputs: [], dir, op, writes: false, scope, assumed: loose, out: false, outputs: [] })
 
   // A command list from i; nested, it stops after the `)` that closes its $(.
   function list(nested: boolean) {
@@ -219,7 +220,8 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
       let moves = false
       let to: string | undefined
       if (current.words.length > 0 || current.inputs.length > 0) {
-        Object.assign(current, { dir, op, assumed: loose && dir !== UNKNOWN && dir !== '' })
+        Object.assign(current, { dir, op, assumed: loose && dir !== UNKNOWN && dir !== '' && !dir.startsWith(`${FRESH}/`) })
+        assign(current.words)
         // A file a redirection writes is named from where the text starts, like `dir`; one nobody can place is left out.
         current.outputs = current.outputs.flatMap(o => { const p = at(dir, o); return p === UNKNOWN ? [] : [p] })
         found.push(current)
@@ -227,7 +229,7 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
         moves = current.words[k] === 'cd'
         const n = current.words.findIndex((a, j) => j > k && a !== '--' && !/^-[LPe@]+$/.test(a))
         // `cd` alone goes home.
-        to = n === -1 ? (home === '' ? undefined : home) : current.dynamic.includes(n) ? undefined : placed(current.words[n]!, home)
+        to = n === -1 ? (home === '' ? undefined : home) : placed(current.words[n]!, home)
       }
       const chained = joined === undefined || joined === '&&'
       const piped = joined === '|' || joined === '|&'
@@ -257,10 +259,7 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
       else {
         const w = word()
         if ((text[i] === '<' || text[i] === '>') && /^\d+$/.test(w)) redirect(current, w)
-        else {
-          if (dynamic) current.dynamic.push(current.words.length)
-          current.words.push(w)
-        }
+        else current.words.push(w)
       }
     }
     end()
@@ -270,7 +269,6 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
   function word(): string {
     let out = ''
     let q = false
-    const before = substituted
     while (i < text.length && !METACHARS.includes(text[i]!)) {
       const c = text[i]!
       const start = i
@@ -287,11 +285,23 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
         q = true
         if (text[i + 1] !== '\n') out += text[i + 1] ?? ''
         i += 2
-      } else if (substitution()) { if (literal) out += text.slice(start, i) } else { out += c; i++ }
+      } else if (substitution()) out += literal ? text.slice(start, i) : SUBSTITUTED
+      else { out += c; i++ }
     }
     quoted = q
-    dynamic = substituted > before
-    return out
+    return literal ? out : out.replace(/\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/g, (all, a?: string, b?: string) => vars.get(a ?? b!) ?? all)
+  }
+
+  // Follows the variables of a command: `X=value` on its own gives X its value, and a second one, or any other command
+  // that names X (`for X in`, `read X`), leaves it unread. Reading starts with the command after it.
+  function assign(words: string[]) {
+    const own = words.every(w => ASSIGNMENT.test(w)) && op !== '||'
+    for (const w of words) {
+      const [, name, value] = /^([A-Za-z_]\w*)(?:\+?=([^]*))?$/.exec(w) ?? []
+      if (name === undefined || (!own && value === undefined && !vars.has(name))) continue
+      const made = value === SUBSTITUTED && found[found.length - 1]?.words[0] === 'mktemp' ? `${FRESH}/${name}` : undefined
+      vars.set(name, !own || vars.has(name) || value === undefined || /PWD|\s/.test(value) ? undefined : made ?? placed(value, home))
+    }
   }
 
   // Expandable text up to `close` (double quotes) or `limit` (a heredoc body).
@@ -305,7 +315,8 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
       if (c === '\\' && escapable.includes(text[i + 1] ?? '')) {
         if (text[i + 1] !== '\n') out += text[i + 1]
         i += 2
-      } else if (substitution()) { if (literal) out += text.slice(start, i) } else { out += c; i++ }
+      } else if (substitution()) out += literal ? text.slice(start, i) : SUBSTITUTED
+      else { out += c; i++ }
     }
     return out
   }
@@ -321,7 +332,6 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
       list(true)
       ;[dir, armed, loose, op, scope] = [outerDir, outerArmed, outerLoose, outerOp, outerScope]
       if (literal) found.length = kept
-      substituted++
       return true
     }
     if (text[i] !== '`') return false
@@ -332,7 +342,6 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
     }
     i++
     if (!literal) found.push(...commands(body, dir, op, ++scopes, home, loose))
-    substituted++
     return true
   }
 
@@ -353,7 +362,7 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
     if (op !== '<>' && (fd === undefined || fd === '1')) current.out = true
     if (target === '/dev/null') return
     current.writes = true
-    const file = dynamic ? undefined : placed(target, home)
+    const file = placed(target, home)
     if (file !== undefined) current.outputs.push(file)
   }
 
@@ -449,7 +458,7 @@ function secretLeak(command: string): string | undefined {
       return `cc-tuner: \`${[name, ...args].join(' ')}\` prints every variable's value, secrets included, into the transcript. ` +
         `Check one is set with \`${CHECK_SET}\`; list names only with \`${LIST_NAMES}\`.`
     }
-    const read = name === undefined || READERS.has(name) ? [...args, ...simple.inputs] : []
+    const read = (name === undefined || READERS.has(name) ? [...args, ...simple.inputs] : []).map(x => x.replaceAll(SUBSTITUTED, ''))
     const file = read.find(arg => ENV_FILE.test(arg) && !(TEMPLATE.test(arg) && !/[*?[]/.test(arg)))
     if (file !== undefined) {
       return `cc-tuner: \`${name ?? '<'} ${file}\` prints secret values into the transcript. ` +
@@ -468,7 +477,7 @@ function secretLeak(command: string): string | undefined {
 // moved the directory of the steps after it. A wrapper it cannot read stays a step as written. A step heavy.sh
 // starts is marked `heavy`.
 type Step = Event['steps'] extends (infer S)[] | undefined ? S : never
-const XARGS_VALUED = new Set(['-n', '-I', '-L', '-P', '-d', '-E', '-s', '-a'])
+const XARGS_VALUED = new Set(['-n', '-I', '-J', '-L', '-P', '-d', '-E', '-s', '-a'])
 // Launchers that only start the command after them: their valued options, and the words that precede it.
 const LAUNCHERS = new Map<string, { valued: string[]; lead: number }>([
   ['timeout', { valued: ['-s', '-k'], lead: 1 }], ['nice', { valued: ['-n'], lead: 0 }], ['nohup', { valued: [], lead: 0 }],
@@ -494,6 +503,8 @@ function unwrap(simple: Simple, home = ''): Step[] {
   let words = simple.words.slice(peel(simple.words))
   let dir = simple.dir
   let heavy = false
+  // A `-C` directory is read as the target of a `cd` is.
+  const into = (to = '') => { const p = placed(to, home); dir = p === undefined ? UNKNOWN : at(dir, p) }
   for (;;) {
     const name = base(words[0])
     const args = words.slice(1)
@@ -504,7 +515,7 @@ function unwrap(simple: Simple, home = ''): Step[] {
         if (args[k] === '-S' || args[k]!.startsWith('--split-string')) break
         if (GIT_CONFIG_ENV.test(args[k]!)) config.push(args[k]!)
         if (GIT_PLACE_ENV.test(args[k]!)) place.push(args[k]!)
-        if (args[k] === '-C') dir = at(dir, args[++k] ?? '')
+        if (args[k] === '-C') into(args[++k])
         else if (args[k] === '-u' || args[k] === '-P') k++
       }
       if (k < args.length && args[k]!.startsWith('-')) break
@@ -516,8 +527,14 @@ function unwrap(simple: Simple, home = ''): Step[] {
       words = args.slice(k + skip)
     } else if (name === 'xargs') {
       let k = 0
-      while (k < args.length && args[k]!.startsWith('-')) k += XARGS_VALUED.has(args[k]!) ? 2 : 1
-      words = args.slice(k)
+      // The arguments xargs reads are nowhere in the command: they stand at its end, or where the word of -I or -J is.
+      let slot: string | undefined
+      for (; k < args.length && args[k]!.startsWith('-'); k += XARGS_VALUED.has(args[k]!) ? 2 : 1) {
+        const m = /^-[IJ](.*)$/.exec(args[k]!)
+        if (m !== null) slot = m[1] || args[k + 1]
+      }
+      const run = args.slice(k)
+      words = run.length === 0 ? [] : slot ? run.map(w => w.replaceAll(slot!, ADDED)) : [...run, ADDED]
     } else if (name === 'heavy.sh' || (SHELLS.has(name) && base(args[0]) === 'heavy.sh')) {
       const dash = words.indexOf('--')
       if (dash === -1) break
@@ -537,7 +554,7 @@ function unwrap(simple: Simple, home = ''): Step[] {
       const rest: string[] = []
       let k = 0
       for (; k < args.length && args[k]!.startsWith('-'); k++) {
-        if (args[k] === '-C') dir = at(dir, args[++k] ?? '')
+        if (args[k] === '-C') into(args[++k])
         else if (args[k] === '-c' || args[k] === '--config-env') config.push(args[++k] ?? '')
         else if (args[k]!.startsWith('--config-env=')) config.push(args[k]!.slice('--config-env='.length))
         else if (GIT_PLACE.has(args[k]!.split('=')[0]!)) place.push(args[k]!.includes('=') ? args[k]! : `${args[k]}=${args[++k] ?? ''}`)
@@ -548,10 +565,14 @@ function unwrap(simple: Simple, home = ''): Step[] {
     } else break
     words = words.slice(peel(words))
   }
+  // git and rm act on the paths they name, so the guard gets those as the shell expands them.
+  if (['git', 'rm'].includes(base(words[0]))) words = words.map(w => placed(w, home) ?? w)
+  // A directory with a glob is one only if the disk has it by that name.
+  const assumed = dir !== UNKNOWN && (simple.assumed || GLOB.test(dir))
   return words.length === 0 ? [] : [{
     words, dir: place.length > 0 ? UNKNOWN : dir, op: simple.op, writes: simple.writes, scope: simple.scope,
     ...(config.length > 0 ? { config } : {}), ...(place.length > 0 ? { place } : {}),
-    ...(simple.assumed && place.length === 0 ? { assumed: true } : {}), ...(simple.outputs.length > 0 ? { outputs: simple.outputs } : {}),
+    ...(assumed && place.length === 0 ? { assumed: true } : {}), ...(simple.outputs.length > 0 ? { outputs: simple.outputs } : {}),
     ...(heavy ? { heavy } : {}),
   }]
 }

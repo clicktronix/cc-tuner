@@ -3522,7 +3522,7 @@ test('a cd to a directory that is not there leaves a destructive step stopped th
   }
   expect(ran, 'none of them ran').toEqual([])
   const missing = (await $.tool.call({ tool: 'Bash', command: 'cd /nonexistent/path; git reset --hard' })).deny
-  expect(missing, 'the reason is the real one').toContain('the directory of its `cd` (/nonexistent/path) does not exist')
+  expect(missing, 'the reason is the real one').toContain('the directory of its `cd` or `-C` (/nonexistent/path) does not exist')
   expect(missing, 'no cd is said to have failed').not.toContain('may have failed')
   expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/r && git reset --hard' })).deny, 'a cd the reset depends on is read').toContain('foreign.txt')
   // A cd to a directory that exists moves the steps after it, whatever joins them: the reset is decided in that checkout.
@@ -3530,7 +3530,7 @@ test('a cd to a directory that is not there leaves a destructive step stopped th
     expect((await $.tool.call({ tool: 'Bash', command })).deny, command).toContain('foreign.txt')
   }
   const variable = (await $.tool.call({ tool: 'Bash', command: 'cd "$REPO" && git reset --hard' })).deny
-  expect(variable, 'a variable is named as the cause, in a chain of && too').toContain('its `cd` names a directory the guard cannot read')
+  expect(variable, 'a variable is named as the cause, in a chain of && too').toContain('its `cd` or `-C` names a directory the guard cannot read')
   expect(variable).not.toContain('may have failed')
 })
 
@@ -3958,7 +3958,7 @@ test('guard: in a directory nobody can tell, only a step that loses work stops a
     'git branch -D x', 'git worktree remove w', 'rm -rf build', 'git switch --discard-changes x', 'gh pr checkout 5 --force']) {
     const v = await me.bash(r, at(UNKNOWN, c))
     expect(v.decision, `lone-unknown-directory-stops-what-loses-work: ${c}`).toBe('stop')
-    expect(v.reason, `unknown-directory-names-the-cause: ${c}`).toContain('its `cd` names a directory the guard cannot read (a variable or a substitution)')
+    expect(v.reason, `unknown-directory-names-the-cause: ${c}`).toContain('its `cd` or `-C` names a directory the guard cannot read (a variable or a substitution)')
     expect(v.reason, `unknown-directory-blames-no-failed-cd: ${c}`).not.toContain('may have failed')
   }
   const peer = session('peer')
@@ -3984,7 +3984,7 @@ test('guard: a step after a cd it does not wait on is decided in that directory 
   expect(m.rec('me').checkouts[r]!.writer, 'a step in an assumed directory marks its checkout written').not.toBeNull()
   const missing = await me.bash(r, assumed('nowhere', 'git reset --hard'))
   expect(missing.decision, 'assumed-directory-that-is-missing-is-unknown').toBe('stop')
-  expect(missing.reason).toContain('the directory of its `cd` (/w/r/nowhere) does not exist')
+  expect(missing.reason).toContain('the directory of its `cd` or `-C` (/w/r/nowhere) does not exist')
   expect((await me.bash(r, assumed('nowhere', 'git commit -m m'))).decision, 'a commit there runs').toBe('allow')
   expect((await me.bash(r, at('out', 'rm -rf tmp', '&&'))).decision, 'a cd the step waits on needs no directory yet (mkdir -p out && cd out && …)').toBe('allow')
 })
@@ -4238,4 +4238,51 @@ test('guard: clean -x and -X and stash -a see ignored files; the output of this 
   m.dirty(r, '?? new.txt')
   expect((await me.before(r, 'git clean -fd -e .env')).reason, 'the value of -e is no path').toContain('new.txt')
   expect((await me.before(r, 'git clean -fdX')).reason, '-X leaves untracked files').not.toContain('new.txt')
+})
+
+test('guard: the directory of git -C and env -C is read as that of a cd: expanded, or one nobody can tell', async ($, on) => {
+  const { start, deny } = raw(on, $)
+  await start()
+  for (const c of ['git -C ~/wt/p reset --hard', 'git -C "$HOME/wt/p" reset --hard', 'env -C ~/wt/p git reset --hard', 'WT=~/wt/p; git -C "$WT" reset --hard', 'WT=$HOME/wt; cd "${WT}/p" && git reset --hard']) {
+    expect(await deny(c), c).toContain('would discard f in /home/u/wt/p')
+  }
+  for (const c of ['git -C "$WT" reset --hard', 'git -C $(pwd)/../p reset --hard', 'for w in a b; do git -C "$w" clean -fd; done', 'env -C "$WT" git reset --hard', 'git -C ~/wt/* reset --hard', 'cd ~/wt/* && git reset --hard', 'W=a; for W in b c; do git -C "$W" reset --hard; done']) {
+    expect(await deny(c), c).toContain('cannot tell which checkout')
+  }
+  for (const c of ['git -C "$WT" status', 'git -C ~/wt/p log', 'T=$(mktemp -d); git -C "$T" init; git -C "$T" commit -m x; cd "$T"; git clean -fd']) expect(await deny(c), c).toBeUndefined()
+})
+
+test('guard: a removal reads its operands as the shell expands them, and one nobody can read stops next to a live peer', async ($, on) => {
+  const { start, deny, m, r, peer } = raw(on, $)
+  await start()
+  for (const c of ['rm -rf ~/wt/p', 'rm -rf "$HOME/wt/p"', 'rm -rf /home/u/wt/*', 'rm -rf ~/wt/{p,q}', 'rm -rf ~/w*', 'rm -rf "$ROOT/wt/p"', 'rm -rf $(dirname x)/wt/p', 'rm -rf /home/$USER/wt/p', 'P=~/wt/p; rm -rf "$P"', 'git worktree remove --force ~/wt/p', 'rm -rf "$ROOT/wt/p/"', 'git worktree remove --force "$ROOT"/wt/p']) {
+    expect(await deny(c), c).toContain(`where pid ${peer.pid} on p works`)
+  }
+  for (const c of ['rm -rf "$D"', 'rm -rf $(cat list)', 'git worktree remove "$D"', 'cat list | xargs rm -rf']) expect(await deny(c), c).toContain('cannot tell what')
+  for (const c of ['rm -rf dist/*', 'rm -rf /home/u/other/*', 'rm -rf ~/wt/q', 'rm -rf "$ROOT/dist"', 'T=$(mktemp -d); rm -rf "$T"', 'T="$(mktemp -d)" && rm -rf "$T/x"']) expect(await deny(c), c).toBeUndefined()
+  // A glob reaches the files inside a directory too.
+  await peer.edited(r, `${r}/src/a.ts`)
+  m.dirty(r, ' M src/a.ts')
+  expect(await deny('rm -rf sr*')).toContain('would delete src/a.ts')
+  expect(await deny('rm -rf src/*')).toContain('would delete src/a.ts')
+})
+
+test('guard: with no live peer a removal nobody can read runs, and one whose end names a checkout with foreign files stops', async ($, on) => {
+  const { start, deny } = raw(on, $, false)
+  await start()
+  expect(await deny('rm -rf "$D"')).toBeUndefined()
+  expect(await deny('rm -rf "$ROOT/wt/p"')).toContain('would delete f in /home/u/wt/p')
+})
+
+test('guard: a discard whose paths nobody can read reaches every foreign file: xargs, a variable, a substitution', async ($, on) => {
+  const { m, r, start, deny } = raw(on, $, false)
+  await start()
+  m.refs.add('HEAD')
+  m.dirty(r, ' M src/a.ts')
+  m.put(`${r}/app/$id.tsx`, '')
+  for (const c of ['git diff --name-only | xargs git checkout --', 'git diff --name-only | xargs git checkout', 'git diff --name-only | xargs git restore', 'git diff --name-only | xargs git stash push --',
+    'ls | xargs -I{} git checkout -- {}', 'ls | xargs -I % git restore %', 'git checkout -- "$F"', 'git restore $(git diff --name-only)', 'git restore "$PWD/src/a.ts"', 'ls | xargs -n1 sh -c \'git checkout -- "$1"\' _']) {
+    expect(await deny(c), c).toContain('src/a.ts')
+  }
+  for (const c of ['git restore other.ts', "git restore 'app/$id.tsx'", 'git restore --source "$REV" other.ts', 'git log | xargs git show', 'git checkout "$BRANCH"', 'git add "$F"', 'git commit -m "$MSG"']) expect(await deny(c), c).toBeUndefined()
 })

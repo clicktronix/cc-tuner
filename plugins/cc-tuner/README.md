@@ -215,13 +215,15 @@ Stops:
 - Next to a peer writing in the same checkout: a branch switch, `rebase`, `merge`, `pull`, `reset --keep`.
 - Losing files this session did not make, peer or not: `reset --hard`, `clean`, `restore`,
   `checkout -- <path>`, `stash`, `rm -r` or `worktree remove` of their checkout, `rm -r` of a directory
-  with another session's uncommitted files.
+  with another session's uncommitted files. `clean -x`, `clean -X` and `stash -a` lose ignored files too.
 - With a live peer: staging or committing such files (`add -A`, `commit -a`), unless they changed during
   this session's own Bash calls while no call of the peer ran.
 - Commit, push or PR while HEAD is not the branch this session was last on; the ack makes HEAD that branch.
 - A peer's branch or worktree deleted, its branch force-pushed, its process killed, a stash entry not this
   session's dropped.
-- A step that loses work in a directory the guard cannot read (`cd "$DIR" && git clean -fd`).
+- A step that loses work in a directory the guard cannot read (`cd "$DIR"` or `git -C "$DIR"`). The guard reads `~`,
+  `$HOME`, `$PWD` and a variable the same command assigns once.
+- With a live peer: `rm -r` or `worktree remove` of an operand the guard cannot read (`"$DIR"`, from `xargs`).
 - Bash stopping a shared resource another session uses: the agent can acknowledge that specific stop.
 - `TaskStop` for a shared task in use, or a tool leased exclusively to another session: wait for the
   other session to finish or release its lease. These operations have no Bash acknowledgement.
@@ -242,7 +244,7 @@ only for staging and committing, and only for a file no peer's call overlaps; a 
 edits. A deletion is staged and committed whoever made it: nothing is lost, and a note names the file when a
 peer writes in the checkout or the file was already changed when the session came. A discard may undo a deletion
 only when it came after the session did, no peer writes there and nothing is left on disk. A worktree is this session's from its birth when its own
-`git worktree add` named it, at least by the end of the path. One a script made, or added as a bare `"$DIR"`,
+`git worktree add` named it, at least by the end of the path. One a script made, or added as a `"$DIR"` the guard cannot read,
 is judged from the first command run in it: removing it before that, with changed files, stops. An editor save or a peer's background task during a build can look like the
 build's edit, including after resume. Inspect the actual diff before discarding or staging it.
 

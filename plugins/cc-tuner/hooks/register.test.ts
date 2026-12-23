@@ -678,7 +678,7 @@ const COMMANDS = [
   ['env FOO=1 git status', ['. - git status']],
   ['env -i -u HOME git status', ['. - git status']],
   ['env -C d git status', ['d - git status']],
-  ['echo a | xargs -n 1 git rm', ['. - echo a', '. | git rm']],
+  ['echo a | xargs -n 1 git rm', ['. - echo a', '. | git rm $@']],
   ['git -C ../x status', ['../x - git status']],
   ['git -C a -C b --no-pager log', ['a/b - git log']],
   ['git -c core.pager=cat log', ['. - git log']],
@@ -690,13 +690,13 @@ const COMMANDS = [
   ['(cd a; git status); git log', ['a ; git status', '. ; git log']],
   ['(cd a && git status); git log', ['a && git status', '. ; git log']],
   ['{ cd a && git status; }; git log', ['a && git status', 'a ; git log']],
-  ['echo "$(cd ../x && git status)"; git reset --hard', ['../x && git status', '. - echo ', '. ; git reset --hard']],
-  ['echo `cd x; git status`', ['x ; git status', '. - echo ']],
-  ['echo `cd x && git status`', ['x && git status', '. - echo ']],
+  ['echo "$(cd ../x && git status)"; git reset --hard', ['../x && git status', '. - echo $()', '. ; git reset --hard']],
+  ['echo `cd x; git status`', ['x ; git status', '. - echo $()']],
+  ['echo `cd x && git status`', ['x && git status', '. - echo $()']],
   ['git switch -c x && git commit -m m', ['. - git switch -c x', '. && git commit -m m']],
   ['git add f && git commit -m m', ['. - git add f', '. && git commit -m m']],
-  ['kill $(lsof -ti :3000)', ['. - lsof -ti :3000', '. - kill ']],
-  ['lsof -ti :3000 | xargs kill -9', ['. - lsof -ti :3000', '. | kill -9']],
+  ['kill $(lsof -ti :3000)', ['. - lsof -ti :3000', '. - kill $()']],
+  ['lsof -ti :3000 | xargs kill -9', ['. - lsof -ti :3000', '. | kill -9 $@']],
   ['git -C ../wt worktree remove .', ['../wt - git worktree remove .']],
   ['git -C ../wt reset --hard', ['../wt - git reset --hard']],
   ['cd x && rm -rf y', ['x && rm -rf y']],
@@ -706,7 +706,7 @@ const COMMANDS = [
   ['env FOO=1 git stash', ['. - git stash']],
   ["bash -c 'cd ../wt && rm -rf x'", ['../wt && rm -rf x']],
   ['heavy.sh -- git -C ../wt branch -D x', ['../wt - git branch -D x']],
-  ['echo 1 | xargs -n 1 kill -9', ['. - echo 1', '. | kill -9']],
+  ['echo 1 | xargs -n 1 kill -9', ['. - echo 1', '. | kill -9 $@']],
   ['git -C ../wt push origin --delete x', ['../wt - git push origin --delete x']],
   ['CC_TUNER_ACK=ab12cd34 heavy.sh -- git clean -fd', ['. - git clean -fd']],
   ['false || git switch c; true', ['. - false', '. || git switch c', '. ; true']],
@@ -805,6 +805,19 @@ test('a cd to the home directory or under the directory the shell is in is read;
     expect(dir(command), command).toBe(UNKNOWN)
   }
   expect(dir('cd ~/proj && git add .', ''), 'no-home-no-directory').toBe(UNKNOWN)
+})
+
+test('a variable the command assigned once is read as its value; one it assigned twice, looped over or read is not', () => {
+  const last = (command: string) => { const s = steps(command, '/home/u').at(-1)!; return [s.dir, s.words.join(' ')] }
+  expect(last('W=/wt/a; git -C "$W" status')).toEqual(['/wt/a', 'git status'])
+  expect(last('W=$HOME/wt && cd "${W}/a" && git status')).toEqual(['/home/u/wt/a', 'git status'])
+  expect(last('A=1 B=x; rm -rf "$B/y"')).toEqual(['', 'rm -rf x/y'])
+  expect(last('T="$(mktemp -d)"; git -C "$T" status')).toEqual(['/dev/null/T', 'git status'])
+  for (const command of ['W=/a; W=/b; cd "$W"; git status', 'W=/a; read W; cd "$W"; git status', 'W=/a; for W in b c; do git -C "$W" status', 'if x; then W=/a; else\nW=/b; fi; cd "$W"; git status',
+    '[ -n "$W" ] || W=/a; cd "$W"; git status', 'W=$(cat f); cd "$W"; git status', 'W=$PWD/a; cd b; cd "$W"; git status', 'W="a b"; cd $W; git status', 'W=/a git -C "$W" status']) {
+    expect(last(command)[0], command).toBe(UNKNOWN)
+  }
+  expect(last("git commit -m '$W'")[1]).toBe('git commit -m $W')
 })
 
 test('a step names the files its redirections write, from where the command starts', () => {
