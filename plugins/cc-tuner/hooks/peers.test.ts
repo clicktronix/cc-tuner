@@ -1558,7 +1558,7 @@ test('guard: next to another session a deletion is staged and committed with a n
   m.advance(5)
   const v = await me.bash(r, 'git commit -am m')
   expect(v.decision, 'nothing-is-lost-by-committing-it').toBe('note')
-  for (const part of ['commits the deletion of src/theirs.ts', `pid ${peer.pid}`, 'check it is yours', "src/gen.ts, changed during this session's own calls"]) expect(v.reason).toContain(part)
+  for (const part of ['commits the deletion of src/theirs.ts', "may not be this session's", `pid ${peer.pid}`, "src/gen.ts, changed during this session's own calls"]) expect(v.reason).toContain(part)
   for (const [c, f, then_] of [['rm -rf src/old', 'src/old/f.ts', 'git add src/old'], ['git mv src/d.ts lib/d.ts', 'src/d.ts', 'git add src/d.ts'], ['git rm --cached .env', '.env', 'git status']] as const) {
     if (f === '.env') m.put(`${r}/.env`, 'x')
     await call(me, r, [c], () => (f === '.env' ? m.dirty(r, 'D  .env') : deleteIn(m, r, f)))
@@ -1568,8 +1568,25 @@ test('guard: next to another session a deletion is staged and committed with a n
   }
   const undo = await me.bash(r, 'git restore src/theirs.ts')
   expect(undo.decision, 'undoing-it-stops').toBe('stop')
-  m.end(peer.pid)
-  expect((await me.bash(r, 'git commit src/theirs.ts -m m')).decision, 'no-neighbour-left-to-name').toBe('allow')
+  // The neighbour's new text at a name it deleted, and a deletion beside another file of it: neither passes unnamed.
+  await call(peer, r, ['bash move.sh'], () => { m.dirty(r, 'D  src/new.ts', '?? src/new.ts'); m.put(`${r}/src/new.ts`, 'theirs') })
+  m.advance(5)
+  for (const steps of [['git add -A'], ['git add src/new.ts', then('git commit -m m')]]) {
+    const v2 = await me.bash(r, ...steps)
+    expect([v2.decision, v2.reason?.includes('src/new.ts')], `content-at-a-deleted-name: ${JSON.stringify(steps[0])}`).toEqual(['stop', true])
+  }
+  m.advance(3601)
+  expect((await me.bash(r, 'git add -A')).reason, 'the-stop-names-the-deletions-too').toContain('the deletion of src/theirs.ts')
+  // Changed when the session came, committed by the neighbour, deleted by the session.
+  const q = m.repo('/w/q')
+  m.dirty(q, ' M src/a.ts')
+  await call(peer, q, ['make gen'])
+  await me.bash(q, 'git status')
+  m.status.set(q, [])
+  m.advance(5)
+  await call(me, q, ['git rm src/a.ts'], () => m.dirty(q, 'D  src/a.ts'))
+  m.advance(5)
+  expect((await me.bash(q, 'git commit -m m')).decision, 'its-deletion-of-a-file-that-was-changed-when-it-came').toBe('note')
 })
 
 test('guard: many files changed by one call are its own, read a few hundred to a process', async () => {

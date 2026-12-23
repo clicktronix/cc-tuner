@@ -1838,7 +1838,7 @@ class Guard {
 
   // The files of the step in hand that only the times of the calls show to be this session's, next to another session.
   private beside: string[] = []
-  // The deletions it stages or commits next to another session: whose they are is not known.
+  // The deletions it stages or commits that came before this session or next to another one: whose they are is not known.
   private dropped: string[] = []
 
   // Whether another session that ever wrote in the checkout had a Bash call running at a moment (ms), as its record tells.
@@ -1853,11 +1853,11 @@ class Guard {
   // Whether a changed file is someone else's. This session's own are the paths it edited and, in a checkout no other
   // session writes in, the files whose inode last changed inside one of its own Bash calls; a file already changed when
   // it came never is. Anything changed between its calls (the user, a tool left running, a copy that kept old times) is not.
-  // A deletion has no time and nothing to lose. A step that keeps every file takes it, next to another session with a note;
-  // one that discards takes it in such a checkout when it came after this session did and nothing is left on disk.
+  // A deletion has no time and nothing to lose. A step that keeps every file takes it, with a note when it may not be this
+  // session's; one that discards takes it in such a checkout when it came after this session did and nothing is left on disk.
   // Next to another session such a file is its own only for a step that keeps every file (`keeps`), and only when no call of
   // the other ran then: a background task of the other still can have made it, so the step says so.
-  private async others(at: Where, changed: readonly [string, string, string][], keeps = false): Promise<(f: string) => boolean> {
+  private async others(at: Where, changed: readonly [string, string, string][], keeps = false): Promise<(e: readonly [string, string, string]) => boolean> {
     const top = at[0]
     this.beside = []
     this.dropped = []
@@ -1873,9 +1873,11 @@ class Guard {
     const made = new Set(open.map(([, , f]) => f).filter(f => !owns(edited, f) && within(calls, time(f)) && !taken(Math.floor(time(f)!))))
     // Nothing left on disk either: a file only taken out of the index, or replaced by a directory, still has content.
     const away = (f: string) => times.whole && !f.includes('\n') && time(f) === undefined
-    const gone = new Set(open.filter(e => deleted(e) && (keeps || (!mixed && away(e[2])))).map(([, , f]) => f))
-    if (mixed) [this.beside, this.dropped] = [[...made].filter(f => !gone.has(f)), [...gone]]
-    return f => !owns(mine, f) && !made.has(f) && !gone.has(f)
+    const came = new Set(open.map(([, , f]) => f))
+    if (mixed) this.beside = changed.filter(e => !deleted(e) && made.has(e[2])).map(([, , f]) => f)
+    if (keeps) this.dropped = changed.filter(e => deleted(e) && !owns(mine, e[2]) && (mixed || !came.has(e[2]))).map(([, , f]) => f)
+    // Judged by the entry, not the name: a file taken out of the index and written anew is listed as both.
+    return e => !owns(mine, e[2]) && !(deleted(e) ? keeps || (!mixed && came.has(e[2]) && away(e[2])) || made.has(e[2]) : made.has(e[2]))
   }
 
   // A note that only matters next to a peer: a session alone in its product gets none.
@@ -1892,13 +1894,12 @@ class Guard {
     if (changed === undefined) return undefined
     const theirs = await this.others(at, changed, keeps)
     const reached = changed
+      .filter(e => reach === undefined || reach.some(x => covers(x, e[2])))
       .filter(([x]) => !((kinds === 'tracked' && x === '?') || (kinds === 'untracked' && x !== '?') || (kinds === 'staged' && ' ?'.includes(x))))
-      .map(([, , f]) => f)
-      .filter(f => reach === undefined || reach.some(x => covers(x, f)))
-    const lost = reached.filter(theirs)
-    this.beside = this.beside.filter(f => reached.includes(f))
-    this.dropped = this.dropped.filter(f => reached.includes(f))
-    const loose = into === undefined ? [] : changed.filter(([x, , f]) => x === '?' && theirs(f) && !lost.includes(f)).map(([, , f]) => f)
+    const lost = [...new Set(reached.filter(theirs).map(([, , f]) => f))]
+    this.beside = this.beside.filter(f => reached.some(e => e[2] === f && !deleted(e)))
+    this.dropped = this.dropped.filter(f => reached.some(e => e[2] === f && deleted(e)))
+    const loose = into === undefined ? [] : changed.filter(e => e[0] === '?' && theirs(e) && !lost.includes(e[2])).map(([, , f]) => f)
     if (loose.length === 0) return lost
     const tree = await this.p.tree(top, into!)
     if (tree === undefined) return undefined
@@ -1931,16 +1932,16 @@ class Guard {
     const keeps = verb === 'commit' || verb === 'stage'
     if (!keeps) this.configured(top, label)
     const files = await this.foreign(at, kinds, specs, d, into, keeps)
+    if (this.dropped.length > 0) this.once(`dropped:${top}|${crc32([...this.dropped].sort().join('\n'))}`, `\`${label}\` ${verb}s the deletion of ${listing(this.dropped)}, which may not be this session's; check it is meant.`)
     if (files === undefined) {
       if (keeps) this.inactive = this.unreadable(top)
       else this.unread(top, label, verb)
     } else if (files.length > 0) {
       if (keeps && (await this.peers(at)).length === 0) this.note(`\`${label}\` ${verb}s ${listing(files)}, which this session did not make.`)
       else await this.foreignStop(action, top, files, `\`${label}\` would ${verb} ${listing(files)} in ${top}`)
-    } else if (this.beside.length + this.dropped.length > 0) {
+    } else if (this.beside.length > 0) {
       const [near] = (await this.peers(at)).flatMap(([r, cos]) => cos.filter(([t]) => t === top).map(([, co]) => who(r, co)))
-      if (near !== undefined && this.dropped.length > 0) this.once(`dropped:${top}|${crc32([...this.dropped].sort().join('\n'))}`, `\`${label}\` ${verb}s the deletion of ${listing(this.dropped)}; ${near} works here too, so check it is yours.`)
-      if (near !== undefined && this.beside.length > 0) this.once(`beside:${top}|${crc32([...this.beside].sort().join('\n'))}`, `\`${label}\` ${verb}s ${listing(this.beside)}, changed during this session's own calls; ${near} works here too, so check the diff.`)
+      if (near !== undefined) this.once(`beside:${top}|${crc32([...this.beside].sort().join('\n'))}`, `\`${label}\` ${verb}s ${listing(this.beside)}, changed during this session's own calls; ${near} works here too, so check the diff.`)
     }
   }
 
@@ -2055,7 +2056,7 @@ class Guard {
     const [top, common] = at
     const key = `dirty:${top}|${rel}`
     const changed = owns(this.own(top), rel) || this.now - (this.r.acks[key] ?? 0) < NOTE_TTL ? [] : (await this.p.status(at, [], rel)) ?? []
-    if (changed.length > 0 && (await this.others(at, changed))(rel)) {
+    if (changed.length > 0 && changed.some(await this.others(at, changed))) {
       this.once(key, `${rel} has uncommitted changes this session did not make (${await this.owner(top, [rel])}); read it before overwriting.`)
     }
     for (const [r, cos] of await this.peers(at)) {
