@@ -265,9 +265,9 @@ Notes:
 Direct edits identify a writer. For Bash, the guard infers ownership from a file's `ctime` during
 a saved command interval while no peer is writing. Once a peer has written in the checkout, that holds
 only for staging and committing, and only for a file no peer's call overlaps; a discard asks for direct
-edits. A deletion leaves nothing to lose, so while no peer writes in the checkout, one that came after the
-session did is not questioned, the user's own included; next to a peer, or from before a resume, it is this
-session's when its `rm`, `mv`, `git rm` or `git mv` named the file or its directory. A worktree is this session's from its birth when its own
+edits. A deletion that came after the session did, the user's own included, is staged and committed: nothing is
+lost, and next to a peer a note names the file. A discard may undo it only while no peer writes in the checkout.
+After a resume, earlier deletions are questioned like any change the session did not make. A worktree is this session's from its birth when its own
 `git worktree add` named it, at least by the end of the path. One a script made, or added as a bare `"$DIR"`,
 is judged from the first command run in it: removing it before that, with changed files, stops. An editor save or a peer's background task during a build can look like the
 build's edit, including after resume. Inspect the actual diff before discarding or staging it.

@@ -14,7 +14,7 @@ import type { EngineInterface } from 'claude-code'
 // it was gone is not its own, what its calls change from then on is. `/clear` drops acks, claims and the run record.
 //
 //   {v: 1, session_id, pid, start, seen, claims: {<plan>: {repo, paths}}, acks: {<key>: <epoch>}, kept: [{id, key, top}],
-//    checkouts: {<toplevel>: {repo, expected, writer, paths, gone}}, stashes: [<sha>], runs: [<plan>], calls: [[<ms>, <ms>]], open: [<ms>]}
+//    checkouts: {<toplevel>: {repo, expected, writer, paths}}, stashes: [<sha>], runs: [<plan>], calls: [[<ms>, <ms>]], open: [<ms>]}
 //
 // kept are the shared-resource tasks this process started: /clear leaves them running, and so does a reload of the module.
 // repo is the git common directory, so worktrees of one repository share it. expected is the branch at
@@ -61,8 +61,7 @@ export interface Kept { id: string; key: string; top?: string }
 // `since` and `found`: when the session first touched the checkout and the files already changed then; absent in a
 // record from before them, and where more files were changed than a record holds (FOUND_MAX). `mixed`: another session
 // has written there since, or a live one ever did. `away`: the session was gone (a resume) and has not looked since.
-// `gone`: the files this session's own steps removed or moved away by name.
-interface Checkout { repo: string; expected: string; writer: number | null; paths: string[]; since?: number; found?: string[]; mixed?: boolean; away?: boolean; gone?: string[] }
+interface Checkout { repo: string; expected: string; writer: number | null; paths: string[]; since?: number; found?: string[]; mixed?: boolean; away?: boolean }
 export interface Rec {
   v: 1; session_id: string | null; pid: number; start: string; seen: number
   claims: Record<string, { repo: string; paths: string[] }>; acks: Record<string, number>; kept: Kept[]
@@ -129,7 +128,7 @@ const UNREAD_TOOL = 'cc-tuner: could not read the process list; try again shortl
 // Whether a writer's mark may be a write after this checkout's first touch. Marks are whole seconds: one taken in the
 // second before `since` may belong to a write after it.
 const wroteSince = (them: Checkout, me: Checkout) => them.writer !== null && me.since !== undefined && them.writer >= me.since - 1
-const CTIMES = '{ if stat -f %Fc / >/dev/null; then stat -f "%Fc %N" -- "$@"; else stat -c "%.9Z %n" -- "$@"; fi; } 2>/dev/null; :'
+const CTIMES = '{ if stat -f %Fc / >/dev/null; then stat -f "%Fc %N" -- "$@"; else stat -c "%.9Z %n" -- "$@"; fi; } 2>/dev/null; echo .'
 const CTIMES_MAX = 500
 // Windows of calls in order, those that overlap joined: sessions run calls side by side, and one window says the same.
 const windows = (calls: readonly [number, number][]) => {
@@ -307,22 +306,11 @@ function kills(w: readonly string[]): boolean {
 
 // Whether a step is this command, whatever path names its program.
 const stepIs = (step: Partial<Step>, ...head: string[]) => basename(step.words?.[0] ?? '') === head[0] && head.slice(1).every((x, i) => step.words?.[i + 1] === x)
-// The files a step removes or moves away by a name the guard can read. A substitution leaves nothing of itself in a
-// word, so an empty one is unread too.
-const literal = (x: string) => x !== '' && !/[$`*?[]/.test(x)
-// What a path the shell still expands ends with, whatever the expansion gives: `$ROOT/wt/a` and `~/wt/a` end with `/wt/a`.
-const ending = (x: string) => {
-  const [i, from] = [x.search(/[$`~][^$`~]*$/), x.startsWith('/') ? 0 : -1]
-  const at = i === -1 ? from : x.indexOf('/', i)
-  return at === -1 || x.length - at < 2 ? undefined : x.slice(at)
-}
-function removals(step: Partial<Step>): string[] {
-  const named = (n: number) => operands((step.words ?? []).slice(n))
-  const from = stepIs(step, 'rm') ? named(1) : stepIs(step, 'git', 'rm') ? named(2) : stepIs(step, 'mv') ? named(1).slice(0, -1) : stepIs(step, 'git', 'mv') ? named(2).slice(0, -1) : []
-  return from.filter(literal)
-}
-// A deletion in `git status` that leaves nothing of the file in the index. Whether something is still on disk (taken out of
-// the index only, replaced by a directory) is for the caller to ask.
+// What a path ends with, whatever the shell or a `..` makes of its start: `$ROOT/wt/a`, `~/wt/a/` and `$(pwd)/../wt/a` (a
+// substitution leaves nothing of itself in the word) end with `/wt/a`.
+const ending = (x: string) => /(?:^|[$`~][^/]*|\/\.\.)((?:\/(?!\.\.(?:\/|$))[^/$`~]+)+)\/*$/.exec(x)?.[1]
+// A deletion in `git status`: nothing of the file is left in the index, and committing it loses nothing. Something can still
+// be on disk (a file taken out of the index only, a directory in its place).
 const deleted = ([x, y]: readonly [string, string, string]) => (x === 'D' && y === ' ') || (x === ' ' && y === 'D')
 // What a `git stash` step does: `push` when it names nothing.
 const stashOp = (a: readonly string[]) => (a.length > 0 && !a[0]!.startsWith('-') ? a[0]! : 'push')
@@ -422,7 +410,7 @@ function valid(r: unknown): r is Rec {
     && each(r.claims, c => typeof c.repo === 'string' && strings(c.paths))
     && each(r.checkouts, c => typeof c.repo === 'string' && typeof c.expected === 'string' && (c.writer === null || typeof c.writer === 'number') && strings(c.paths)
       && (c.found === undefined || (strings(c.found) && typeof c.since === 'number')) && (c.mixed === undefined || typeof c.mixed === 'boolean')
-      && (c.away === undefined || typeof c.away === 'boolean') && (c.gone === undefined || strings(c.gone)))
+      && (c.away === undefined || typeof c.away === 'boolean'))
     && (r.calls === undefined || (Array.isArray(r.calls) && r.calls.every(c => Array.isArray(c) && c.length === 2 && c.every(n => typeof n === 'number'))))
     && (r.open === undefined || (Array.isArray(r.open) && r.open.every(n => typeof n === 'number')))
     && (r.stashes === undefined || strings(r.stashes)) && (r.run === undefined || typeof r.run === 'string') && (r.runs === undefined || strings(r.runs))
@@ -482,13 +470,17 @@ export class Peers {
   ms() { return this.w.now() }
 
   // The inode change time in ms of each path that exists: unlike the modification time, no tool can set it back. One
-  // process reads hundreds: a process per file outlives the limit of `run` at about a thousand.
-  async ctimes(paths: readonly string[]): Promise<Map<string, number>> {
-    const times = new Map<string, number>()
+  // process reads hundreds: a process per file outlives the limit of `run` at about a thousand. `whole` is false when an
+  // answer did not come to its end: then a path without a time may exist.
+  async ctimes(paths: readonly string[]): Promise<Map<string, number> & { whole: boolean }> {
+    const times = Object.assign(new Map<string, number>(), { whole: true })
     for (let i = 0; i < paths.length; i += CTIMES_MAX) {
       const r = await this.run(['/bin/sh', '-c', CTIMES, 'sh', ...paths.slice(i, i + CTIMES_MAX)]).catch(() => undefined)
       // What follows the last newline is empty, or a line cut off.
-      for (const line of r?.stdout.split('\n').slice(0, -1) ?? []) {
+      const lines = r?.stdout.split('\n').slice(0, -1) ?? []
+      if (lines[lines.length - 1] === '.') lines.pop()
+      else times.whole = false
+      for (const line of lines) {
         const at = line.indexOf(' ')
         if (Number.isFinite(Number(line.slice(0, at)))) times.set(line.slice(at + 1), Number(line.slice(0, at)) * 1000)
       }
@@ -957,17 +949,17 @@ export class Peers {
       const times = await this.ctimes(tops.map(t => join(t, '.git')))
       const made = tops.filter(t => within([call], times.get(join(t, '.git'))))
       const args = steps.flatMap(p => operands(p.st.words!.slice(3)).map(x => [p.d, x] as const))
-      const names = await Promise.all(args.filter(([, x]) => literal(x)).map(([d, x]) => this.real(join(d, x))))
+      const names = await Promise.all(args.map(([d, x]) => this.real(join(d, x))))
       const ends = args.flatMap(([, x]) => ending(x) ?? [])
       for (const t of made.filter(t => names.includes(t) || ends.some(e => t.endsWith(e)))) r.checkouts[t] = { repo: common, expected: await this.branch(t), writer: null, paths: [], since: Math.floor(call[0] / 1000), found: [] }
     }
   }
 
-  // The changed files of a checkout the session neither edited, nor removed by name, nor changed during one of `calls`.
+  // The changed files of a checkout the session neither edited nor changed during one of `calls`.
   private async strangers(at: Where, co: Checkout, calls: readonly [number, number][]): Promise<string[] | undefined> {
     const changed = await this.status(at, [])
     const times = await this.ctimes((changed ?? []).map(([, , f]) => join(at[0], f)))
-    return changed?.filter(e => !owns(co.paths, e[2]) && !(deleted(e) && (co.gone ?? []).some(g => covers(g, e[2]))) && !within(calls, times.get(join(at[0], e[2])))).map(([, , f]) => f)
+    return changed?.filter(e => !owns(co.paths, e[2]) && !within(calls, times.get(join(at[0], e[2])))).map(([, , f]) => f)
   }
 
   // --- peers --------------------------------------------------------------------------------------------
@@ -1395,9 +1387,10 @@ export class Peers {
       const writing: Checkout[] = []
       const stash = (top: string) => this.git(top, 'rev-parse', '--verify', '--quiet', 'refs/stash').catch(() => undefined)
       if (verdict.decision !== 'stop') {
-        for (const { st, at, d, writes, switch: sw } of plan) {
+        for (const { st, at, writes, lost, switch: sw } of plan) {
           // A step in a directory nobody can read may write in the checkout of the cwd: neighbours there must know.
-          if (ev.phase === 'before' && writes && (at ?? here) !== undefined) writing.push(r.checkouts[(at ?? here)![0]]!)
+          const in_ = at ?? (lost === undefined ? undefined : here)
+          if (ev.phase === 'before' && writes && in_ !== undefined) writing.push(r.checkouts[in_[0]]!)
           if (at === undefined) continue
           if (ev.phase === 'before' && sw) seen[at[0]] = await this.branch(at[0])
           // A stash entry this session's own call makes is its own: the newest one before and after the call tell.
@@ -1405,13 +1398,6 @@ export class Peers {
           const had = ev.seen?.[STASH + at[0]]
           const made = ev.phase === 'after' && ev.ok !== false && had !== undefined && stashes(st) ? await stash(at[0]) : undefined
           if (made !== undefined && made !== had) r.stashes = [...(r.stashes ?? []).filter(x => x !== made), made].slice(-STASHES)
-          if (ev.phase === 'after' && ev.ok !== false && ev.tool === 'Bash') {
-            const named = await Promise.all(removals(st).map(x => this.real(join(d, x))))
-            const left = await Promise.all(named.map(p => this.w.stat(p)))
-            const gone = named.filter((_, i) => left[i] === undefined).map(p => relpath(p, at[0])).filter(f => f !== '.' && !f.startsWith('..'))
-            const checkout = r.checkouts[at[0]]!
-            if (gone.length > 0) checkout.gone = [...new Set([...checkout.gone ?? [], ...gone])].slice(-FOUND_MAX)
-          }
         }
         if (ev.phase === 'before' && ev.tool !== undefined && EDITS.has(ev.tool) && co !== undefined) writing.push(co)
         if (ev.phase === 'after' && ev.tool !== undefined && EDITS.has(ev.tool) && ev.ok !== false && target !== undefined && here !== undefined && co !== undefined) {
@@ -1471,7 +1457,7 @@ export class Peers {
       const mine = r.checkouts[top]
       const writer = Math.max(mine?.writer ?? -1, c.writer ?? -1)
       const mixed = c.mixed === true || mine?.mixed === true
-      r.checkouts[top] = { ...c, writer: writer < 0 ? null : writer, paths: [...new Set([...c.paths, ...mine?.paths ?? []])], gone: [...new Set([...c.gone ?? [], ...mine?.gone ?? []])], ...(mixed && { mixed }), away: true }
+      r.checkouts[top] = { ...c, writer: writer < 0 ? null : writer, paths: [...new Set([...c.paths, ...mine?.paths ?? []])], ...(mixed && { mixed }), away: true }
     }
     r.stashes = [...(tomb[1].stashes ?? []), ...(r.stashes ?? [])].slice(-STASHES)
     Object.assign(r.claims, tomb[1].claims)
@@ -1501,7 +1487,11 @@ export class Peers {
     if (r === undefined || r.exitCode !== 0) return undefined
     let found: [string, string, string][] = []
     for (const e of r.stdout.split('\0')) if (e.length > 3) found.push([e[0]!, e[1]!, e.slice(3)])
-    for (const p of staged) found = [...found.filter(e => e[2] !== p), [found.some(e => e[2] === p && deleted(e)) ? 'D' : 'A', ' ', p]]
+    // A name staged earlier in the command: the changes at or under it as staged, or a file status does not list.
+    for (const p of staged) {
+      const under = (e: readonly string[]) => covers(p, e[2]!)
+      found = found.some(under) ? found.map(e => (under(e) ? [deleted(e) ? 'D' : 'A', ' ', e[2]] : e)) : [...found, ['A', ' ', p]]
+    }
     return found
   }
 
@@ -1848,6 +1838,8 @@ class Guard {
 
   // The files of the step in hand that only the times of the calls show to be this session's, next to another session.
   private beside: string[] = []
+  // The deletions it stages or commits next to another session: whose they are is not known.
+  private dropped: string[] = []
 
   // Whether another session that ever wrote in the checkout had a Bash call running at a moment (ms), as its record tells.
   // A record that cannot tell counts as running: one from before `open` up to an hour past its last mark, one whose oldest
@@ -1861,13 +1853,14 @@ class Guard {
   // Whether a changed file is someone else's. This session's own are the paths it edited and, in a checkout no other
   // session writes in, the files whose inode last changed inside one of its own Bash calls; a file already changed when
   // it came never is. Anything changed between its calls (the user, a tool left running, a copy that kept old times) is not.
-  // A deletion has no time, and no content to lose: in such a checkout one that came after this session did is not
-  // questioned, and next to another session it is this session's only when a step of its own named the file.
+  // A deletion has no time and nothing to lose. A step that keeps every file takes it, next to another session with a note;
+  // one that discards takes it in such a checkout when it came after this session did and nothing is left on disk.
   // Next to another session such a file is its own only for a step that keeps every file (`keeps`), and only when no call of
   // the other ran then: a background task of the other still can have made it, so the step says so.
   private async others(at: Where, changed: readonly [string, string, string][], keeps = false): Promise<(f: string) => boolean> {
     const top = at[0]
     this.beside = []
+    this.dropped = []
     const co = this.r.checkouts[top]
     const [mine, found] = [this.own(top), co?.found]
     const edited = [...this.recs].filter(([n]) => n !== this.name).flatMap(([, r]) => r.checkouts[top]?.paths ?? [])
@@ -1875,13 +1868,13 @@ class Guard {
     const calls = mixed && !keeps ? [] : this.r.calls ?? []
     const taken = mixed ? this.running(top) : () => false
     const open = changed.filter(([, , f]) => !owns(mine, f) && found !== undefined && !owns(found, f))
-    const named = changed.filter(e => deleted(e) && (co?.gone ?? []).some(g => covers(g, e[2])))
-    const times = await this.p.ctimes([...new Set([...open, ...named].map(([, , f]) => join(top, f)))])
+    const times = await this.p.ctimes(open.map(([, , f]) => join(top, f)))
     const time = (f: string) => times.get(join(top, f))
     const made = new Set(open.map(([, , f]) => f).filter(f => !owns(edited, f) && within(calls, time(f)) && !taken(Math.floor(time(f)!))))
-    if (mixed) this.beside = [...made]
-    // Gone is what has nothing left on disk either: a file only taken out of the index, or replaced by a directory, has.
-    const gone = new Set([...named, ...mixed ? [] : open.filter(deleted)].map(([, , f]) => f).filter(f => time(f) === undefined))
+    // Nothing left on disk either: a file only taken out of the index, or replaced by a directory, still has content.
+    const away = (f: string) => times.whole && !f.includes('\n') && time(f) === undefined
+    const gone = new Set(open.filter(e => deleted(e) && (keeps || (!mixed && away(e[2])))).map(([, , f]) => f))
+    if (mixed) [this.beside, this.dropped] = [[...made].filter(f => !gone.has(f)), [...gone]]
     return f => !owns(mine, f) && !made.has(f) && !gone.has(f)
   }
 
@@ -1904,6 +1897,7 @@ class Guard {
       .filter(f => reach === undefined || reach.some(x => covers(x, f)))
     const lost = reached.filter(theirs)
     this.beside = this.beside.filter(f => reached.includes(f))
+    this.dropped = this.dropped.filter(f => reached.includes(f))
     const loose = into === undefined ? [] : changed.filter(([x, , f]) => x === '?' && theirs(f) && !lost.includes(f)).map(([, , f]) => f)
     if (loose.length === 0) return lost
     const tree = await this.p.tree(top, into!)
@@ -1943,9 +1937,10 @@ class Guard {
     } else if (files.length > 0) {
       if (keeps && (await this.peers(at)).length === 0) this.note(`\`${label}\` ${verb}s ${listing(files)}, which this session did not make.`)
       else await this.foreignStop(action, top, files, `\`${label}\` would ${verb} ${listing(files)} in ${top}`)
-    } else if (this.beside.length > 0) {
+    } else if (this.beside.length + this.dropped.length > 0) {
       const [near] = (await this.peers(at)).flatMap(([r, cos]) => cos.filter(([t]) => t === top).map(([, co]) => who(r, co)))
-      if (near !== undefined) this.once(`beside:${top}|${crc32([...this.beside].sort().join('\n'))}`, `\`${label}\` ${verb}s ${listing(this.beside)}, changed during this session's own calls; ${near} works here too, so check the diff.`)
+      if (near !== undefined && this.dropped.length > 0) this.once(`dropped:${top}|${crc32([...this.dropped].sort().join('\n'))}`, `\`${label}\` ${verb}s the deletion of ${listing(this.dropped)}; ${near} works here too, so check it is yours.`)
+      if (near !== undefined && this.beside.length > 0) this.once(`beside:${top}|${crc32([...this.beside].sort().join('\n'))}`, `\`${label}\` ${verb}s ${listing(this.beside)}, changed during this session's own calls; ${near} works here too, so check the diff.`)
     }
   }
 

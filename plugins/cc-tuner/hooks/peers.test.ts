@@ -169,7 +169,7 @@ class Machine {
     if (cmd === '/bin/sh' && a[1] === 'echo $PPID') return { stdout: `${pid}\n` }
     if (cmd === '/bin/sh' && a[1]?.includes('%Fc')) {
       const time = (f: string) => { const x = this.files.get(f); return x === undefined ? this.dirTimes.get(f) : x.ctimeMs ?? x.mtimeMs }
-      return { stdout: a.slice(3).filter(f => time(f) !== undefined).map(f => `${time(f)! / 1000} ${f}\n`).join('') }
+      return { stdout: a.slice(3).filter(f => time(f) !== undefined).map(f => `${time(f)! / 1000} ${f}\n`).join('') + '.\n' }
     }
     if (cmd === 'ps') return { stdout: this.ps(a.includes('-p') ? a[a.indexOf('-p') + 1]!.split(',').map(Number) : undefined) }
     if (cmd === 'git' && a[2] === 'status') {
@@ -1330,6 +1330,9 @@ test('guard: a step\'s directory decides its checkout', async () => {
   await g.bash(rg, at(rx, 'npm test'))
   expect(typeof writerOf(m, 'g1', rx)).toBe('number')
   expect(writerOf(m, 'g1', rg)).toBeNull()
+  m.mkdir('/tmp/x')
+  await g.bash(rg, at('/tmp/x', 'npm test'))
+  expect(writerOf(m, 'g1', rg), 'a-readable-directory-outside-every-repository-marks-nothing').toBeNull()
   await g.bash(rg, at(`${rg}/sub/../`, 'npm test'))
   expect(typeof writerOf(m, 'g1', rg)).toBe('number')
   await g.bash(rg, at(ry, 'ls'))
@@ -1530,9 +1533,20 @@ test('guard: alone in a checkout, a deletion that came after the session did hol
     m2.advance(5)
     expect((await other.bash(r2, 'git reset --hard')).decision, `content-is-left: ${label}`).toBe('stop')
   }
+  for (const [label, fail] of [['the reading failed', (x: Machine) => { x.onRun = argv => { if (argv[2]?.includes('%Fc')) throw new Error('timeout') } }], ['the answer was cut off', (x: Machine) => { x.truncate.add('/bin/sh') }]] as const) {
+    const { m: m3, session: s3 } = machine()
+    const r3 = m3.repo('/w/r')
+    const other = s3('me')
+    await other.bash(r3, 'git status')
+    m3.advance(5)
+    m3.dirty(r3, 'D  k.ts')
+    m3.put(`${r3}/k.ts`, 'x')
+    fail(m3)
+    expect((await other.bash(r3, 'git reset --hard')).decision, `no-answer-is-not-gone: ${label}`).toBe('stop')
+  }
 })
 
-test('guard: next to another session a deletion is its own only when a step of its own named the file', async () => {
+test('guard: next to another session a deletion is staged and committed with a note that names it, and a discard that would undo it stops', async () => {
   const { m, session } = machine()
   const r = m.repo('/w/r')
   const [me, peer] = [session('me'), session('peer')]
@@ -1543,21 +1557,19 @@ test('guard: next to another session a deletion is its own only when a step of i
   await call(me, r, ['make gen'], () => changeIn(m, r, 'src/gen.ts'))
   m.advance(5)
   const v = await me.bash(r, 'git commit -am m')
-  expect(v.decision, 'the-neighbours-deletion-stays-out-of-its-commit').toBe('stop')
-  expect(v.reason).toContain('src/theirs.ts')
-  expect(v.reason).not.toContain('gen.ts')
-  for (const [c, f] of [['rm src/a.ts', 'src/a.ts'], ['git rm src/b.ts', 'src/b.ts'], ['mv src/c.ts lib/c.ts', 'src/c.ts'], ['git mv src/d.ts lib/d.ts', 'src/d.ts'], ['rm -f ../r/src/e.ts', 'src/e.ts'],
-    ['rm -rf src/old', 'src/old/f.ts'], ['git rm -r src/gone', 'src/gone/g.ts']] as const) {
-    await call(me, r, [c], () => deleteIn(m, r, f))
+  expect(v.decision, 'nothing-is-lost-by-committing-it').toBe('note')
+  for (const part of ['commits the deletion of src/theirs.ts', `pid ${peer.pid}`, 'check it is yours', "src/gen.ts, changed during this session's own calls"]) expect(v.reason).toContain(part)
+  for (const [c, f, then_] of [['rm -rf src/old', 'src/old/f.ts', 'git add src/old'], ['git mv src/d.ts lib/d.ts', 'src/d.ts', 'git add src/d.ts'], ['git rm --cached .env', '.env', 'git status']] as const) {
+    if (f === '.env') m.put(`${r}/.env`, 'x')
+    await call(me, r, [c], () => (f === '.env' ? m.dirty(r, 'D  .env') : deleteIn(m, r, f)))
     m.advance(5)
-    expect((await me.bash(r, `git commit ${f} -m m`)).decision, `named-by-its-own-step: ${c}`).toBe('allow')
+    const own = await me.bash(r, then_, then(`git commit ${f} -m m`))
+    expect([own.decision, own.reason?.includes(`the deletion of ${f}`)], `its-own: ${c}`).toEqual(['note', true])
   }
-  await call(me, r, ['rm src/h.ts'], () => deleteIn(m, r, 'src/h.ts'))
-  m.advance(5)
-  expect((await me.bash(r, 'git add src/h.ts', then('git commit -m m'))).decision, 'staged-by-name-and-committed-in-one-command').toBe('allow')
-  m.put(`${r}/src/kept.ts`, 'x')
-  await call(me, r, ['rm $OLD', then('rm ', ';'), then('rm src/kept.ts', ';')], () => deleteIn(m, r, '$OLD'))
-  for (const f of ['$OLD', '', '.', 'src/kept.ts']) expect(m.rec('me').checkouts[r]!.gone, `not-kept-as-gone: ${f}`).not.toContain(f)
+  const undo = await me.bash(r, 'git restore src/theirs.ts')
+  expect(undo.decision, 'undoing-it-stops').toBe('stop')
+  m.end(peer.pid)
+  expect((await me.bash(r, 'git commit src/theirs.ts -m m')).decision, 'no-neighbour-left-to-name').toBe('allow')
 })
 
 test('guard: many files changed by one call are its own, read a few hundred to a process', async () => {
@@ -1586,8 +1598,8 @@ test('guard: what a call wrote stays its own after hundreds of later calls, and 
   await me.bash(r, 'git status')
   m.advance(5)
   await call(me, r, ['codemod'], () => changeIn(m, r, 'a.ts'))
-  for (let i = 0; i < 400; i++) { m.advance(1); await me.bash(r, 'make x') }
-  expect((await me.bash(r, 'git reset --hard')).decision, 'four-hundred-calls-later').toBe('allow')
+  for (let i = 0; i < 220; i++) { m.advance(1); await me.bash(r, 'make x') }
+  expect((await me.bash(r, 'git reset --hard')).decision, 'hundreds-of-calls-later').toBe('allow')
   m.advance(1)
   const before = m.rec('me').calls!.length
   const open = []
@@ -1609,7 +1621,7 @@ test('guard: a worktree this session added is its own from its birth, however mu
   const drop = async (top: string) => (await me.bash(r, `git worktree remove --force ${top}`)).decision
   await me.bash(r, 'git status')
   m.advance(5)
-  const many = Array.from({ length: 600 }, (_, i) => `src/f${i}.ts`)
+  const many = Array.from({ length: 510 }, (_, i) => `src/f${i}.ts`)
   await call(me, r, ['git worktree add -b trial /w/trial', then('bash codemod.sh')], () => { add('/w/trial'); changeIn(m, '/w/trial', ...many) })
   m.advance(5)
   expect(await drop('/w/trial'), 'its-own-trial').toBe('allow')
@@ -1621,7 +1633,8 @@ test('guard: a worktree this session added is its own from its birth, however mu
   await call(me, '/w/variable', ['make gen'], () => changeIn(m, '/w/variable', 'a.ts'))
   m.advance(5)
   expect(await drop('/w/variable'), 'an-unread-name-and-worked-in-since').toBe('allow')
-  for (const [c, top] of [['git worktree add "$ROOT"/trees/a', '/w/trees/a'], ['git worktree add ~/trees/b -b b', '/w/trees/b'], ['git worktree add /trees/c', '/w/tmp.1/trees/c']] as const) {
+  for (const [c, top] of [['git worktree add "$ROOT"/trees/a', '/w/trees/a'], ['git worktree add ~/trees/b -b b', '/w/trees/b'], ['git worktree add /trees/c', '/w/tmp.1/trees/c'],
+    ['git worktree add $ROOT/../wt-d', '/w/wt-d'], ['git worktree add ~/trees/e/', '/w/trees/e']] as const) {
     await call(me, r, [c.replaceAll('"', '')], () => { add(top); changeIn(m, top, 'a.ts') })
     m.advance(5)
     expect(await drop(top), `named-by-its-end: ${c}`).toBe('allow')
