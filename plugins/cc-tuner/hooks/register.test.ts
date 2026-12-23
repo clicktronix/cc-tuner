@@ -664,7 +664,7 @@ test('solo: a /clear, a resume or a logout drops a note that was not delivered',
   expect(await note(), 'ended-after-the-clear').toBeUndefined()
 })
 
-interface Step { words: string[]; dir: string; op: string; writes: boolean; assumed?: boolean; outputs?: string[] }
+interface Step { words: string[]; dir: string; op: string; writes: boolean; assumed?: boolean }
 
 // One step as the test reads it: "<dir> <op> <words>", `>` after a step that writes a file.
 const show = (s: Step) => `${s.dir || '.'} ${s.op || '-'} ${s.words.join(' ')}${s.writes ? ' >' : ''}`
@@ -733,20 +733,6 @@ test('the guard reads each command as steps that keep their directory and operat
   for (const [command, expected] of COMMANDS) expect(steps(command).map(show), command).toEqual(expected as unknown as string[])
 })
 
-test('a step keeps the git configuration given to its command as data: -c and --config-env pairs, GIT_CONFIG* assignments', () => {
-  const config = (command: string) => steps(command).at(-1)?.config
-  expect(config('git -c submodule.recurse=true reset --hard')).toEqual(['submodule.recurse=true'])
-  expect(config('git -c a=b --no-pager -c c=d -C x reset --hard')).toEqual(['a=b', 'c=d'])
-  expect(config('git --config-env=a=VAR reset --hard')).toEqual(['a=VAR'])
-  expect(config('git --config-env a=VAR reset --hard')).toEqual(['a=VAR'])
-  expect(config('GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=k GIT_CONFIG_VALUE_0=v git reset --hard')).toEqual(['GIT_CONFIG_COUNT=1', 'GIT_CONFIG_KEY_0=k', 'GIT_CONFIG_VALUE_0=v'])
-  expect(config("env GIT_CONFIG_PARAMETERS='x' git reset --hard")).toEqual(['GIT_CONFIG_PARAMETERS=x'])
-  expect(config('GIT_CONFIG_COUNT=1 timeout 5 git reset --hard')).toEqual(['GIT_CONFIG_COUNT=1'])
-  expect(config("GIT_CONFIG_COUNT=1 bash -c 'git -c a=b reset --hard'")).toEqual(['GIT_CONFIG_COUNT=1', 'a=b'])
-  expect(config('GIT_CONFIG_GLOBAL=/x git reset --hard')).toEqual(['GIT_CONFIG_GLOBAL=/x'])
-  for (const command of ['git reset --hard', 'FOO=1 git reset --hard', 'env FOO=1 git reset --hard', 'git -C x reset --hard']) expect(config(command), command).toBeUndefined()
-})
-
 test('a step whose git is pointed at another repository runs in a directory nobody can tell', () => {
   for (const command of ['git --git-dir=/o/.git reset --hard', 'git --git-dir /o/.git reset --hard', 'git --work-tree=/o reset --hard', 'git --work-tree /o reset --hard',
     'GIT_DIR=/o/.git git reset --hard', 'GIT_WORK_TREE=/o git reset --hard', 'env GIT_DIR=/o/.git git reset --hard', "GIT_DIR=/o/.git bash -c 'git reset --hard'"]) {
@@ -807,17 +793,6 @@ test('a cd to the home directory or under the directory the shell is in is read;
     expect(dir(command), command).toBe(UNKNOWN)
   }
   expect(dir('cd ~/proj && git add .', ''), 'no-home-no-directory').toBe(UNKNOWN)
-})
-
-test('a step names the files its redirections write, from where the command starts', () => {
-  const outputs = (command: string) => steps(command, '/home/u').map(s => s.outputs)
-  expect(outputs('echo x > a.txt')).toEqual([['a.txt']])
-  expect(outputs('cd sub && echo x >> b.txt && cat c > /abs/d 2> err.log')).toEqual([['sub/b.txt'], ['/abs/d', 'sub/err.log']])
-  expect(outputs('echo x > ~/n.txt; echo y &> all.log')).toEqual([['/home/u/n.txt'], ['all.log']])
-  expect(outputs("bash -c 'echo x > in.txt' > out.txt")).toEqual([['in.txt', 'out.txt']])
-  for (const command of ['echo x > /dev/null', 'echo x 2>&1', 'cat < in.txt', 'echo x > "$F"', 'echo x > $(mktemp)', 'cd "$D" && echo x > rel.txt', 'git log']) {
-    expect(outputs(command).at(-1), `no-file-named: ${command}`).toBeUndefined()
-  }
 })
 
 test('a cd whose steps are joined to it with && keeps its directory, and one in its own subshell or pipeline moves nothing', () => {

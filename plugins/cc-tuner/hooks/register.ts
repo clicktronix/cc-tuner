@@ -166,8 +166,7 @@ const TEMPLATE = /\.(example|sample|template|dist|schema|md)$/
 // text. Comments, quoted heredoc bodies and other redirections drop out.
 // Each command also keeps the directory it runs in (`dir`, relative to where the text starts or
 // absolute) and the operator that joins it to the command before it (`op`: `&&`, `||`, `;` or `|`,
-// empty for the first), the files its redirections write (`outputs`, read from where the text starts; `writes` when
-// there is one) and whether its standard output goes to a file (`out`, /dev/null included). A `cd` moves the
+// empty for the first), whether a redirection of it writes a file (`writes`) and whether its standard output goes to a file (`out`, /dev/null included). A `cd` moves the
 // commands after it. Those joined to it by `&&` run only if it succeeded; any other (after `;`, a newline, `||`, or
 // once the chain ended) is `assumed` to be there: the guard checks that the directory exists. A `cd` whose target
 // cannot be read (a variable other than HOME and PWD, a substitution, `-`, `~user`) leaves the directory unknown
@@ -176,7 +175,7 @@ const TEMPLATE = /\.(example|sample|template|dist|schema|md)$/
 // failure does not fail the command around it.
 interface Simple {
   words: string[]; inputs: string[]; dir: string; op: string; writes: boolean; scope: number
-  assumed: boolean; out: boolean; outputs: string[]
+  assumed: boolean; out: boolean
 }
 let scopes = 0
 const METACHARS = ' \t\n;&|()<>'
@@ -205,7 +204,7 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
   let loose = loosely
   let op = first
   let scope = top
-  const fresh = (): Simple => ({ words: [], inputs: [], dir, op, writes: false, scope, assumed: loose, out: false, outputs: [] })
+  const fresh = (): Simple => ({ words: [], inputs: [], dir, op, writes: false, scope, assumed: loose, out: false })
 
   // A command list from i; nested, it stops after the `)` that closes its $(.
   function list(nested: boolean) {
@@ -217,8 +216,6 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
       let to: string | undefined
       if (current.words.length > 0 || current.inputs.length > 0) {
         Object.assign(current, { dir, op, assumed: loose && dir !== UNKNOWN && dir !== '' })
-        // A file a redirection writes is named from where the text starts, like `dir`; one nobody can place is left out.
-        current.outputs = current.outputs.flatMap(o => { const p = at(dir, o); return p === UNKNOWN ? [] : [p] })
         found.push(current)
         const k = lead(current.words)
         moves = current.words[k] === 'cd'
@@ -351,8 +348,6 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
     if (op !== '<>' && (fd === undefined || fd === '1')) current.out = true
     if (target === '/dev/null') return
     current.writes = true
-    const file = placed(target, home)
-    if (file !== undefined) current.outputs.push(file)
   }
 
   // The heredoc bodies that start after a newline; unquoted ones expand like double quotes.
@@ -471,20 +466,15 @@ const XARGS_VALUED = new Set(['-n', '-I', '-J', '-L', '-P', '-d', '-E', '-s', '-
 const LAUNCHERS = new Map<string, { valued: string[]; lead: number }>([
   ['timeout', { valued: ['-s', '-k'], lead: 1 }], ['nice', { valued: ['-n'], lead: 0 }], ['nohup', { valued: [], lead: 0 }],
 ])
-// Configuration a command is given for itself: its `-c` pairs, `--config-env` pairs and GIT_CONFIG* assignments. They
-// stay on the step as data, because they can change what git reaches (`submodule.recurse`) and the guard reads none.
-const GIT_CONFIG_ENV = /^GIT_CONFIG\w*=/
 // What points git at another repository or index than its directory's. It stays on the step as data, and the step runs
 // where nobody can tell, whatever `cd` follows.
 const GIT_PLACE_ENV = /^GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE)=/
 const GIT_PLACE = new Set(['--git-dir', '--work-tree'])
 
 function unwrap(simple: Simple, home = ''): Step[] {
-  const config: string[] = []
   const place: string[] = []
   const peel = (ws: string[]) => {
     const n = lead(ws)
-    config.push(...ws.slice(0, n).filter(w => GIT_CONFIG_ENV.test(w)))
     place.push(...ws.slice(0, n).filter(w => GIT_PLACE_ENV.test(w)))
     return n
   }
@@ -502,7 +492,6 @@ function unwrap(simple: Simple, home = ''): Step[] {
       let k = 0
       for (; k < args.length && (args[k]!.startsWith('-') || ASSIGNMENT.test(args[k]!)); k++) {
         if (args[k] === '-S' || args[k]!.startsWith('--split-string')) break
-        if (GIT_CONFIG_ENV.test(args[k]!)) config.push(args[k]!)
         if (GIT_PLACE_ENV.test(args[k]!)) place.push(args[k]!)
         if (args[k] === '-C') into(args[++k])
         else if (args[k] === '-u' || args[k] === '-P') k++
@@ -533,18 +522,15 @@ function unwrap(simple: Simple, home = ''): Step[] {
       const text = shellText(name, args)
       if (text === undefined) break
       const inner = commands(text, dir, simple.op, simple.scope, home, simple.assumed).flatMap(s => unwrap(s, home))
-      const outputs = (step: Step) => [...step.outputs ?? [], ...simple.outputs]
       return inner.map(step => ({
-        ...step, writes: step.writes || simple.writes, ...(outputs(step).length > 0 ? { outputs: outputs(step) } : {}), ...(heavy ? { heavy } : {}),
-        ...(config.length > 0 ? { config: [...config, ...step.config ?? []] } : {}),
+        ...step, writes: step.writes || simple.writes, ...(heavy ? { heavy } : {}),
         ...(place.length > 0 ? { place: [...place, ...step.place ?? []], dir: UNKNOWN } : {}),
       }))
     } else if (name === 'git') {
       let k = 0
       for (; k < args.length && args[k]!.startsWith('-'); k++) {
         if (args[k] === '-C') into(args[++k])
-        else if (args[k] === '-c' || args[k] === '--config-env') config.push(args[++k] ?? '')
-        else if (args[k]!.startsWith('--config-env=')) config.push(args[k]!.slice('--config-env='.length))
+        else if (args[k] === '-c' || args[k] === '--config-env') k++
         else if (GIT_PLACE.has(args[k]!.split('=')[0]!)) place.push(args[k]!.includes('=') ? args[k]! : `${args[k]}=${args[++k] ?? ''}`)
       }
       words = ['git', ...args.slice(k)]
@@ -558,8 +544,8 @@ function unwrap(simple: Simple, home = ''): Step[] {
   const assumed = dir !== UNKNOWN && (simple.assumed || GLOB.test(dir))
   return words.length === 0 ? [] : [{
     words, dir: place.length > 0 ? UNKNOWN : dir, op: simple.op, writes: simple.writes, scope: simple.scope,
-    ...(config.length > 0 ? { config } : {}), ...(place.length > 0 ? { place } : {}),
-    ...(assumed && place.length === 0 ? { assumed: true } : {}), ...(simple.outputs.length > 0 ? { outputs: simple.outputs } : {}),
+    ...(place.length > 0 ? { place } : {}),
+    ...(assumed && place.length === 0 ? { assumed: true } : {}),
     ...(heavy ? { heavy } : {}),
   }]
 }

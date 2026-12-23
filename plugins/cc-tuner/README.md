@@ -233,8 +233,8 @@ Notes:
 - With no peer in the checkout: files a staging or committing step takes that this session did not make.
 - With one, once an hour for the same files: files such a step takes that only the times of the calls show to be this
   session's.
-- An edit of a changed file this session did not make; an edit, `>` or `rm` on a file a peer edited; an edit
-  where a peer writes or of a path it claimed; a branch switch where a peer's cwd is.
+- An edit of a changed file this session did not make; an edit where a peer
+  writes or of a path it claimed; a branch switch where a peer's cwd is.
 - With a live peer: a git, `gh` or `rm -r` step whose directory or operand the guard cannot read.
 - Once a session, `the peers guard is inactive (…)`: it failed, or could not read the process list or a
   checkout.
@@ -287,6 +287,7 @@ Known limits:
 - Removing a checkout does not look at its ignored files (an `.env`) or its unpushed commits.
 - A directory or an operand named by a variable or a substitution can be a checkout no session of the product was in; a
   loss there is not seen.
+- A discard given `submodule.recurse` or `core.worktree` for itself (`git -c`) is judged as if it were not.
 - Liveness is cached for a minute; a session idle for 8 h blocks only through its uncommitted files. Past 500
   files already changed at a first touch, only edited files are a session's own.
 

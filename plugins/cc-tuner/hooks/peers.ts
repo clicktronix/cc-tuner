@@ -44,12 +44,11 @@ export const UNKNOWN = '\0'
 export const ADDED = '$@'
 export const GLOB = /[*?[{]/
 // op joins a step to the one before it: `&&`, `||`, `;` or `|`, empty for the first.
-// config: git configuration the step gives itself; place: what points its git at another repository or index.
-// assumed: `dir` holds only if a `cd` the step does not wait on succeeded; outputs: the files its redirections write,
-// named from the cwd; heavy: heavy.sh starts it, in one of the machine's slots.
+// place: what points its git at another repository or index.
+// assumed: `dir` holds only if a `cd` the step does not wait on succeeded; heavy: heavy.sh starts it, in one of the machine's slots.
 export interface Step {
-  words: string[]; dir: string; op: string; writes: boolean; scope?: number; config?: string[]; place?: string[]
-  assumed?: boolean; outputs?: string[]; heavy?: boolean
+  words: string[]; dir: string; op: string; writes: boolean; scope?: number; place?: string[]
+  assumed?: boolean; heavy?: boolean
 }
 export interface Event {
   session_id?: string; phase: 'before' | 'after' | 'start'; tool?: string; cwd: string
@@ -186,8 +185,6 @@ const OPAQUE = new Set(['sudo', 'doas', 'su', 'eval', 'watch', 'bash', 'sh', 'zs
 const NAMES_A_COMMAND = /(^|[\s/])(git|gh|kill|pkill|killall)(\s|$)/
 const WRITING_ARGS = new Set(['-delete', '-exec', '-execdir', '-ok', '-okdir'])
 const VALUED = new Set(['-t', '--subject', '-b', '--body', '-F', '--body-file', '-R', '--repo', '-A', '--author-email', '--match-head-commit'])
-// Configuration that cannot change which files a command reaches: how git talks, signs and names its author.
-const INERT_CONFIG = /^(advice|color|user|author|committer|gpg|commit|tag|pager|credential|http|log|format|pretty|column|i18n|help|trace2|gc|maintenance)\.|^core\.(pager|editor|quotepath|abbrev|commentchar|askpass|sshcommand)$/i
 const SIGNAL = /^-(\d+|[A-Z][A-Z0-9]{2,})$/
 const NULL_SIGNAL = /^0+$/
 // The guard's reads take no lock, start no fsmonitor and no transport: a partial clone fetches missing objects on demand through
@@ -1256,14 +1253,14 @@ export class Peers {
     }
     // Peers or this session unknown: nothing is checked, and the call runs. Only a step that loses work, or stops a
     // process or a shared resource, stops, and the ack passes it for 30 minutes like any other: with no record to keep
-    // it in, it is kept by this load. The ack covers the guarded steps, each with its directory, its own git
-    // configuration and placement.
+    // it in, it is kept by this load. The ack covers the guarded steps, each with its directory and what
+    // points its git elsewhere.
     const guarded: string[] = []
     if (ev.phase === 'before') {
       for (const p of plan) {
         const w = p.st.words ?? []
         if (await this.off((p.at ?? here)?.[0])) continue
-        if (discards(w) || kills(w) || await this.stopsShared([p], here?.[0])) guarded.push([p.d, ...w, '', ...p.st.config ?? [], '', ...p.st.place ?? []].join('\0'))
+        if (discards(w) || kills(w) || await this.stopsShared([p], here?.[0])) guarded.push([p.d, ...w, '', ...p.st.place ?? []].join('\0'))
       }
     }
     const k = crc32(['processes', ...guarded].join('\n'))
@@ -1512,7 +1509,6 @@ class Guard {
   private moved = new Set<string>()
   private chains = new Map<number, Set<string>>()
   private staged = new Map<string, string[]>()
-  private cwd = ''
   // Why nothing could be checked in a checkout, when a step that keeps every file ran there unchecked.
   private inactive: string | undefined
 
@@ -1520,7 +1516,6 @@ class Guard {
     private readonly r: Rec, private readonly pid: number, private readonly here: Where | undefined, private readonly now: number) {}
 
   async judge(ev: Event, plan: Planned[], target: string | undefined): Promise<Verdict> {
-    this.cwd = ev.cwd
     try {
       if (this.bad.length > 0 && !await this.p.off(this.here?.[0])) this.once('bad', `skipped malformed peer record ${listing(this.bad)}.`)
       if (ev.tool === 'Bash') {
@@ -1565,23 +1560,9 @@ class Guard {
     }
   }
 
-  // The git configuration the step in hand was given for itself (`-c`, `--config-env`, GIT_CONFIG*).
-  private config: readonly string[] = []
-
-  // That configuration is no setting the guard read, and some of it changes what a command reaches (`submodule.recurse`,
-  // `core.worktree`), so a command that discards anything and carries such a key has an unread scope. A key that only
-  // shapes how git talks, signs or names its author (INERT_CONFIG) changes nothing the guard inspects.
-  private configured(top: string, label: string) {
-    const keys = [...new Set(this.config.map(x => x.split('=')[0]!).filter(k => !INERT_CONFIG.test(k)))]
-    if (keys.length === 0) return
-    this.stop('git config', `${top}|config`, `\`${label}\` sets git config for itself (${listing(keys)}), which the guard does not read.`,
-      'Drop -c, --config-env and GIT_CONFIG_*, or check the tree yourself.', false)
-  }
-
   // git and gh act on the checkout of their directory; rm and kill reach past it, so outside a repository
   // they are read from the cwd's.
   private async step(w: string[], { st, at, d, lost }: Planned, prev: string[]) {
-    this.config = st.config ?? []
     const name = basename(w[0]!)
     const scope = at ?? this.here
     await this.shared(w, at)
@@ -1595,7 +1576,6 @@ class Guard {
     else if (name === 'kill' || name === 'pkill' || name === 'killall') { if (scope !== undefined) await this.kill(name, w.slice(1), scope, prev) }
     else if (name === 'rm' && has(w.slice(1), '--recursive', 'rR')) await this.remove(scope, d, brief(w), operands(w.slice(1)))
     else if (OPAQUE.has(name) && NAMES_A_COMMAND.test(w.slice(1).join(' '))) await this.unsure(scope, `could not read \`${brief(w)}\`; peers_report shows who works here.`)
-    if (at !== undefined) await this.clobbers(w, st, at, d)
   }
 
   // A step that loses work in a directory nobody can tell (`lost` says why) is judged in every checkout it may mean: the
@@ -1615,22 +1595,6 @@ class Guard {
       }
     } catch (err) {
       throw err instanceof Halt ? new Halt(`cannot tell which checkout \`${brief(w)}\` runs in: ${lost}. If it is this one, ${err.message}`) : err
-    }
-  }
-
-  // A file a live peer edited in this checkout that the step overwrites (`>`) or removes (`rm`): the note an edit of
-  // it gets, said once an hour.
-  private async clobbers(w: string[], st: Partial<Step>, at: Where, d: string) {
-    const removed = basename(w[0]!) === 'rm' && !has(w.slice(1), '--recursive', 'rR') ? operands(w.slice(1)).map(x => join(d, x)) : []
-    const targets = [...(st.outputs ?? []).map(o => join(this.cwd, o)), ...removed]
-    if (targets.length === 0) return
-    const there = (await this.peers(at)).flatMap(([r, cos]) => cos.filter(([t]) => t === at[0]).map(([, co]) => [r, co] as const))
-    if (there.length === 0) return
-    for (const target of targets) {
-      const rel = relpath(await this.p.real(target), at[0])
-      for (const [r, co] of there) {
-        if (owns(co.paths, rel)) this.once(`over:${r.pid}:${at[0]}|${rel}`, `${rel} has edits by ${who(r, co)}, and \`${brief(w)}\` ${removed.includes(target) ? 'removes' : 'overwrites'} it; read it first.`)
-      }
     }
   }
 
@@ -1899,7 +1863,6 @@ class Guard {
   private async lose(at: Where, d: string, label: string, action: string, verb: string, kinds: Kinds, specs?: readonly string[], into?: string, spared?: (f: string, x: string) => boolean) {
     const top = at[0]
     const keeps = verb === 'commit' || verb === 'stage'
-    if (!keeps) this.configured(top, label)
     const files = await this.foreign(at, kinds, specs, d, into, keeps, verb === 'commit' && specs !== undefined, spared)
     if (this.dropped.length > 0) this.once(`dropped:${top}|${crc32([...this.dropped].sort().join('\n'))}`, `\`${label}\` ${verb}s the deletion of ${listing(this.dropped)}, which may not be this session's; check it is meant.`)
     const near = async () => (await this.peers(at, true)).flatMap(([r, cos]) => cos.filter(([t]) => t === top).map(([, co]) => who(r, co)))[0]
@@ -1917,7 +1880,6 @@ class Guard {
 
   // Status ignores submodules, so what a destructive command discards inside them is not inspected: a recursion stops.
   private async recursing(at: Where, label: string, action: string, a: readonly string[]) {
-    this.configured(at[0], label)
     // The last recursion flag wins; an attached value turns it off only when it is a false word.
     const last = flags(a).filter(x => /^--(no-)?recurse-submodules(=|$)/.test(x)).pop()
     const off = last !== undefined && (last.startsWith('--no-') || /=(no|off|false|0)$/i.test(last))

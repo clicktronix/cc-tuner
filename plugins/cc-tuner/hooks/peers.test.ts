@@ -466,18 +466,6 @@ test('a note rides after the result of a Bash call and of an edit, and the call 
   expect(ran).toEqual(['git -c x=y log', 'git --git-dir=x add f', 'git status'])
 })
 
-test('a destructive command given git configuration is refused through the adapter, whichever way the configuration is written', async ($, on) => {
-  const { m } = machine()
-  m.repo('/w/r')
-  const ran = engine(on, m, m.spawn())
-  for (const command of ['git -c submodule.recurse=true reset --hard', 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=submodule.recurse GIT_CONFIG_VALUE_0=true git reset --hard',
-    "env GIT_CONFIG_PARAMETERS='submodule.recurse=true' git reset --hard", "GIT_CONFIG_COUNT=1 bash -c 'git reset --hard'", 'git --config-env=submodule.recurse=V reset --hard']) {
-    expect((await $.tool.call({ tool: 'Bash', command })).deny, command).toContain('sets git config for itself')
-  }
-  expect((await $.tool.call({ tool: 'Bash', command: 'git reset --hard' })).deny).toBeUndefined()
-  expect(ran).toEqual(['git reset --hard'])
-})
-
 test('an ack is recorded from the prefix and stripped before the command runs; only an assignment is one', async ($, on) => {
   const { m } = machine()
   m.repo('/w/r')
@@ -2004,36 +1992,6 @@ test('guard: a destructive command that recurses into submodules stops, since th
   for (const c of ['git reset --hard', 'git restore g.txt', 'git checkout -f x']) expect((await decide(r, c)).decision, `config-${c}`).toBe('stop')
   for (const c of ['git reset --hard --no-recurse-submodules', 'git restore --no-recurse-submodules g.txt']) expect((await decide(r, c)).decision, `config-off-${c}`).toBe('allow')
   expect((await decide(r, 'git status')).decision, 'config-a-read-passes').toBe('allow')
-})
-
-test('guard: a destructive command given git configuration of its own stops, since what it reaches is not inspected', async () => {
-  const { m, r, peer, me, ready, decide } = world()
-  await ready
-  m.end(peer.pid)
-  const given = (text: string, ...config: string[]) => ({ ...step(text), config })
-  const destructive = ['git reset --hard', 'git reset --hard HEAD~1', 'git restore g.txt', 'git checkout -f x', 'git switch -f x', 'git checkout -- g.txt', 'git clean -fd', 'git stash',
-    'gh pr checkout 5 --force']
-  for (const config of [['advice.detachedHead=false'], ['core.quotepath=off'], ['user.name=bot', 'color.ui=never', 'commit.gpgsign=false']]) {
-    for (const c of destructive) expect((await decide(r, given(c, ...config))).decision, `config-that-reaches-nothing-${c}-${config[0]}`).toBe('allow')
-  }
-  expect((await decide(r, given('git reset --hard', 'advice.detachedHead=false', 'core.worktree=/x'))).reason, 'config-names-only-the-key-that-reaches').not.toContain('advice')
-  for (const config of [['submodule.recurse=true'], ['GIT_CONFIG_COUNT=1', 'GIT_CONFIG_KEY_0=submodule.recurse', 'GIT_CONFIG_VALUE_0=true'], ['GIT_CONFIG_PARAMETERS=x'], ['core.worktree=/x'], ['include.path=/x']]) {
-    for (const c of destructive) {
-      const v = await decide(r, given(c, ...config))
-      expect(v.decision, `config-${c}-${config[0]}`).toBe('stop')
-      expect(v.reason, `config-says-so-${c}`).toContain('sets git config for itself')
-      expect(v.reason, `config-names-the-setting-${c}`).toContain(config[0]!.split('=')[0]!)
-      expect(v.reason, `config-offers-the-ack-${c}`).toContain('CC_TUNER_ACK=')
-    }
-  }
-  const v = await decide(r, given('git reset --hard', 'GIT_CONFIG_VALUE_0=secret-value'))
-  expect(v.reason, 'config-prints-no-value').not.toContain('secret-value')
-  const key = /CC_TUNER_ACK=([0-9a-f]{8})/.exec(v.reason!)![1]!
-  expect((await me.check({ tool: 'Bash', cwd: r, steps: [given('git reset --hard', 'GIT_CONFIG_VALUE_0=secret-value')], acks: [key] })).decision, 'config-the-ack-is-the-way-on').toBe('allow')
-  for (const c of ['git status', 'git log', 'git commit -m m', 'git add g.txt', 'git reset --soft HEAD~1', 'git switch x', 'git push origin x']) {
-    expect((await decide(r, given(c, 'submodule.recurse=true'))).decision, `config-not-destructive-${c}`).toBe('allow')
-  }
-  for (const c of destructive) expect((await decide(r, c)).decision, `config-none-${c}`).toBe('allow')
 })
 
 test('inspection: output the engine cut off is no answer: status, a tree and merge-tree read as unread, and nothing incomplete is cached', async () => {
@@ -3696,8 +3654,6 @@ test('inspection: the ack for an unread process list covers that command in that
   expect(await key('git clean -fdx'), 'another-command-another-key').not.toBe(k)
   expect((await fresh.check({ tool: 'Bash', cwd: r, steps: [step('git clean -fdx')], acks: [k] })).decision, 'one-ack-does-not-pass-another-command').toBe('stop')
   expect((await fresh.check({ tool: 'Bash', cwd: r, steps: [step('git reset --hard')], acks: [k] })).decision, 'it-passes-its-own').toBe('allow')
-  const recursing = { ...step('git reset --hard'), config: ['submodule.recurse=true'] }
-  expect((await fresh.check({ tool: 'Bash', cwd: r, steps: [recursing], acks: [k] })).decision, 'its-own-config-is-part-of-the-command').toBe('stop')
 })
 
 // --- what a lone session may do, and what a peer's work is protected from -----------------------------------------
@@ -3762,21 +3718,12 @@ test('a guard that failed is left alone for the calls that follow', async ($, on
   expect(ran).toEqual(['npm test', 'git add -A', 'git reset --hard'])
 })
 
-test('guard: next to a peer that writes in the checkout, a Bash overwrite or removal of a file it edited is a note, and removing a directory that holds one stops', async () => {
+test('guard: next to a peer that writes in the checkout, removing a directory that holds a file it edited stops', async () => {
   const { m, r, peer, me, ready, decide } = world()
   await ready
   m.mkdir(`${r}/src`)
   for (const f of ['src/theirs.ts', 'src/gone.ts']) await peer.edited(r, `${r}/${f}`)
   m.dirty(r, ' M src/theirs.ts', ' M src/gone.ts')
-  const writing = (...outputs: string[]): Partial<Step> => ({ ...step('echo x'), writes: true, outputs })
-  const over = await decide(r, writing('src/theirs.ts'))
-  expect(over.decision, 'guard-bash-overwrite-of-a-peers-file-is-a-note').toBe('note')
-  for (const part of ['src/theirs.ts has edits by', `pid ${peer.pid} on main`, '`echo x` overwrites it']) expect(over.reason).toContain(part)
-  expect((await decide(r, writing('src/theirs.ts'))).decision, 'said once an hour').toBe('allow')
-  const gone = await decide(r, 'rm src/gone.ts')
-  expect(gone.decision, 'guard-rm-of-a-peers-file-is-a-note').toBe('note')
-  expect(gone.reason).toContain('`rm src/gone.ts` removes it')
-  for (const s of [writing('src/mine.ts'), writing('/tmp/out.log'), 'rm src/other.ts']) expect((await decide(r, s)).decision, 'a file no peer edited').toBe('allow')
   const dir = await decide(r, 'rm -rf src')
   expect(dir.decision, 'guard-rm-r-of-a-directory-with-a-peers-file-stops').toBe('stop')
   for (const part of ['would delete src/theirs.ts, src/gone.ts', `pid ${peer.pid} on main`, 'CC_TUNER_ACK=']) expect(dir.reason).toContain(part)
