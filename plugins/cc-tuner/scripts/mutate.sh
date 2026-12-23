@@ -155,15 +155,7 @@ if [ -n "$GIT_STATE" ] && usable "$GIT_STATE"; then STATE="$GIT_STATE"
 elif usable "$TMP_STATE"; then STATE="$TMP_STATE"
 else die "cannot keep the original in ${GIT_STATE:-$TMP_STATE} or $TMP_STATE (not writable directories of yours)"; fi
 BACKUP="$STATE/$KEY"
-
-# The original is taken before the baseline, by an exclusive create: the leftover check above and this
-# create are two steps, and a second run started during the first one's baseline would otherwise copy
-# the first run's mutant over the only backup.
-BEFORE="$(sha_of "$FILE")"; BEFORE_MODE="$(mode_of "$FILE")"
-( set -C; : >"$BACKUP" ) 2>/dev/null || die "an earlier mutation of $FILE did not restore, or is still running: $BACKUP exists"
-BACKUP_LIVE=1
-cp "$FILE" "$BACKUP" 2>/dev/null && [ "$(sha_of "$BACKUP")" = "$BEFORE" ] || { rm -f "$BACKUP"; BACKUP_LIVE=""; die "cannot copy $FILE to $BACKUP"; }
-RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/cc-tuner-mutate.XXXXXX")" || { rm -f "$BACKUP"; BACKUP_LIVE=""; die "cannot create a temporary directory"; }
+RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/cc-tuner-mutate.XXXXXX")" || die "cannot create a temporary directory"
 
 # The tail of a log, and where the whole of it is: the exit status cannot say WHY a command failed.
 show_log() { # show_log <label> <name>
@@ -235,9 +227,18 @@ brc=$?
 if [ "$brc" -ne 0 ]; then
   printf 'BASELINE   %s  rc=%s  the test command already fails before any mutation — nothing could be graded  %s\n' "$FILE" "$brc" "$TEST_CMD"
   show_log "baseline run" baseline
-  rm -f "$BACKUP"; BACKUP_LIVE=""
   exit 2
 fi
+
+BEFORE="$(sha_of "$FILE")"; BEFORE_MODE="$(mode_of "$FILE")"
+# Published whole or not at all: a copy cut short by a kill is never at the backup's name, and ln fails
+# when the name exists, so of two runs on one file only one owns the original. The leftover check above
+# runs before the baseline and cannot tell.
+STAGE="$BACKUP.$$.stage"
+cp "$FILE" "$STAGE" 2>/dev/null && [ "$(sha_of "$STAGE")" = "$BEFORE" ] || { rm -f "$STAGE"; die "cannot copy $FILE to $STAGE"; }
+ln "$STAGE" "$BACKUP" 2>/dev/null || { rm -f "$STAGE"; die "an earlier mutation of $FILE did not restore, or is still running: $BACKUP exists"; }
+rm -f "$STAGE"
+BACKUP_LIVE=1
 
 # 2. The mutation itself has to succeed and to change something.
 logs mutant

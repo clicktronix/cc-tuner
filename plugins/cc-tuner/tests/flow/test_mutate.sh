@@ -436,9 +436,9 @@ OUT="$(run "$S/f.sh" "bash -c 'grep -q x=1 \"$S/f.sh\"'" "$SIGNAL_MUT")"
 check "ordinary-failure-still-killed" "KILLED" "$OUT"
 
 # --- two runs on one file cannot share the original ----------------------------------------------
-# The backup used to be taken after the baseline, so a second run started during the first one's
-# baseline passed the leftover check, copied the first run's mutant over the only backup, and then
-# removed it. The second run has to be refused while the first is anywhere in its run.
+# The second run must never copy the first run's mutant over the only backup. Started during the
+# first one's baseline it ends in a refusal, either of its own baseline (the first run's mutant is in
+# the file by then) or of the backup that is already taken.
 P="$(flow_workdir)"; subject "$P"
 PBEFORE="$(shasum -a 256 "$P/calc.py" | cut -d' ' -f1)"
 SLOW="sleep 2; bash $P/check.sh"
@@ -447,14 +447,18 @@ APID=$!
 sleep 1
 OUT="$(run "$P/calc.py" "$SLOW" "$MUTATE_GUARD")"
 wait "$APID"
-check  "concurrent-run-is-refused"      "did not restore" "$OUT"
 check  "concurrent-run-exits-2"         "rc=2"            "$OUT"
+absent "concurrent-run-is-not-graded"   "KILLED"          "$OUT"
+absent "concurrent-run-is-not-survived" "SURVIVED"        "$OUT"
 check  "first-run-still-graded"         "KILLED"          "$(cat "$P/a.out")"
 equals "concurrent-runs-restore-the-file" "$PBEFORE" "$(shasum -a 256 "$P/calc.py" | cut -d' ' -f1)"
 
-# A baseline that fails leaves nothing behind for the next run to refuse on.
-OUT="$(run "$P/calc.py" "false" "$MUTATE_GUARD")"
-check "red-baseline-is-reported"  "BASELINE" "$OUT"
-check "red-baseline-then-clean-run" "KILLED" "$(run "$P/calc.py" "bash $P/check.sh" "$MUTATE_GUARD")"
+# The original is the file as it is after the baseline: an edit made while the baseline runs (the
+# owner, a formatter the test starts) survives the restore.
+Q="$(flow_workdir)"; subject "$Q"
+OUT="$(run "$Q/calc.py" "[ -e $Q/edited ] || { printf '# edited during the baseline\n' >> $Q/calc.py; : > $Q/edited; }; bash $Q/check.sh" "$MUTATE_GUARD")"
+check "edit-during-baseline-run-graded" "KILLED" "$OUT"
+check "edit-during-baseline-survives"   "# edited during the baseline" "$(cat "$Q/calc.py")"
+absent "edit-during-baseline-keeps-no-mutant" "n < -1" "$(cat "$Q/calc.py")"
 
 exit $fails
