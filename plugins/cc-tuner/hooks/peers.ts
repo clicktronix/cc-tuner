@@ -335,6 +335,7 @@ function discards(w: readonly string[]): boolean {
     case 'reset': return a.includes('--hard')
     case 'clean': return !has(cleanArgs(a).rest, '--dry-run', 'n')
     case 'stash': return ['push', 'save', 'drop', 'clear'].includes(stashOp(a))
+    case 'rm': return has(a, '--force', 'f') && !a.includes('--cached')
     case 'worktree': return a[0] === 'remove'
     default: return false
   }
@@ -1695,8 +1696,11 @@ class Guard {
         const forced = specs.filter(x => forces(a) || x.startsWith('+')).map(dst)
         await this.delete(at, has(a, '--all') || has(a, '--mirror') ? undefined : forced.length > 0 ? forced : [head], label, 'rewrite')
       }
+    } else if (sub === 'rm' && discards(w)) {
+      await this.lose(at, d, label, 'rm', 'delete', 'tracked', args(operands(a)))
     } else if (sub === 'worktree' && a[0] === 'remove') {
-      await this.remove(at, d, label, operands(a.slice(1)))
+      // A worktree named by a link to it is the worktree.
+      await this.remove(at, d, label, operands(a.slice(1)).map(x => `${x}/`))
     }
   }
 
@@ -1942,16 +1946,18 @@ class Guard {
   // The paths an operand of a removal names, a glob read from the disk; undefined when a variable, a substitution or xargs
   // names them.
   private async reached(p: string, d: string): Promise<string[] | undefined> {
-    const paths = await this.p.exists(join(d, p)) ? [p] : expands(p) ? undefined : braced(p)
-    if (paths === undefined) return undefined
-    const found = await Promise.all(paths.map(async x => {
-      if (!GLOB.test(x) || await this.p.exists(join(d, x))) return [await this.p.real(join(d, x))]
+    const literal = await this.p.exists(join(d, p))
+    if (!literal && expands(p)) return undefined
+    // The last name is the one removed, a link too, unless a slash follows it.
+    const real = async (x: string) => (p.endsWith('/') ? this.p.real(x) : join(await this.p.real(dirname(x)), basename(x)))
+    const found = await Promise.all((literal ? [p] : braced(p)).map(async x => {
+      if (!GLOB.test(x) || await this.p.exists(join(d, x))) return [await real(join(d, x))]
       let tops = ['']
       for (const s of join(d, x).split('/').slice(1)) {
         tops = !GLOB.test(s) ? tops.map(t => `${t}/${s}`)
           : (await Promise.all(tops.map(async t => (await this.p.names(t || '/')).filter(n => glob(s).test(n) && (s.startsWith('.') || !n.startsWith('.'))).map(n => `${t}/${n}`)))).flat()
       }
-      return Promise.all(tops.map(t => this.p.real(t)))
+      return Promise.all(tops.map(real))
     }))
     return found.flat()
   }
@@ -1960,8 +1966,13 @@ class Guard {
     const reached = await Promise.all(paths.map(p => this.reached(p, d)))
     if (at !== undefined && reached.includes(undefined)) await this.unsure(at, `cannot tell what \`${label}\` removes: a variable, a substitution or xargs names it.`, 'unread operand')
     const inside = new Map<string, [Where, string[]]>()
+    const gone = async (w: Where) => {
+      const files = await this.foreign(w, 'all', undefined, w[0])
+      if (files === undefined) this.unread(w[0], label, 'delete')
+      else if (files.length > 0) await this.foreignStop('remove', w[0], files, `\`${label}\` would delete ${listing(files)} in ${w[0]}`)
+    }
     for (const path of new Set(reached.flatMap(x => x ?? []))) {
-      const there = await this.p.where(path)
+      const there = await this.p.where(await this.p.real(path) === path ? path : dirname(path))
       const roots = await this.roots(path, at, there)
       for (const w of there ?? at ? [...roots, (there ?? at)!] : roots) {
         for (const [r, cos] of await this.peers(w, true)) {
@@ -1970,15 +1981,14 @@ class Guard {
           }
         }
       }
-      for (const w of roots) {
-        const files = await this.foreign(w, 'all', undefined, w[0])
-        if (files === undefined) this.unread(w[0], label, 'delete')
-        else if (files.length > 0) await this.foreignStop('remove', w[0], files, `\`${label}\` would delete ${listing(files)} in ${w[0]}`)
-      }
+      for (const w of roots) await gone(w)
       if (there !== undefined && path.startsWith(`${there[0]}/`)) inside.set(there[0], [there, [...inside.get(there[0])?.[1] ?? [], path]])
     }
     // Inside a checkout: the files under the paths that are not this session's go with them, the ignored ones aside.
     for (const [top, [there, under]] of inside) {
+      // A worktree can stand in an ignored directory with no session that was in it.
+      const linked = (await this.p.git(top, 'worktree', 'list', '--porcelain').catch(() => undefined))?.split('\n').filter(l => l.startsWith('worktree ')).map(l => l.slice(9)) ?? []
+      for (const t of linked) if (under.some(u => t === u || t.startsWith(`${u}/`)) && await this.p.exists(t)) await gone([t, there[1]])
       const files = await this.foreign(there, 'all', under, top)
       if (files === undefined) this.inactive = this.unreadable(top)
       else if (files.length > 0) await this.foreignStop('remove', top, files, `\`${label}\` would delete ${listing(files)} in ${top}`)

@@ -41,6 +41,8 @@ class Machine {
   // The commands whose output is cut off, and symbolic links (path -> target).
   truncate = new Set<string>()
   links = new Map<string, string>()
+  // Links to directories.
+  dirLinks = new Map<string, string>()
   afterRead = new Map<string, () => Promise<void>>()
   // Runs each time a lease script finds the file lock held: the other caller's work going on.
   busy: (() => void) | undefined
@@ -129,6 +131,8 @@ class Machine {
         return [...files, ...dirs]
       },
       stat: async p => {
+        const dir = this.dirLinks.get(p.replace(/\/$/, ''))
+        if (dir !== undefined) return { kind: 'dir', realPath: dir }
         const link = this.links.get(p)
         if (link !== undefined) { const t = this.files.get(link); return t === undefined ? undefined : { kind: 'file', realPath: link, mtimeMs: t.mtimeMs, size: t.text.length } }
         const f = this.files.get(p)
@@ -4203,4 +4207,39 @@ test('guard: a step in a directory its own call makes is not judged in the check
   expect(await deny('git worktree add .wt/f -b f\ncd .wt/f\ngit reset --hard')).toContain('user.txt')
   m.mkdir(`${r}/sub`)
   expect(await deny('cd sub && git reset --hard')).toContain('user.txt')
+})
+
+test('guard: removing a directory reaches the worktrees of its repository under it, though no session was in them', async () => {
+  const { m, session } = machine()
+  const r = m.repo('/w/r')
+  const me = session('me')
+  await me.touch(r)
+  const wt = m.worktree(r, `${r}/.worktrees/u`, 'u')
+  m.linked.set(r, [wt])
+  expect((await me.before(r, 'rm -rf .worktrees')).decision, 'clean').toBe('allow')
+  m.linked.set(r, [wt, `${r}/.worktrees/pruned`])
+  expect((await me.before(r, 'rm -rf .worktrees')).decision, 'one that is gone').toBe('allow')
+  m.dirty(wt, ' M user.txt')
+  for (const c of ['rm -rf .worktrees', 'rm -rf .worktrees/u', 'rm -rf .worktree*']) expect((await me.before(r, c)).reason, c).toContain(`user.txt in ${wt}`)
+  expect((await me.before(r, 'rm -rf dist')).decision).toBe('allow')
+})
+
+test('guard: rm of a link removes the link, not what it points to', async () => {
+  const { m, session } = machine()
+  const r = m.repo('/w/r')
+  const me = session('me')
+  await me.touch(r)
+  m.dirty(r, ' M user.txt')
+  m.dirLinks.set('/w/link', r)
+  for (const [cwd, c] of [[r, 'rm -rf ../link'], ['/w', 'rm -rf link']] as const) expect((await me.before(cwd, c)).decision, c).toBe('allow')
+  expect((await me.before(r, 'rm -rf ../link/')).decision, 'a slash after it follows the link').toBe('stop')
+})
+
+test('guard: git rm -f discards what is changed in a file', async () => {
+  const { m, r, peer, ready, decide } = world()
+  await ready
+  m.end(peer.pid)
+  m.dirty(r, ' M user.txt')
+  for (const c of ['git rm -f user.txt', 'git rm -rfq .', 'git rm -rf src user.txt']) expect((await decide(r, c)).decision, c).toBe('stop')
+  for (const c of ['git rm user.txt', 'git rm -f other.txt', 'git rm -f --cached user.txt', 'git rm -rf src']) expect((await decide(r, c)).decision, c).toBe('allow')
 })
