@@ -271,6 +271,24 @@ check  "sdlc-stale-hint"   "/cc-tuner:setup install sdlc" "$OUT"
 absent "sdlc-stale-no-miss" "^MISS " "$OUT"
 rm -rf "$T"
 
+# --- python3: absent or older than 3.9 names what stops working, and is not a blocker -----------------------
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+OUT="$(run)"; rc=$?
+check  "python3-missing-warned"        "WARN python3"            "$OUT"
+check  "python3-missing-names-spec"    "WARN python3.*/cc-tuner:spec" "$OUT"
+check  "python3-missing-names-verdicts" "WARN python3.*review verdict" "$OUT"
+check  "python3-missing-names-heavy"   "WARN python3.*heavy" "$OUT"
+absent "python3-missing-no-miss"       "^MISS "                  "$OUT"
+[ $rc -eq 0 ] && echo "PASS python3-missing-rc0" || { echo "FAIL python3-missing-rc0 (rc=$rc)"; fails=1; }
+printf '#!/bin/sh\nexit 1\n' > "$STUB/python3"; chmod +x "$STUB/python3"
+OUT="$(run)"
+check  "python3-old-warned"            "WARN python3.*3.9"       "$OUT"
+check  "python3-old-names-spec"        "WARN python3.*/cc-tuner:spec" "$OUT"
+absent "python3-old-not-ok"            "ok   python3"            "$OUT"
+rm -f "$STUB/python3"; tool python3
+check  "python3-current-ok"            "ok   python3"            "$(run)"
+rm -rf "$T"
+
 # --- MCP probe: only runs in full mode, and reads connection state not mere presence -------------
 mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
 printf '#!/bin/sh\ncat <<EOF\ncontext7: https://mcp.context7.com/mcp (HTTP) - OK Connected\nchrome-devtools: npx chrome-devtools-mcp - X Failed to connect\nEOF\n' > "$STUB/mcpfix"
@@ -280,6 +298,23 @@ OUT="$( cd "$R" && PATH="$STUB" HOME="$FAKE_HOME" CC_TUNER_HOME="$H" CLAUDE_CONF
 check  "mcp-connected-ok"      "ok   MCP 'context7' connected"                 "$OUT"
 check  "mcp-not-connected"     "WARN MCP 'chrome-devtools' configured but not" "$OUT"
 absent "mcp-not-a-blocker"     "^MISS "                                          "$OUT"
+
+# A server a plugin supplies is listed as plugin:<plugin>:<server>; it is the same server.
+printf '#!/bin/sh\ncat <<EOF\nplugin:context7:context7: npx -y @upstash/context7-mcp - OK Connected\nplugin:browser:chrome-devtools: npx chrome-devtools-mcp - OK Connected\nEOF\n' > "$STUB/mcpplugin"
+chmod +x "$STUB/mcpplugin"
+OUT="$( cd "$R" && PATH="$STUB" HOME="$FAKE_HOME" CC_TUNER_HOME="$H" CLAUDE_CONFIG_DIR="$PROFILE" \
+        CC_TUNER_MCP_CMD="mcpplugin" bash "$DOCTOR" full 2>&1 )"
+check  "mcp-plugin-server-connected"        "ok   MCP 'context7' connected"       "$OUT"
+check  "mcp-plugin-browser-server-connected" "ok   MCP 'chrome-devtools' connected" "$OUT"
+absent "mcp-plugin-server-not-unconfigured" "MCP '.*' not configured"                   "$OUT"
+
+# Each missing server says what it costs: research for context7, the browser instrument for chrome-devtools.
+printf '#!/bin/sh\necho "other: x - OK Connected"\n' > "$STUB/mcpnone"; chmod +x "$STUB/mcpnone"
+OUT="$( cd "$R" && PATH="$STUB" HOME="$FAKE_HOME" CC_TUNER_HOME="$H" CLAUDE_CONFIG_DIR="$PROFILE" \
+        CC_TUNER_MCP_CMD="mcpnone" bash "$DOCTOR" full 2>&1 )"
+check  "mcp-context7-missing-costs-research" "WARN MCP 'context7' not configured.*WebFetch" "$OUT"
+check  "mcp-browser-missing-costs-ui-proof"  "WARN MCP 'chrome-devtools' not configured.*NOT PROVED" "$OUT"
+absent "mcp-browser-missing-not-a-research-fallback" "chrome-devtools' not configured.*WebFetch" "$OUT"
 
 # quick mode must NOT probe -- the probe health-checks every server and can hang for 30s each
 OUT="$( cd "$R" && PATH="$STUB" HOME="$FAKE_HOME" CC_TUNER_HOME="$H" CLAUDE_CONFIG_DIR="$PROFILE" \
@@ -396,6 +431,8 @@ mkenv; tool git; tool jq; ghstub "'project'"; claude_plugins '[]'
 OUT="$(run)"
 check  "matt-no-marketplace-add"        "/plugin marketplace add mattpocock/skills"  "$OUT"
 check  "matt-no-marketplace-install"    "/plugin install mattpocock-skills@mattpocock" "$OUT"
+absent "matt-no-marketplace-commands-not-chained" "&&" "$OUT"
+check  "matt-no-marketplace-commands-on-own-lines" "^ *\/plugin marketplace add mattpocock/skills$" "$OUT"
 marketplaces '[{"name":"mattpocock","source":"github","repo":"mattpocock/skills"}]'
 OUT="$(run)"
 check  "matt-marketplace-configured-installs" "/plugin install mattpocock-skills@mattpocock" "$OUT"
@@ -413,6 +450,9 @@ check  "triage-installed-not-logged-in-warns"  "WARN cc-codex-triage@cc-codex-tr
 codexstub 0
 OUT="$(run)"
 check  "triage-unusable-install-requires-setup" "review bridge incompatible" "$OUT"
+check  "triage-unusable-install-names-the-update" "/plugin marketplace update cc-codex-triage" "$OUT"
+check  "triage-unusable-install-names-the-plugin-update" "/plugin update cc-codex-triage@cc-codex-triage" "$OUT"
+absent "triage-unusable-install-is-not-circular" "run /cc-tuner:setup doctor" "$OUT"
 absent "triage-installed-codex-ready-quiet"     "cannot run"                                        "$OUT"
 rm -rf "$T"
 

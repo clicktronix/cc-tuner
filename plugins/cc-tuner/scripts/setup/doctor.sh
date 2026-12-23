@@ -89,7 +89,15 @@ version_gt() {
 # helper returns non-zero and the script starts claiming things are missing that are not.
 if command -v git     >/dev/null 2>&1; then ok "git";     else bad "git — required for every command here"; fi
 if command -v jq      >/dev/null 2>&1; then ok "jq";      else warn "jq — the statusline node refuses to patch settings.json without it and the test runner will not start; both say so themselves. Install: https://jqlang.github.io/jq/download/"; fi
-if command -v python3 >/dev/null 2>&1; then ok "python3"; else warn "python3 — agent-rules setup requires it; the statusline's usage segment also degrades without it"; fi
+# python3 3.9+ carries /cc-tuner:spec (it stops before approval without it), review-verdict publication,
+# heavy-check slots, agent-rules setup and the statusline's usage segment. A warning, not a blocker, as for jq:
+# the capability that needs it refuses on its own.
+PY_WHY=""
+if ! command -v python3 >/dev/null 2>&1; then PY_WHY="python3 is not on PATH"
+elif ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then PY_WHY="python3 is older than 3.9"
+fi
+if [ -z "$PY_WHY" ]; then ok "python3"
+else warn "$PY_WHY — need 3.9+ for /cc-tuner:spec (it stops before approval), review verdict publication, heavy-check slots (heavy.sh runs without them), agent-rules setup and the statusline's usage segment"; fi
 
 # --- 1b. the native task tools -------------------------------------------------------------------
 # `/cc-tuner:spec` publishes the visible plan through TaskCreate and wires its edges with
@@ -265,12 +273,12 @@ TAB="$(printf '\t')"
 state_of() {
   local out rest ver scope found
   out="$(bash "$COMPANION" state "$1" "$REPO_ROOT" 2>/dev/null)"
-  ST="${out%%$TAB*}"; FOUND=""
+  ST="${out%%$TAB*}"; FOUND=""; FOUND_ID=""
   case "$ST" in
     installed|disabled)
       rest="${out#*$TAB}"; ver="${rest%%$TAB*}"; rest="${rest#*$TAB}"
       scope="${rest%%$TAB*}"; found="${rest#*$TAB}"
-      FOUND="$ver ($scope)"; [ "$found" = "$1" ] || FOUND="$FOUND as $found" ;;
+      FOUND="$ver ($scope)"; FOUND_ID="$found"; [ "$found" = "$1" ] || FOUND="$FOUND as $found" ;;
     absent) ;;
     *) ST=unknown ;;
   esac
@@ -278,7 +286,15 @@ state_of() {
 
 # fix_of <id>: sets FIX to the command that fixes the state, or the CONFLICT text when a same-named
 # marketplace comes from another repository (FIXRC 3).
-fix_of() { FIX="$(bash "$COMPANION" hint "$1" "$REPO_ROOT" 2>&1)"; FIXRC=$?; }
+# FIX_TXT is FIX as it follows its label: one command on the label's line, several one per line, since a
+# slash command takes the rest of its line as arguments and cannot be chained.
+fix_of() {
+  FIX="$(bash "$COMPANION" hint "$1" "$REPO_ROOT" 2>&1)"; FIXRC=$?
+  case "$FIX" in
+    *$'\n'*) FIX_TXT=$'\n      '"${FIX//$'\n'/$'\n      '}" ;;
+    *) FIX_TXT=" $FIX" ;;
+  esac
+}
 
 # needed_by <id>: what the plugin is for, from the companion table.
 needed_by() {
@@ -306,12 +322,12 @@ companion() {  # companion <id>
   case "$ST" in
     installed) ok "$id $FOUND — $what" ;;
     # Disabled is its own finding with its own command: `install` fails on a plugin that is there.
-    disabled)  fix_of "$id"; bad "$id is disabled for this repo — $what; enable: $FIX" ;;
+    disabled)  fix_of "$id"; bad "$id is disabled for this repo — $what; enable:$FIX_TXT" ;;
     # Not installed is a finding about the environment; unable to tell is a limit of this tool, and
     # naming an install command for a plugin nobody looked for sends the user to fix the wrong thing.
     absent)    fix_of "$id"
                if [ "$FIXRC" -eq 3 ]; then bad "$id not installed for this repo — $what; $FIX"
-               else bad "$id not installed for this repo — $what; install: $FIX"; fi ;;
+               else bad "$id not installed for this repo — $what; install:$FIX_TXT"; fi ;;
     *)         warn "$id — could not determine which installation applies; $what" ;;
   esac
 }
@@ -329,7 +345,7 @@ triage_check() {
   case "$ST" in
     installed)
       if [ "$review" = codex ]; then ok "$id $FOUND — $what"
-      elif [[ "$review" == setup:* ]]; then bad "$id $FOUND — $why; run /cc-tuner:setup doctor companions"
+      elif [[ "$review" == setup:* ]]; then bad "$id $FOUND — $why; update:"$'\n      /plugin marketplace update '"${FOUND_ID#*@}"$'\n      /plugin update '"$FOUND_ID"
       elif [ "$opted" -eq 1 ]; then say "     $id $FOUND — installed, $why; specs use review: $review"
       else warn "$id $FOUND — installed, but $why: the review bridge cannot run (specs use review: $review)"
       fi ;;
@@ -458,9 +474,13 @@ if [ "$MODE" = "full" ]; then
     warn "could not list MCP servers — skipping context7 / chrome-devtools checks"
   else
     for srv in context7 chrome-devtools; do
-      line="$(printf '%s\n' "$mcp_out" | grep "^$srv:" | head -1)"
+      # A server a plugin supplies is listed as plugin:<plugin>:<server>.
+      line="$(printf '%s\n' "$mcp_out" | grep -E "^(plugin:[^:]+:)?$srv:" | head -1)"
       if [ -z "$line" ]; then
-        warn "MCP '$srv' not configured — research steps fall back to WebFetch"
+        case "$srv" in
+          chrome-devtools) warn "MCP '$srv' not configured — /cc-tuner:verify has no browser instrument: screen criteria need another browser tool or stay NOT PROVED" ;;
+          *) warn "MCP '$srv' not configured — research steps fall back to WebFetch" ;;
+        esac
       elif printf '%s' "$line" | grep -q 'Connected'; then
         ok "MCP '$srv' connected"
       else
@@ -508,7 +528,7 @@ if [ -n "$REPO_ROOT" ]; then
   # agent-rules-setup.py owns what a current block is, so this only maps its exit status: 0 current,
   # 1 the file needs an edit (its last line says which kind: missing, late or outdated), 2 it could not
   # read the file. Its output before that line is a diff, which does not belong in a doctor line.
-  if command -v python3 >/dev/null 2>&1; then
+  if [ -z "$PY_WHY" ]; then
     ar_rc=0
     ar_out="$(python3 "$PLUGIN_ROOT/scripts/agent-rules-setup.py" check --repo "$REPO_ROOT" 2>&1)" || ar_rc=$?
     ar_last="${ar_out##*$'\n'}"
@@ -518,7 +538,7 @@ if [ -n "$REPO_ROOT" ]; then
       *) warn "agent-rules block: inspect: $ar_last" ;;
     esac
   else
-    say "     agent-rules check skipped (python3 is not on PATH)"
+    say "     agent-rules check skipped ($PY_WHY)"
   fi
 
   # --- 5c. files the SDLC rename left behind ----------------------------------------------------------
