@@ -218,7 +218,7 @@ Stops:
   an ignored directory of more than 5000 files counts as not this session's.
 - Next to a peer in the same checkout: staging or committing such files (`add -A`, `commit -a`), unless they changed during
   this session's own Bash calls while no call of the peer ran.
-- Commit, push or PR while HEAD is not the branch this session was last on; the ack makes HEAD that branch.
+- Commit, push or PR while HEAD is not the branch this session was last on or moved to; the ack makes HEAD that branch.
 - A peer's worktree removed, its remote branch deleted or force-pushed, its process killed, a stash entry not this
   session's dropped.
 - A step that loses work in a directory the guard cannot read (`cd "$DIR"`, `git -C "$DIR"`), when a checkout it may

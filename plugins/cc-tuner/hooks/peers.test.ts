@@ -1319,7 +1319,7 @@ test('guard: a step\'s directory decides its checkout', async () => {
   expect(m.rec('g1').checkouts[ry], 'guard-read-only-git-step-elsewhere-records-it-with-no-writer').toMatchObject({ writer: null, expected: 'main' })
 })
 
-test('guard: the expected branch moves only when HEAD changed during this session\'s own switch', async () => {
+test('guard: the expected branch follows HEAD when it changed during this session\'s own call, next to another session only for a switch', async () => {
   const { m, session } = machine()
   const [re, rw] = [m.repo('/w/re'), m.repo('/w/rw')]
   const g = session('g2')
@@ -1335,10 +1335,14 @@ test('guard: the expected branch moves only when HEAD changed during this sessio
   expect(expected(), 'guard-switch-then-failing-step-moves-the-expectation').toBe('y')
   state('a', 'a')
   await call(g, re, ['git add f', then('git commit -m m')], () => m.head(re, 'b'))
-  expect(expected(), 'guard-head-changed-without-a-switch-step-keeps-it').toBe('a')
-  const plain = await g.bash(re, 'git add f')
-  expect(plain.decision).toBe('allow')
-  expect(Object.keys(plain.seen ?? {}).filter(k => k.startsWith('/')), 'guard-no-switch-step-takes-no-snapshot').toEqual([])
+  expect(expected(), 'alone, whatever step moved it').toBe('b')
+  state('a', 'a')
+  await call(g, re, ['git status'], () => m.head(re, 'b'))
+  expect(expected(), 'a call that only reads moved nothing').toBe('a')
+  state('a', 'a')
+  m.edit('g2', r => { r.checkouts[re]!.mixed = true })
+  await call(g, re, ['sh release.sh'], () => m.head(re, 'b'))
+  expect(expected(), 'next to another session it may be the other\'s move').toBe('a')
   state('a', 'b')
   await call(g, re, ['git switch nosuch'])
   expect(expected(), 'guard-drifted-failed-switch-keeps-it').toBe('a')
@@ -2307,6 +2311,8 @@ test('guard: commit, push and PR run on the branch this session expects, whoever
   m.advance(31 * 60)
   for (const c of ['git commit -m m', 'git push origin HEAD', 'gh pr create --fill']) expect((await decide(r, c)).decision, `drift-is-asked-once: ${c}`).toBe('allow')
   m.head(r, 'y')
+  expect((await decide(r, 'git push --force-with-lease origin y')).decision, 'from a detached HEAD (a rebase that ended) there is no branch to compare with').toBe('allow')
+  m.head(r, 'w')
   expect((await decide(r, 'git commit -m m')).decision, 'drift-a-later-move-asks-again').toBe('stop')
 })
 

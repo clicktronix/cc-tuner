@@ -18,8 +18,8 @@ import type { EngineInterface } from 'claude-code'
 //
 // kept are the shared-resource tasks this process started: /clear leaves them running, and so does a reload of the module.
 // repo is the git common directory, so worktrees of one repository share it. expected is the branch at
-// first touch (any git step touches its checkout, a read-only one too), moved only by this session's own call that held a switch-like step, when HEAD changed during it or
-// the step named the branch HEAD holds; writer the epoch of the last call the guard let through that could write
+// first touch (any git step touches its checkout, a read-only one too), moved by this session's own call when HEAD changed during it (next to
+// another session only when the call held a switch-like step) or a step named the branch HEAD holds; writer the epoch of the last call the guard let through that could write
 // (marked before it runs); paths what Edit/Write changed. acks also hold the hourly notes. `seen` is the epoch of the
 // session's last call of any tool (renewed at most once a minute); a session whose `seen` is 8 h old is idle: it blocks nothing that depends only on its being alive, and its edited paths stay protected.
 //
@@ -1312,7 +1312,7 @@ export class Peers {
           const in_ = at ?? (lost === undefined ? undefined : here)
           if (ev.phase === 'before' && writes && in_ !== undefined) writing.push(r.checkouts[in_[0]]!)
           if (at === undefined) continue
-          if (ev.phase === 'before' && sw) seen[at[0]] = await this.branch(at[0])
+          if (ev.phase === 'before' && writes) seen[at[0]] = await this.branch(at[0])
           // A stash entry this session's own call makes is its own: the newest one before and after the call tell.
           if (ev.phase === 'before' && stashes(st)) seen[STASH + at[0]] = (await stash(at[0])) ?? ''
           const had = ev.seen?.[STASH + at[0]]
@@ -1327,9 +1327,10 @@ export class Peers {
         if (ev.phase === 'after' && ev.tool === 'Bash' && ev.ok !== false) {
           for (const { st, at, writes, switch: sw } of plan) {
             if (at !== undefined && writes && basename(st.words?.[0] ?? '') === 'git') await this.settle(at, r.checkouts[at[0]]!)
-            if (at === undefined || !sw) continue
-            const head = await this.branch(at[0])
-            if (head !== (ev.seen?.[at[0]] ?? head) || head === named(st)) r.checkouts[at[0]]!.expected = head
+            if (at === undefined) continue
+            const [head, here] = [await this.branch(at[0]), r.checkouts[at[0]]!]
+            // Next to another session only a switch-like step tells whose move it was.
+            if ((head !== (ev.seen?.[at[0]] ?? head) && (sw || here.mixed !== true)) || head === named(st)) here.expected = head
           }
         }
       }
@@ -1772,7 +1773,9 @@ class Guard {
     const co = this.r.checkouts[top]!
     const head = await this.p.branch(top)
     if (this.moved.has(top) || head === co.expected || await this.p.rebasing(top)) return
-    const [on, was] = [head || 'a detached HEAD', co.expected || 'a detached HEAD']
+    // It was on no branch (a detached HEAD, the middle of a rebase): nothing to compare with.
+    if (co.expected === '') { co.expected = head; return }
+    const [on, was] = [head || 'a detached HEAD', co.expected]
     this.stop('drift', `${top}|${head}`, `\`${label}\` would run on ${on} in ${top}; this session was last on ${was}.`, '', false, `If the work belongs on ${on}, rerun it`)
     co.expected = head
   }
