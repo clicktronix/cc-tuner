@@ -297,7 +297,7 @@ Known limits:
 - When `ps` cannot be read, peers are not seen: a discard is saved and runs, and only `kill` and the stop of a
   shared resource stop, with an ack. When `git status` cannot be read, a discard stops with an ack. When the
   guard itself fails, the command runs and nothing is saved.
-- Saves cost disk and time. They are stored compressed like any git object: 200 MB of source text took a few MB,
+- Saves cost disk and time. They are stored compressed like any git object: source text takes about a third of its size,
   200 MB that does not compress took 200 MB, for each of up to 50 different saves, until the refs go and git
   collects garbage. On a busy laptop 5000 small files took 5 to 9 s and 200 MB 2 to 18 s.
 - A save holds changed and untracked files. It does not hold ignored files (an `.env` in a removed checkout),
