@@ -10,7 +10,7 @@ HEAVY="$FLOW_PLUGIN/scripts/heavy.sh"
 # This file is shared with codex-tuner (plugins/codex-tuner/scripts/heavy.sh in the codex-tuner
 # repository): both plugins lock the same slot directory, so both copies must run one protocol.
 # Change them together, byte for byte, and update this pin and codex-tuner's in the same change.
-HEAVY_SHA256=bc38fec89607d50b6ca29508b86515e4608c8726a07de1cfbee1c25b2a0a8f6f
+HEAVY_SHA256=a9d47876bdb8e0ace542331033a5b706c02084b699178ae916e95b4d10ae1bd5
 equals "helper-matches-codex-tuner" "$HEAVY_SHA256" \
   "$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$HEAVY")"
 W="$(flow_workdir)"
@@ -541,7 +541,7 @@ until bash "$HEAVY" status | grep -q "all slots free"; do sleep 0.1; done
 OUT="$(CC_TUNER_HEAVY_DIR="$W/not-a-dir/slots" bash "$HEAVY" --label nodir -- sh -c 'echo ran-anyway; exit 5' 2>&1; printf 'rc=%s' "$?")"
 check  "unwritable-dir-runs-command"  "ran-anyway"                                 "$OUT"
 check  "unwritable-dir-says-so"       "cannot write the slot directory"            "$OUT"
-check  "unwritable-dir-names-label"   "running without a slot: nodir"              "$OUT"
+check  "unwritable-dir-names-label"   "started without a slot: cannot write the slot directory $W/not-a-dir/slots: nodir" "$OUT"
 check  "unwritable-dir-passes-code"   "rc=5"                                       "$OUT"
 absent "unwritable-dir-no-traceback"  "Traceback"                                  "$OUT"
 OUT="$(CC_TUNER_HEAVY_DIR="$W/not-a-dir/slots" bash "$HEAVY" status 2>&1; printf 'rc=%s' "$?")"
@@ -567,5 +567,20 @@ if python3 "$(dirname "$0")/test_heavy_caller.py"; then
 else
   fail "caller-exit-and-detached-launch"
 fi
+
+# A setting that is not a number is heavy.sh's own refusal (64), before the command starts. A bad
+# POLL used to end in a Python traceback with exit 1, which the caller reads as the command failing;
+# a lone "." passed the shell check and failed the same way.
+for var in CC_TUNER_HEAVY_POLL CC_TUNER_HEAVY_WAIT CC_TUNER_HEAVY_MEM_WAIT CC_TUNER_HEAVY_DEFICIT; do
+  for bad in 2s .; do
+    OUT="$(env "$var=$bad" bash "$HEAVY" -- echo ran 2>&1; printf 'rc=%s' "$?")"
+    check  "bad-$var-'$bad'-refused" "$var must be a number of seconds" "$OUT"
+    check  "bad-$var-'$bad'-rc64"    "rc=64"                          "$OUT"
+    absent "bad-$var-'$bad'-no-run"  "ran"                            "$OUT"
+    absent "bad-$var-'$bad'-no-traceback" "Traceback"                 "$OUT"
+  done
+done
+OUT="$(CC_TUNER_HEAVY_POLL=.5 CC_TUNER_HEAVY_WAIT=1.5 bash "$HEAVY" -- echo ran 2>&1; printf 'rc=%s' "$?")"
+check "fractional-settings-still-run" "rc=0" "$OUT"
 
 exit $fails

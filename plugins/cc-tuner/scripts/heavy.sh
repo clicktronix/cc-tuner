@@ -22,7 +22,7 @@
 # 5 minutes (a sixth of the bound when that is shorter); when it runs out the command starts anyway,
 # with the line "heavy.sh: started without a slot after <n>s, holding <k> of <w>: <label>; held by:
 # <holders>". A slot directory that cannot be written, or a missing python3, also runs the command at
-# once, with "heavy.sh: <why> — running without a slot: <label>".
+# once, with "heavy.sh: started without a slot: <why>: <label>".
 #
 # Exit code: the command's own. 64 when heavy.sh did not start it (bad arguments or environment, or
 # the caller exited while it was queued); 127 when the command could not be executed.
@@ -101,7 +101,7 @@ USAGE
 # that cannot be limited is still a check the caller asked for.
 run_unslotted() { # run_unslotted <why> <command> [args...]
   local why="$1"; shift
-  printf 'heavy.sh: %s — running without a slot: %s\n' "$why" "$LABEL" >&2
+  printf 'heavy.sh: started without a slot: %s: %s\n' "$why" "$LABEL" >&2
   exec "$@"
 }
 
@@ -170,9 +170,14 @@ total_mb() {
   esac
 }
 
-case "${CC_TUNER_HEAVY_DEFICIT:-600}" in ''|*[!0-9.]*|*.*.*) die "CC_TUNER_HEAVY_DEFICIT must be a number of seconds" ;; esac
-case "${CC_TUNER_HEAVY_MEM_WAIT:-600}" in ''|*[!0-9.]*|*.*.*) die "CC_TUNER_HEAVY_MEM_WAIT must be a number of seconds" ;; esac
-case "${CC_TUNER_HEAVY_WAIT:-1800}" in ''|*[!0-9.]*|*.*.*) die "CC_TUNER_HEAVY_WAIT must be a number of seconds" ;; esac
+# Python reads these with float(), so a value it cannot read is refused here, before the command starts.
+seconds_or_die() { # seconds_or_die <name> <value>
+  case "$2" in ''|.|*[!0-9.]*|*.*.*) die "$1 must be a number of seconds" ;; esac
+}
+seconds_or_die CC_TUNER_HEAVY_DEFICIT "${CC_TUNER_HEAVY_DEFICIT:-600}"
+seconds_or_die CC_TUNER_HEAVY_MEM_WAIT "${CC_TUNER_HEAVY_MEM_WAIT:-600}"
+seconds_or_die CC_TUNER_HEAVY_WAIT "${CC_TUNER_HEAVY_WAIT:-1800}"
+seconds_or_die CC_TUNER_HEAVY_POLL "$POLL"
 case "${CC_TUNER_HEAVY_PRESSURE:-normal}" in normal|warn|critical|unknown) ;; *) die "CC_TUNER_HEAVY_PRESSURE must be normal, warn, critical or unknown" ;; esac
 case "${CC_TUNER_HEAVY_TOTAL_MB:-}" in *[!0-9]*) die "CC_TUNER_HEAVY_TOTAL_MB must be a number of MB" ;; esac
 if [ -z "$SLOTS" ]; then
