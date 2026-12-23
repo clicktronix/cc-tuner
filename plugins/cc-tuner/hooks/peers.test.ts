@@ -41,6 +41,8 @@ class Machine {
   // The commands whose output is cut off, and symbolic links (path -> target).
   truncate = new Set<string>()
   links = new Map<string, string>()
+  // The files of the newest stash entry.
+  held: string[] = []
   // Links to directories.
   dirLinks = new Map<string, string>()
   afterRead = new Map<string, () => Promise<void>>()
@@ -179,6 +181,7 @@ class Machine {
     if (cmd === 'git' && a[2] === 'rev-parse' && a.includes('--verify')) return this.refs.has(a[a.length - 1]!) ? { stdout: `${this.revs.get(a[a.length - 1]!) ?? 'sha'}\n` } : { exitCode: 1, stdout: '' }
     if (cmd === 'git' && a[2] === 'rev-parse') return { stdout: `${this.shas.get(a[1]!) ?? ''}\n` }
     if (cmd === 'git' && a[2] === 'merge-base') return { stdout: 'base\n' }
+    if (cmd === 'git' && a[2] === 'stash' && a[3] === 'show') return { stdout: this.held.map(f => `${f}\0`).join('') }
     if (cmd === 'git' && a[2] === 'stash') {
       const shas: string[] = []
       for (let n = 0; this.refs.has(`stash@{${n}}`); n++) shas.push(this.revs.get(`stash@{${n}}`) ?? 'sha')
@@ -4138,6 +4141,7 @@ test('guard: a stash round trip of the user\'s changes does not make them this s
   const key = /CC_TUNER_ACK=([0-9a-f]{8})/.exec((await me.before(r, 'git stash')).reason!)![1]!
   const v = await me.check({ tool: 'Bash', cwd: r, steps: [step('git stash')], acks: [key] })
   m.refs.add('refs/stash')
+  m.held = ['user.txt', 'own.txt']
   m.status.set(r, [])
   await me.after(r, ['git stash'], v.seen)
   m.advance(5)
@@ -4246,4 +4250,21 @@ test('guard: git rm -f discards what is changed in a file', async () => {
   m.dirty(r, ' M user.txt')
   for (const c of ['git rm -f user.txt', 'git rm -rfq .', 'git rm -rf src user.txt']) expect((await decide(r, c)).decision, c).toBe('stop')
   for (const c of ['git rm user.txt', 'git rm -f other.txt', 'git rm -f --cached user.txt', 'git rm -rf src']) expect((await decide(r, c)).decision, c).toBe('allow')
+})
+
+test('guard: a stash entry left behind keeps only its own files unsettled', async () => {
+  const { m, session } = machine()
+  const r = m.repo('/w/r')
+  const me = session('me')
+  await me.touch(r)
+  await me.edited(r, `${r}/parked.txt`)
+  m.dirty(r, ' M parked.txt')
+  await call(me, r, ['git stash'], () => { m.refs.add('refs/stash'); m.held = ['parked.txt']; m.status.set(r, []) })
+  await me.edited(r, `${r}/a.txt`)
+  m.dirty(r, ' M a.txt')
+  await call(me, r, ['git commit -am mine'], () => m.status.set(r, []))
+  m.advance(5)
+  changeIn(m, r, 'a.txt')
+  m.advance(5)
+  for (const c of ['git checkout -- a.txt', 'git reset --hard']) expect((await me.before(r, c)).decision, `the user's change after the commit: ${c}`).toBe('stop')
 })

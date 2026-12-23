@@ -861,14 +861,15 @@ export class Peers {
     return r.checkouts[top]!
   }
 
-  // Files that are committed or gone since are nobody's: a later change of one is judged anew. While a stash entry of this
-  // session may hold some, nothing is gone.
+  // Files that are committed or gone since are nobody's: a later change of one is judged anew. What the newest stash entry
+  // holds is not gone when this session made it.
   private async settle(at: Where, co: Checkout, stashed: readonly string[]) {
     if (co.paths.length === 0 && (co.found ?? []).length === 0) return
-    if (stashed.length > 0 && stashed.includes(await this.git(at[0], 'rev-parse', '--verify', '--quiet', 'refs/stash') ?? '')) return
+    const sha = stashed.length > 0 ? await this.git(at[0], 'rev-parse', '--verify', '--quiet', 'refs/stash') : undefined
+    const held = sha !== undefined && stashed.includes(sha) ? (await this.git(at[0], 'stash', 'show', '--include-untracked', '--name-only', '-z', sha) ?? '').split('\0') : []
     const changed = await this.status(at, [], undefined, true)
     if (changed === undefined) return
-    const still = (f: string) => changed.some(([, , e]) => covers(e, f))
+    const still = (f: string) => held.includes(f) || changed.some(([, , e]) => covers(e, f))
     co.paths = co.paths.filter(still)
     if (co.found !== undefined) co.found = co.found.filter(still)
   }
