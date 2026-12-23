@@ -4284,5 +4284,5 @@ test('guard: a discard whose paths nobody can read reaches every foreign file: x
     'ls | xargs -I{} git checkout -- {}', 'ls | xargs -I % git restore %', 'git checkout -- "$F"', 'git restore $(git diff --name-only)', 'git restore "$PWD/src/a.ts"', 'ls | xargs -n1 sh -c \'git checkout -- "$1"\' _']) {
     expect(await deny(c), c).toContain('src/a.ts')
   }
-  for (const c of ['git restore other.ts', "git restore 'app/$id.tsx'", 'git restore --source "$REV" other.ts', 'git log | xargs git show', 'git checkout "$BRANCH"', 'git add "$F"', 'git commit -m "$MSG"']) expect(await deny(c), c).toBeUndefined()
+  for (const c of ['git restore other.ts', 'git restore "$PWD/other.ts"', "git restore 'app/$id.tsx'", 'git restore --source "$REV" other.ts', 'git log | xargs git show', 'git checkout "$BRANCH"', 'git add "$F"', 'git commit -m "$MSG"']) expect(await deny(c), c).toBeUndefined()
 })

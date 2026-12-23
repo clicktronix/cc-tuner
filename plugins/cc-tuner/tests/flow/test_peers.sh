@@ -223,6 +223,14 @@ check  "alone-a-discard-of-a-change-from-before-the-session-stops" "would overwr
 check  "alone-the-stop-says-when-the-ack-is-right" "If the task itself calls for it, rerun it prefixed CC_TUNER_ACK=" "$(cat "$W/api.log")"
 equals "alone-the-stopped-discard-kept-the-file" "user" "$(tail -1 "$RS/a.txt")"
 
+# Ignored files: what the session's own call built goes, the user's .env stops the clean, and -e leaves it out.
+RS="$(repo)"; printf 'gen/\n.env\n' > "$RS/.gitignore"; ( cd "$RS" && git add .gitignore && git commit -q -m ignore ); echo KEY=1 > "$RS/.env"
+script "$(jq -nc '{when: "", calls: [{name: "Bash", input: {command: "mkdir -p gen && echo x > gen/out.ts"}}, {name: "Bash", input: {command: "git clean -fdx"}},
+  {name: "Bash", input: {command: "git clean -fdx -e .env"}}]}')"
+e2e "$RS" go
+check  "alone-clean-x-stops-for-an-ignored-file-of-the-user" "would delete .env in" "$(cat "$W/api.log")"
+equals "alone-clean-x-takes-the-sessions-own-build-and-keeps-the-env" "gone kept" "$([ -e "$RS/gen" ] && echo kept || echo gone) $([ -e "$RS/.env" ] && echo kept || echo gone)"
+
 # A worktree the session added is its own to drop with its changes; one the user made while a call of the session ran is not.
 RS="$(repo)"; commit_file "$RS" a.txt a
 ( until [ -e "$W/long.call" ]; do sleep 0.05; done; git -C "$RS" worktree add -q "$W/wt-user" -b user 2>/dev/null; echo user >> "$W/wt-user/a.txt"; touch "$W/user.done" ) &
