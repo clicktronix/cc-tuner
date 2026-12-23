@@ -4198,8 +4198,9 @@ test('guard: a path with brackets, a glob or braces reaches what it names, not t
   const note = async (command: string) => { const v = await $.tool.call({ tool: 'Bash', command }) as { deny?: string; context?: readonly string[] }; return v.deny ?? v.context?.join(' ') }
   for (const c of [`git checkout -- '${page}'`, `git restore "${page}"`, 'git checkout -- src/*b.txt', 'git restore src/b.*', 'git checkout -- src/{b,c}.txt', 'git clean -f "app/[id]"', 'rm -rf "app/[id]"', `git add "${page}"`, 'git add src/b*.txt', `git commit -m x -- "${page}"`]) expect(await note(c), c).toBeUndefined()
   expect(await note('git add src/*.txt'), 'a glob that reaches one').toContain('stages src/d.txt')
-  m.dirty(r, ` M ${page}`, ' M src/b.txt')
-  for (const [c, f] of [[`git checkout -- '${page}'`, page], ['git restore "app/[id]"', page], ['git checkout -- src/*.txt', 'src/b.txt'], ['git checkout -- "*.txt"', 'src/b.txt'], ['git checkout -- src/{b,c}.txt', 'src/b.txt'], ['git restore src/{a..c}.txt', 'src/b.txt'], ['git restore "s*"', 'src/b.txt'], ['rm -rf "app/[id]"', page]] as const) expect(await deny(c), c).toContain(f)
+  m.dirty(r, ` M ${page}`, ' M src/b.txt', '?? src/new.ts')
+  expect(await deny('rm -rf **/node_modules'), 'a ** that names none of them').toBeUndefined()
+  for (const [c, f] of [[`git checkout -- '${page}'`, page], ['git restore "app/[id]"', page], ['git checkout -- src/*.txt', 'src/b.txt'], ['git checkout -- "*.txt"', 'src/b.txt'], ['git checkout -- src/{b,c}.txt', 'src/b.txt'], ['git restore src/{a..c}.txt', 'src/b.txt'], ['git checkout -- src/**/*.txt', 'src/b.txt'], ['git clean -fd src/**/*.ts', 'src/new.ts'], ['rm -rf src/**/*.txt', 'src/b.txt'], ['rm -rf src/**', 'src/b.txt'], ['rm -rf ./**/page.tsx', page], ['git restore "s*"', 'src/b.txt'], ['rm -rf "app/[id]"', page]] as const) expect(await deny(c), c).toContain(f)
 })
 
 test('guard: a step in a directory its own call makes is not judged in the checkout around it', async ($, on) => {

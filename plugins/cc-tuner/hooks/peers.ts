@@ -238,7 +238,7 @@ const has = (a: readonly string[], long: string, short = '') =>
   flags(a).some(x => x === long || (short !== '' && new RegExp(`^-[a-zA-Z]*[${short}]`).test(x)))
 const owns = (paths: readonly string[], f: string) => paths.includes(f) || (f.endsWith('/') && paths.some(p => p.startsWith(f)))
 // A glob as the texts it matches; a range (`{1..3}`) and a bracket are any text and any character.
-const glob = (spec: string) => new RegExp(`^${spec.replace(/(\*|\{[^}]*\})|(\?|\[[^\]]*\])|([^])/g, (_, any?: string, one?: string, c?: string) => (any ? '.*' : one ? '.' : c!.replace(/\W/, '\\$&')))}$`)
+const glob = (spec: string) => new RegExp(`^${spec.replace(/(\*\*\/)|(\*|\{[^}]*\})|(\?|\[[^\]]*\])|([^])/g, (_, dirs?: string, any?: string, one?: string, c?: string) => (dirs ? '(?:.*/)?' : any ? '.*' : one ? '.' : c!.replace(/\W/, '\\$&')))}$`)
 // A pathspec with magic (`:(top)`, `:!`), a substitution or what xargs adds cannot be resolved here: it reaches every file.
 const unresolved = (spec: string) => spec.startsWith(':') || /\$[(@]/.test(spec)
 // A word with an expansion the shell alone can make.
@@ -1958,7 +1958,8 @@ class Guard {
         tops = !GLOB.test(s) ? tops.map(t => `${t}/${s}`)
           : (await Promise.all(tops.map(async t => (await this.p.names(t || '/')).filter(n => glob(s).test(n) && (s.startsWith('.') || !n.startsWith('.'))).map(n => `${t}/${n}`)))).flat()
       }
-      return Promise.all(tops.map(real))
+      // A `**` reaches any depth: the glob itself is judged too, against the files below the directory before it.
+      return Promise.all([...tops, ...(x.includes('**') ? [join(d, x)] : [])].map(real))
     }))
     return found.flat()
   }
