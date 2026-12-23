@@ -29,11 +29,16 @@ emit() {  # emit <context text> -- jq builds the JSON so the text cannot break o
     '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $ctx}}'
 }
 
-# A run under --local-only (commits reserved) keeps its plan on disk and nothing in HEAD. Without this
-# fallback such a run lost its plan at every /clear, compaction and new session.
+# A run under --local-only (commits reserved) keeps its plan on disk and nothing in HEAD.
+# Two plans for one branch are said, not skipped: silence reads as no plan at all.
 LOCAL_PLAN=0
 if ! PLAN="$(bash "$SCRIPTS/plan-path.sh" resolve 2>/dev/null)"; then
-  PLAN="$(bash "$SCRIPTS/plan-path.sh" resolve --local-only 2>/dev/null)" || exit 0
+  if ! PLAN="$(bash "$SCRIPTS/plan-path.sh" resolve --local-only 2>/dev/null)"; then
+    CLAIMS="$(bash "$SCRIPTS/plan-path.sh" resolve 2>&1 >/dev/null | sed -n '/plans claim branch/,$p')"
+    [ -z "$CLAIMS" ] || emit "cc-tuner: the task list was not restored. $CLAIMS
+Keep one plan for this branch."
+    exit 0
+  fi
   LOCAL_PLAN=1
 fi
 

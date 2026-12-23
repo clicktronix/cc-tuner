@@ -272,6 +272,13 @@ check  "unlanded-plan-restored"   "Slice 2 — Wire the budget" "$C_OPEN"
 check  "restore-is-advisory"      "if the session is about something else, ignore this" "$C_OPEN"
 absent "no-before-anything-else"  "before doing anything else" "$C_OPEN"
 
+# Two committed plans for one branch: the hook says so, never silence, since silence reads as no plan at all.
+R_TWO="$(repo_with_plan feat/two 2026-01-01-feat-two.md "$HALF")"
+( cd "$R_TWO" && cp docs/task-plans/2026-01-01-feat-two.md docs/task-plans/2026-02-02-feat-two.md && git add -A && git commit -q -m second )
+C_TWO="$(context "$R_TWO")"
+check "two-plans-are-named"        "plans claim branch feat/two" "$C_TWO"
+check "two-plans-name-both-files"  "docs/task-plans/2026-02-02-feat-two.md" "$C_TWO"
+
 # A different index or working file cannot silently become the branch's committed task list.
 (
   cd "$R_OPEN" || exit 1
