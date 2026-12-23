@@ -4205,3 +4205,15 @@ test('guard: a checkout of a tree and paths does not excuse the next commit from
   m.head(r, 'x')
   expect((await decide(r, 'git checkout HEAD a.ts', then('git commit -m m'))).reason).toContain('would run on x')
 })
+
+test('guard: a stop over a peer\'s file and one no record names says which may be the user\'s, and is not the agent\'s call', async () => {
+  const { m, r, peer, ready, decide } = world()
+  await ready
+  await peer.edited(r, `${r}/b.ts`)
+  m.dirty(r, ' M b.ts', ' M src/a.ts')
+  const reason = (await decide(r, 'git reset --hard')).reason!
+  expect(reason).toContain(`pid ${peer.pid} on main; src/a.ts: no session's; they may be the user's work`)
+  expect(reason).toContain('If the task itself calls for it, rerun it')
+  expect(reason).not.toContain('Your call')
+  expect((await decide(r, 'git restore b.ts')).reason, 'the peer alone').toContain('Your call')
+})

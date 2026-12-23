@@ -1922,11 +1922,14 @@ class Guard {
     this.stop('unread', top, `${this.unreadable(top)}, so \`${label}\` may ${verb} files this session did not make.`, '', false)
   }
 
-  private async owner(top: string, files: string[]): Promise<string> {
+  // Who edited the files, as a reason names it, and whether every one of them has an owner.
+  private async owner(top: string, files: string[]): Promise<[text: string, whole: boolean]> {
     const names = [...this.recs].filter(([n, r]) => n !== this.name && r.checkouts[top] !== undefined
       && files.some(f => owns(r.checkouts[top]!.paths, f)))
     const live = await this.p.starts(names.map(([, r]) => r.pid))
-    return names.map(([, r]) => (live.get(r.pid) === r.start ? who(r, r.checkouts[top]!) : `pid ${r.pid}, exited`)).join(', ') || NO_OWNER
+    const said = names.map(([, r]) => (live.get(r.pid) === r.start ? who(r, r.checkouts[top]!) : `pid ${r.pid}, exited`)).join(', ')
+    const rest = files.filter(f => !names.some(([, r]) => owns(r.checkouts[top]!.paths, f)))
+    return [said === '' ? NO_OWNER : rest.length === 0 ? said : `${said}; ${listing(rest)}: ${NO_OWNER}`, rest.length === 0]
   }
 
   // A step that stages or commits keeps every file, so with no live peer it runs and the files it takes that this
@@ -1962,10 +1965,9 @@ class Guard {
   }
 
   private async foreignStop(action: string, target: string, files: string[], text: string) {
-    const owner = await this.owner(target, files)
-    const unknown = owner === NO_OWNER
+    const [owner, whole] = await this.owner(target, files)
     this.stop(action, `${target}|${[...files].sort().join('|')}`, `${text} (${owner}).`,
-      'Name your own paths instead.', !unknown, unknown ? 'If the task itself calls for it, rerun it' : undefined)
+      'Name your own paths instead.', whole, whole ? undefined : 'If the task itself calls for it, rerun it')
   }
 
   // `entry` is the stash entry a drop names (`0` when it names none), undefined for a clear. An entry this session's own
@@ -2062,7 +2064,7 @@ class Guard {
     const key = `dirty:${top}|${rel}`
     const changed = owns(this.own(top), rel) || this.now - (this.r.acks[key] ?? 0) < NOTE_TTL ? [] : (await this.p.status(at, [], rel)) ?? []
     if (changed.length > 0 && changed.some(await this.others(at, changed))) {
-      this.once(key, `${rel} has uncommitted changes this session did not make (${await this.owner(top, [rel])}); read it before overwriting.`)
+      this.once(key, `${rel} has uncommitted changes this session did not make (${(await this.owner(top, [rel]))[0]}); read it before overwriting.`)
     }
     for (const [r, cos] of await this.peers(at)) {
       for (const [t, co] of cos) {
