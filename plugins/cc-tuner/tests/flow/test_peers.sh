@@ -180,93 +180,31 @@ script '{"when": "", "calls": []}'
 CC_TUNER_PEERS_DIR="$W/fresh/peers" e2e "$RT" go
 equals "record-directory-is-made-private" "700" "$(stat -c %a "$W/fresh/peers" 2>/dev/null || stat -f %Lp "$W/fresh/peers")"
 
-# --- alone: what the session's own Bash calls changed is its own; what was changed before it came is not -----------
-# Each command gets a checkout of its own, and its effect is read back from git.
-effect() {
-  case "$1" in
-    "git add -A") git -C "$2" diff --cached --name-only | tr '\n' ' ' ;;
-    "git commit -qam fmt") git -C "$2" log -1 --format=%s ;;
-    "git stash -u") git -C "$2" stash list | wc -l | tr -d ' ' ;;
-    "git clean -fd") [ -e "$2/gen" ] && echo kept || echo gone ;;
-    *) cat "$2/a.txt" ;;
-  esac
-}
-for pair in "git add -A|a.txt gen/out.ts " "git commit -qam fmt|fmt" "git restore .|a" "git stash -u|1" "git clean -fd|gone" "git reset --hard|a"; do
-  c="${pair%%|*}"; RS="$(repo)"; commit_file "$RS" a.txt a
-  rm -f "$W/generated"
-  script "$(jq -nc --arg c "$c" --arg w "$W" '{when: "", calls: [{name: "Bash", input: {command: ("echo b >> a.txt && mkdir -p gen && echo x > gen/out.ts && touch " + $w + "/generated")}}, {name: "Bash", input: {command: $c}}]}')"
-  e2e "$RS" go
-  equals "alone-the-first-call-changed-the-tree: $c" "yes" "$([ -e "$W/generated" ] && echo yes || echo no)"
-  equals "alone-own-bash-change-runs: $c" "${pair#*|}" "$(effect "$c" "$RS")"
-done
-# Alone, a step that stages or commits a file changed before the session came runs, and names that file in a note; a step
-# that would lose it stops.
-RS="$(repo)"; commit_file "$RS" a.txt a
-printf 'user\n' >> "$RS/a.txt"
-script "$(jq -nc '{when: "", calls: [{name: "Bash", input: {command: "echo x > own.txt"}}, {name: "Bash", input: {command: "git add -A"}},
-  {name: "Bash", input: {command: "git commit -qm both"}}]}')"
+# --- alone: what a command discards is saved first, through the engine's own process.run and its standard input ------
+# The cases of the save are tests/flow/test_saved.sh's; here a session makes the calls and reads the notes.
+note() { jq -r '.. | strings' "$W/api.log" | grep -F "$1" | head -n 1; }
+RS="$(repo)"; printf '.env\n' > "$RS/.gitignore"; commit_file "$RS" a.txt a; commit_file "$RS" b.txt b; ( cd "$RS" && git add .gitignore && git commit -q -m i && git worktree add -q "$W/wt-user" -b user )
+printf 'user\n' > "$RS/a.txt"; echo KEY=1 > "$RS/.env"; echo user > "$W/wt-user/new"
+script "$(jq -nc --arg w "$W" --arg b "$RS/b.txt" '{when: "", calls: [{name: "Bash", input: {command: "git status"}},
+  {name: "Read", input: {file_path: $b}}, {name: "Edit", input: {file_path: $b, old_string: "b", new_string: "mine"}}, {name: "Bash", input: {command: "git checkout -- b.txt"}},
+  {name: "Bash", input: {command: "echo x > own.txt"}}, {name: "Bash", input: {command: "git add own.txt"}}, {name: "Bash", input: {command: "git add -A"}}, {name: "Bash", input: {command: "git reset -q"}},
+  {name: "Bash", input: {command: "git clean -fdx"}},
+  {name: "Bash", input: {command: "ROOT=$(git rev-parse --show-toplevel)\ncd \"$ROOT\" && \\\n  git checkout -- a.txt"}},
+  {name: "Bash", input: {command: ("git worktree remove --force " + $w + "/wt-user")}}]}')"
 e2e "$RS" go
-check  "alone-staging-a-change-from-before-the-session-is-a-note" 'stages a.txt, which this session did not make' "$(cat "$W/api.log")"
-equals "alone-the-note-leaves-out-the-sessions-own" "0" "$(said 'stages a.txt, own.txt')"
-check  "alone-committing-it-is-a-note" 'commits a.txt, which this session did not make' "$(cat "$W/api.log")"
-equals "alone-the-noted-add-and-commit-ran" "both" "$(git -C "$RS" log -1 --format=%s)"
-equals "alone-a-note-asks-for-no-ack" "0" "$(said 'which this session did not make. To go on')"
-RS="$(repo)"; commit_file "$RS" a.txt a
-printf 'user\n' >> "$RS/a.txt"
-script "$(jq -nc '{when: "", calls: [{name: "Bash", input: {command: "echo x > own.txt"}}, {name: "Bash", input: {command: "git checkout -- ."}}]}')"
-e2e "$RS" go
-check  "alone-a-discard-of-a-change-from-before-the-session-stops" "would overwrite a.txt in" "$(cat "$W/api.log")"
-check  "alone-the-stop-says-when-the-ack-is-right" "If the task itself calls for it, rerun it prefixed CC_TUNER_ACK=" "$(cat "$W/api.log")"
-equals "alone-the-stopped-discard-kept-the-file" "user" "$(tail -1 "$RS/a.txt")"
-
-# Ignored files: what the session's own call built goes, the user's .env and a file of theirs in a directory the session
-# wrote in too stop the clean, and -e leaves them out.
-RS="$(repo)"; printf 'gen/\nprivate/\n.env\n' > "$RS/.gitignore"; ( cd "$RS" && git add .gitignore && git commit -q -m ignore ); echo KEY=1 > "$RS/.env"; mkdir "$RS/private"; echo k > "$RS/private/keys.json"
-script "$(jq -nc '{when: "", calls: [{name: "Bash", input: {command: "mkdir -p gen && echo x > gen/out.ts && echo n > private/note"}}, {name: "Bash", input: {command: "git clean -fdx"}},
-  {name: "Bash", input: {command: "git clean -fdx -e .env -e private"}}]}')"
-e2e "$RS" go
-check  "alone-clean-x-stops-for-an-ignored-file-of-the-user" "would delete .env, private/keys.json in" "$(cat "$W/api.log")"
-equals "alone-clean-x-takes-the-sessions-own-build-and-keeps-the-env" "gone kept" "$([ -e "$RS/gen" ] && echo kept || echo gone) $([ -e "$RS/.env" ] && echo kept || echo gone)"
-
-# Ordinary commands beside the user's edit of a.txt: a multi-line rm and a discard of another file through a variable run, the
-# discard of a.txt itself stops, and so does an rm -r of a directory that holds a file of theirs.
-RS="$(repo)"; commit_file "$RS" a.txt a; commit_file "$RS" b.txt b; printf 'user\n' > "$RS/a.txt"; mkdir "$RS/notes"; echo n > "$RS/notes/n"
-script "$(jq -nc '{when: "", calls: [{name: "Bash", input: {command: "mkdir dist build && echo mine > b.txt"}},
-  {name: "Bash", input: {command: "rm -rf \\\n  dist \\\n  build"}},
-  {name: "Bash", input: {command: "ROOT=$(git rev-parse --show-toplevel); cd \"$ROOT\" && git checkout -- b.txt"}},
-  {name: "Bash", input: {command: "ROOT=$(git rev-parse --show-toplevel); cd \"$ROOT\" && git checkout -- a.txt"}},
-  {name: "Bash", input: {command: "rm -rf notes"}}]}')"
-e2e "$RS" go
-equals "ordinary-multi-line-rm-runs" "gone" "$([ -e "$RS/dist" ] || [ -e "$RS/build" ] && echo kept || echo gone)"
-equals "ordinary-discard-of-its-own-file-through-a-variable-runs" "b" "$(cat "$RS/b.txt")"
-equals "ordinary-discard-of-the-users-file-through-a-variable-stops" "user" "$(cat "$RS/a.txt")"
-equals "ordinary-rm-of-a-directory-with-a-users-file-stops" "n" "$(cat "$RS/notes/n" 2>/dev/null)"
-
-# A stash round trip leaves the user's change theirs, and an rm -rf of an ignored directory sees the worktree of theirs in it.
-RS="$(repo)"; printf '.wt/\n' > "$RS/.gitignore"; commit_file "$RS" a.txt a; ( cd "$RS" && git add .gitignore && git commit -q -m i && git worktree add -q .wt/u -b u ); printf 'user\n' > "$RS/a.txt"; echo n > "$RS/.wt/u/n"
-KS="$(python3 -c 'import sys, zlib; print("%08x" % zlib.crc32(("stash|" + sys.argv[1] + "|a.txt").encode()))' "$RS")"
-script "$(jq -nc --arg k "$KS" '{when: "", calls: [{name: "Bash", input: {command: ("CC_TUNER_ACK=" + $k + " git stash")}}, {name: "Bash", input: {command: "git stash pop"}},
-  {name: "Bash", input: {command: "git reset --hard"}}, {name: "Bash", input: {command: "rm -rf .wt"}}]}')"
-e2e "$RS" go
-check  "stash-round-trip-the-discard-stops" "would discard a.txt in" "$(cat "$W/api.log")"
-equals "stash-round-trip-keeps-the-users-change" "user" "$(cat "$RS/a.txt")"
-equals "rm-of-an-ignored-directory-keeps-the-users-worktree" "n" "$(cat "$RS/.wt/u/n" 2>/dev/null)"
-
-# A worktree the session added is its own to drop with its changes; one the user made between its calls is not.
-RS="$(repo)"; commit_file "$RS" a.txt a
-git -C "$RS" worktree add -q "$W/wt-user" -b user 2>/dev/null; echo user >> "$W/wt-user/a.txt"
-script "$(jq -nc --arg w "$W" '{when: "", calls: [
-  {name: "Bash", input: {command: ("git worktree add -q " + $w + "/wt-own -b own && echo b >> " + $w + "/wt-own/a.txt")}},
-  {name: "Bash", input: {command: ("git worktree remove --force " + $w + "/wt-own")}},
-  {name: "Bash", input: {command: ("git worktree remove --force " + $w + "/wt-user")}},
-  {name: "Bash", input: {command: "rm a.txt"}},
-  {name: "Write", input: {file_path: "'"$RS"'/b.txt", content: "b"}},
-  {name: "Bash", input: {command: "git reset -q --hard"}}]}')"
-e2e "$RS" go
-equals "worktree-its-own-add-made-is-dropped" "gone" "$([ -e "$W/wt-own" ] && echo kept || echo gone)"
-equals "worktree-the-user-made-is-kept" "user" "$(tail -1 "$W/wt-user/a.txt" 2>/dev/null)"
-check  "worktree-the-stop-names-the-file" "would delete a.txt in" "$(cat "$W/api.log")"
-equals "deletion-then-a-write-beside-it-may-be-reset" "a" "$(cat "$RS/a.txt" 2>/dev/null)"
+SAVED_AT="$(git -C "$RS" for-each-ref --format='%(refname)' refs/cc-tuner/saved)"
+equals "alone-each-discard-is-one-save" "3" "$(printf '%s\n' "$SAVED_AT" | grep -c .)"
+equals "alone-a-discard-of-its-own-edit-says-nothing" "0" "$(said 'what `git checkout -- b.txt`')"
+check  "alone-staging-names-what-was-changed-before-the-session" 'stages a.txt (changed when this session came)' "$(cat "$W/api.log")"
+absent "alone-staging-its-own-file-says-nothing" 'stages own.txt' "$(cat "$W/api.log")"
+check  "alone-clean-x-stops-for-ignored-files" 'which are not saved: .env. Keep them with' "$(cat "$W/api.log")"
+equals "alone-clean-x-kept-them" "KEY=1" "$(cat "$RS/.env")"
+equals "alone-the-discard-ran" "a" "$(cat "$RS/a.txt")"
+BACK="$(note 'may be:' | sed -n 's/.*Bring back what is not yours: `\(.*\)`\.$/\1/p')"
+( cd / && eval "$BACK" ); equals "alone-the-note-brings-it-back" "user" "$(cat "$RS/a.txt")"
+equals "alone-the-worktree-went" "gone" "$([ -e "$W/wt-user" ] && echo kept || echo gone)"
+BACK="$(note "discards in $(cd "$W" && pwd -P)/wt-user" | sed -n 's/.*Bring back what is not yours: `\(.*\)`\.$/\1/p')"
+( cd / && eval "$BACK" 2>/dev/null ); equals "alone-the-note-brings-the-worktree-back" "user" "$(cat "$W/wt-user/new" 2>/dev/null)"
 
 # --- git's own view: eol normalisation, info/attributes and a SHA-256 repository read as git reads them -------------------
 RE="$(repo)"; printf '*.txt text eol=crlf\n' > "$RE/.gitattributes"; printf 'hello\r\n' > "$RE/line.txt"
@@ -282,7 +220,7 @@ mkdir -p "$RI/.git/info"; printf 'f -ident\n' > "$RI/.git/info/attributes"; prin
 equals "ident-plain-git-sees-the-change" " M f" "$(git -C "$RI" status --porcelain)"
 one 'git reset --hard'
 e2e "$RI" go
-check  "ident-the-guard-reads-info-attributes-too" "would discard f in" "$(cat "$W/api.log")"
+check  "ident-the-guard-reads-info-attributes-too" ': f, which this session did not edit' "$(cat "$W/api.log")"
 # A file its clean filter calls unchanged is clean for the guard too, though its size and time moved.
 RM="$(repo)"; git -C "$RM" config filter.up.clean 'tr a-z A-Z'; printf 'f filter=up\n' > "$RM/.gitattributes"; printf 'one\n' > "$RM/f"; ( cd "$RM" && git add . && git commit -q -m filtered )
 printf 'One\n' > "$RM/f"; touch -t 203001010000 "$RM/f"
@@ -295,7 +233,7 @@ git -C "$RS2" init -q --object-format=sha256 -b main; commit_file "$RS2" tracked
 printf 'b\n' > "$RS2/tracked.txt"
 one 'git reset --hard'
 e2e "$RS2" go
-check  "sha256-status-is-read" "would discard tracked.txt in" "$(cat "$W/api.log")"
+check  "sha256-status-is-read" ': tracked.txt, which this session did not edit' "$(cat "$W/api.log")"
 
 # A partial clone fetches a missing tree through its remote on demand, and the remote can be a program: the guard's git runs
 # no transport, so a missing object is unread.
@@ -340,7 +278,7 @@ e2e "$RB" --session-id "$SIDB" go
 LOG="$(cat "$W/api.log")"
 check  "start-line-on-startup"                 "cc-tuner: live peers: main ($(basename "$RB"), pid $PB)" "$LOG"
 check  "start-line-names-the-tool"             "Details: peers_report." "$LOG"
-check  "guard-foreign-file-stops-on-real-git"  'would delete foreign.txt in' "$LOG"
+check  "guard-foreign-file-stops-on-real-git"  'would take foreign.txt from under it, which this session did not edit' "$LOG"
 check  "guard-kill-of-a-peers-child-stops"     "would stop process $PBC, started by the session pid $PB" "$LOG"
 check  "guard-kill-signal-0-is-a-probe-and-runs" "alive42" "$(cat "$W/api.log")"
 check  "guard-stop-reaches-the-model"          "rerun it prefixed CC_TUNER_ACK=$KEY" "$LOG"
@@ -490,7 +428,7 @@ kill "$PT"; until [ -z "$(lstart "$PT")" ]; do sleep 0.05; done
 rm -rf "$LOCK" "$LOCK.lock"
 
 # On a CI-only failure, what the session itself printed is the only evidence of why it stopped.
-diag_rm() { grep -q "would delete foreign.txt" "$W/api.log" || { tail -n 25 "$W/claude.out" | sed "s/^/FAIL diag $1: /"; grep -o '"tool_result"[^]]\{0,400\}' "$W/api.log" | sed "s/^/FAIL diag $1 result: /"; echo "FAIL diag $1 requests: $(grep -c '"role"' "$W/api.log")"; }; }
+diag_rm() { grep -q "cannot be saved: foreign.txt" "$W/api.log" || { tail -n 25 "$W/claude.out" | sed "s/^/FAIL diag $1: /"; grep -o '"tool_result"[^]]\{0,400\}' "$W/api.log" | sed "s/^/FAIL diag $1 result: /"; echo "FAIL diag $1 requests: $(grep -c '"role"' "$W/api.log")"; }; }
 
 # A recursive removal reaches every checkout under its target, not only a target that is itself a checkout root. The
 # parent holds a checkout a record of a finished session names (a tombstone) with a file nobody here edited; the session
@@ -502,7 +440,7 @@ peer; PRM=$SP; fixture prm "$PRM" "$RP/r" null; kill "$PRM"; until [ -z "$(lstar
 script "$(jq -nc --arg c "rm -rf $RP" '{when: "", calls: [{name: "Bash", input: {command: $c}}]}')"
 e2e "$RO" go
 diag_rm rmparent
-check  "remove-a-parent-of-a-checkout-with-a-foreign-file-stops" "would delete foreign.txt in $RP/r" "$(cat "$W/api.log")"
+check  "remove-a-parent-of-a-checkout-with-a-foreign-file-stops" "deletes the repository of $RP/r, so what is not committed there cannot be saved: foreign.txt" "$(cat "$W/api.log")"
 equals "remove-a-parent-keeps-the-foreign-file" "precious" "$(cat "$RP/r/foreign.txt")"
 rm -f "$RP/r/foreign.txt"
 e2e "$RO" go
@@ -516,44 +454,8 @@ peer; PRX=$SP; fixture prx "$PRX" "$RX/r" null; kill "$PRX"; until [ -z "$(lstar
 script "$(jq -nc --arg c "rm -rf $RX/r" '{when: "", calls: [{name: "Bash", input: {command: $c}}]}')"
 e2e "$W/nonrepo" go
 diag_rm rmabs
-check  "remove-from-a-non-repository-cwd-stops" "would delete foreign.txt in $RX/r" "$(cat "$W/api.log")"
+check  "remove-from-a-non-repository-cwd-stops" "deletes the repository of $RX/r, so what is not committed there cannot be saved: foreign.txt" "$(cat "$W/api.log")"
 equals "remove-from-a-non-repository-cwd-keeps-the-foreign-file" "precious" "$(cat "$RX/r/foreign.txt")"
-
-# --- an untracked file the destination tree holds is lost to reset --hard, checkout -f and switch -f -----------------
-# Each command runs in a session that did not write u.txt; the file is the user's, untracked, and a branch holds a file of that name.
-RU="$(repo)"
-commit_file "$RU" a one; git -C "$RU" switch -q -c src; commit_file "$RU" u.txt tracked; git -C "$RU" switch -q main
-BASE="$(git -C "$RU" rev-parse HEAD)"
-for c in "git reset --hard src" "git checkout -f src" "git switch -f src"; do
-  git -C "$RU" switch -q -f main; git -C "$RU" reset -q --hard "$BASE"; git -C "$RU" clean -qfd; printf 'precious\n' > "$RU/u.txt"
-  script "$(jq -nc --arg c "$c" '{when: "", calls: [{name: "Bash", input: {command: $c}}]}')"
-  e2e "$RU" go
-  check  "untracked-collision-stops-on-real-git: $c" "would discard u.txt in" "$(cat "$W/api.log")"
-  equals "untracked-collision-keeps-the-file: $c"    "precious" "$(cat "$RU/u.txt")"
-done
-
-# A name that begins with a space is the tree's first entry; NUL-separated output must reach the check untrimmed.
-git -C "$RU" switch -q -f main; git -C "$RU" reset -q --hard "$BASE"; git -C "$RU" clean -qfd
-git -C "$RU" switch -q -c sp; printf 'tracked\n' > "$RU/ f"; git -C "$RU" add -- " f"; git -C "$RU" commit -qm sp; git -C "$RU" switch -q main
-printf 'precious\n' > "$RU/ f"
-script "$(jq -nc '{when: "", calls: [{name: "Bash", input: {command: "git reset --hard sp"}}]}')"
-e2e "$RU" go
-check  "untracked-collision-leading-space-stops" "would discard" "$(cat "$W/api.log")"
-equals "untracked-collision-leading-space-keeps-the-file" "precious" "$(cat "$RU/ f")"
-rm -f "$RU/ f"
-
-# A file where the destination has a directory, or a directory where it has a file, is lost too: the paths collide though they differ.
-git -C "$RU" switch -q -f main; git -C "$RU" reset -q --hard "$BASE"; git -C "$RU" clean -qfd
-git -C "$RU" switch -q -c dd; commit_file "$RU" d tracked; git -C "$RU" switch -q main
-git -C "$RU" switch -q -c ee; mkdir -p "$RU/e"; commit_file "$RU" e/g tracked; git -C "$RU" switch -q main
-for c in "git reset --hard dd|d/foreign" "git checkout -f dd|d/foreign" "git switch -f dd|d/foreign" "git reset --hard ee|e" "git checkout -f ee|e" "git switch -f ee|e"; do
-  git -C "$RU" switch -q -f main; git -C "$RU" reset -q --hard "$BASE"; git -C "$RU" clean -qfd
-  case "${c#*|}" in d/foreign) mkdir -p "$RU/d"; printf 'precious\n' > "$RU/d/foreign" ;; e) printf 'precious\n' > "$RU/e" ;; esac
-  script "$(jq -nc --arg c "${c%|*}" '{when: "", calls: [{name: "Bash", input: {command: $c}}]}')"
-  e2e "$RU" go
-  check  "untracked-file-directory-collision-stops-on-real-git: ${c%|*} / ${c#*|}" "would discard ${c#*|} in" "$(cat "$W/api.log")"
-  equals "untracked-file-directory-collision-keeps-the-file: ${c%|*} / ${c#*|}"    "precious" "$(cat "$RU/${c#*|}" 2>/dev/null)"
-done
 
 # --- a destructive command that recurses into submodules stops: status ignores them, so their edits are not inspected ---
 # The submodule's tracked file is modified and the superproject is clean; without recursion `reset --hard` leaves the
@@ -579,49 +481,35 @@ e2e "$RM" go
 check  "submodules-config-recursion-stops-on-real-git" "which the guard does not inspect" "$(cat "$W/api.log")"
 equals "submodules-config-recursion-keeps-the-edit" "precious" "$(cat "$RM/sm/x")"
 
-# A `cd` to a directory that is not there moves nothing: `cd /nonexistent; git reset --hard` runs in the cwd's checkout, and a
-# guard that took the `cd` for done would read a directory that is no checkout, so the reset stops as one in a directory nobody
-# can tell. The edit is nobody's here. A `cd` to a directory that exists is read, whatever joins it to the reset.
+# A `cd` to a directory that is not there moves nothing: `cd /nonexistent; git reset --hard` runs in the cwd's checkout, so what it
+# may discard there is saved.
 RZ="$(repo)"; commit_file "$RZ" a one; printf 'precious\n' > "$RZ/a"
-script "$(jq -nc '{when: "", calls: [{name: "Bash", input: {command: "cd /nonexistent/path; git reset --hard"}}]}')"
+one 'cd /nonexistent/path; git reset --hard'
 e2e "$RZ" go
-check  "cd-that-may-have-failed-stops-a-reset-on-real-git" "cannot tell which checkout" "$(cat "$W/api.log")"
-equals "cd-that-may-have-failed-keeps-the-foreign-edit" "precious" "$(cat "$RZ/a")"
-printf 'precious\n' > "$RZ/a"
-script "$(jq -nc --arg c "cd $RZ && git reset --hard" '{when: "", calls: [{name: "Bash", input: {command: $c}}]}')"
-e2e "$RZ" go
-check  "cd-joined-with-and-is-read-on-real-git" "would discard a in" "$(cat "$W/api.log")"
-equals "cd-joined-with-and-keeps-the-foreign-edit" "precious" "$(cat "$RZ/a")"
-script "$(jq -nc --arg c "cd $RZ
-git reset --hard" '{when: "", calls: [{name: "Bash", input: {command: $c}}]}')"
-e2e "$RZ" go
-check  "cd-on-its-own-line-is-read-on-real-git" "would discard a in" "$(cat "$W/api.log")"
-equals "cd-on-its-own-line-blames-no-failed-cd" "0" "$(said 'cannot tell which checkout')"
-equals "cd-on-its-own-line-keeps-the-foreign-edit" "precious" "$(cat "$RZ/a")"
+check  "cd-that-may-have-failed-is-named-on-real-git" 'cannot tell which checkout a step runs in: the directory of its' "$(cat "$W/api.log")"
+equals "cd-that-may-have-failed-lets-the-reset-run" "one" "$(cat "$RZ/a")"
+equals "cd-that-may-have-failed-saved-the-edit-first" "precious" "$(git -C "$RZ" show "$(git -C "$RZ" for-each-ref --format='%(refname)' refs/cc-tuner/saved):a")"
 # Alone, a commit behind a `cd` the guard cannot read runs: nothing is lost by it.
 RV="$(repo)"; commit_file "$RV" a one
 script "$(jq -nc --arg c "D=$RV; cd \"\$D\" && git commit -q --allow-empty -m behind-a-variable" '{when: "", calls: [{name: "Bash", input: {command: $c}}]}')"
 e2e "$RV" go
 equals "cd-into-a-variable-lets-a-lone-commit-run-on-real-git" "behind-a-variable" "$(git -C "$RV" log -1 --format=%s)"
 
-# --- a commit with paths takes only those paths, so a foreign staged file does not stop it ----------------------------
-# A live peer is in the repository: without one a commit of a foreign file runs with a note.
+# --- a commit with paths takes only those paths; a plain one names the staged file that was there first ---------------
 RC="$(repo)"
 commit_file "$RC" own one; commit_file "$RC" foreign one
 printf 'o2\n' > "$RC/own"; printf 'f2\n' > "$RC/foreign"; git -C "$RC" add foreign
-peer; fixture pc "$SP" "$RC" null
 script "$(jq -nc --arg o "$RC/own" '{when: "", calls: [
   {name: "Write", input: {file_path: $o, content: "mine\n"}},
   {name: "Bash", input: {command: "git commit --only own -m only-own"}},
   {name: "Bash", input: {command: "git commit -m plain"}}]}')"
 e2e "$RC" go
-equals "commit-only-own-ran-on-real-git"            "only-own" "$(git -C "$RC" log -1 --format=%s)"
-equals "commit-only-own-left-the-foreign-staged"    "foreign" "$(git -C "$RC" diff --cached --name-only)"
-check  "commit-plain-stops-for-the-foreign-staged"  "would commit foreign in" "$(cat "$W/api.log")"
+equals "commits-ran-on-real-git"                    "plain only-own" "$(git -C "$RC" log -2 --format=%s | tr '\n' ' ' | sed 's/ $//')"
+equals "commit-only-own-took-only-that-path"        "own" "$(git -C "$RC" show --name-only --format= HEAD~1)"
+check  "commit-plain-names-the-foreign-staged"      'commits foreign (changed when this session came)' "$(cat "$W/api.log")"
 
 # Paths listed in a file are never read: the file can change before git reads it, so a command given --pathspec-from-file has a
-# scope nobody checked and reaches every foreign file. The file here names `foreign`, which is staged and edited again. A commit
-# of a literal own path runs, and so does `--only --amend` with no paths, which takes none of the staged files.
+# scope nobody checked and reaches every changed file. The file here names `foreign`, which is staged and edited again.
 RF="$(repo)"
 commit_file "$RF" own one; commit_file "$RF" foreign one
 printf 'o2\n' > "$RF/own"; printf 'f2\n' > "$RF/foreign"; git -C "$RF" add foreign; printf 'f3\n' > "$RF/foreign"; printf 'foreign\n' > "$RF/paths.txt"
@@ -630,15 +518,12 @@ script "$(jq -nc --arg o "$RF/own" '{when: "", calls: [
   {name: "Write", input: {file_path: $o, content: "mine\n"}},
   {name: "Bash", input: {command: "git restore --pathspec-from-file=paths.txt"}},
   {name: "Bash", input: {command: "git commit --pathspec-from-file paths.txt -m from-file"}},
-  {name: "Bash", input: {command: "git commit own -m own-path"}},
-  {name: "Bash", input: {command: "git commit --only --amend -m reworded"}}]}')"
+  {name: "Bash", input: {command: "git commit own -m own-path"}}]}')"
 e2e "$RF" go
-check  "restore-pathspec-from-file-stops-for-the-foreign-file"  "would overwrite foreign" "$(cat "$W/api.log")"
-equals "restore-pathspec-from-file-keeps-the-foreign-edit"      "f3" "$(cat "$RF/foreign")"
-check  "commit-pathspec-from-file-stops-for-the-foreign-file"   "would commit foreign in" "$(cat "$W/api.log")"
-equals "commit-literal-own-path-and-only-amend-ran-on-real-git" "reworded" "$(git -C "$RF" log -1 --format=%s)"
-equals "commit-literal-own-path-took-only-that-path"            "own" "$(git -C "$RF" show --name-only --format= HEAD)"
-equals "commit-only-amend-left-the-foreign-staged"              "foreign" "$(git -C "$RF" diff --cached --name-only)"
+check  "restore-pathspec-from-file-names-the-foreign-file"  ': foreign, own, which this session did not edit' "$(cat "$W/api.log")"
+equals "restore-pathspec-from-file-saved-the-foreign-edit"  "f3" "$(git -C "$RF" show "$(git -C "$RF" for-each-ref --format='%(refname)' refs/cc-tuner/saved):foreign")"
+check  "commit-pathspec-from-file-names-the-foreign-file"   'commits foreign (changed when this session came)' "$(cat "$W/api.log")"
+equals "commits-by-file-and-by-path-ran-on-real-git"        "own-path from-file" "$(git -C "$RF" log -2 --format=%s | tr '\n' ' ' | sed 's/ $//')"
 
 # --- the lease scripts, raced in a real shell: a lock goes to exactly one of 20 callers ------------------------------
 if ! command -v node >/dev/null 2>&1; then

@@ -10,7 +10,7 @@ const DIR = '/peers'
 const USER = '/user/resources.json'
 
 class Machine {
-  files = new Map<string, { text: string; mtimeMs: number; ctimeMs?: number }>()
+  files = new Map<string, { text: string; mtimeMs: number }>()
   dirs = new Set<string>(['/'])
   procs = new Map<number, { ppid: number; start: string; name: string; args: string }>()
   status = new Map<string, string[]>()
@@ -41,8 +41,11 @@ class Machine {
   // The commands whose output is cut off, and symbolic links (path -> target).
   truncate = new Set<string>()
   links = new Map<string, string>()
-  // The files of the newest stash entry.
-  held: string[] = []
+  // What the guard saved: the files, or the stash entries, of each save. A save fails while `unsaved` is set.
+  saved: string[][] = []
+  unsaved = false
+  // When a path came to be, in ms, for one younger than the sessions.
+  births = new Map<string, number>()
   // Links to directories.
   dirLinks = new Map<string, string>()
   afterRead = new Map<string, () => Promise<void>>()
@@ -56,13 +59,8 @@ class Machine {
   private nextPid = 1000
 
   mkdir(p: string) { for (let d = p; d !== '/' && !this.dirs.has(d); d = d.slice(0, d.lastIndexOf('/')) || '/') this.dirs.add(d) }
-  // A write takes the clock's time, a fraction of a millisecond apart from the one before.
-  // A record's or a git file's time is unique per write (the module caches by it, and reads HEAD's as its generation); any
-  // other file's falls a tenth of a millisecond in, before the call that wrote it ends.
-  put(p: string, text: string) { this.mkdir(p.slice(0, p.lastIndexOf('/')) || '/'); const t = this.at(p); this.files.set(p, { text, mtimeMs: t, ctimeMs: t }) }
-  private at(p: string) { return this.clock + (p.startsWith(`${DIR}/`) || p.includes('/.git/') ? this.tick++ / 1000 : 0.1) }
-  // A copy that keeps the old modification time (`cp -p`): only the inode change time is now.
-  replace(p: string, text: string) { const f = this.files.get(p)!; this.files.set(p, { text, mtimeMs: f.mtimeMs, ctimeMs: this.at(p) }) }
+  // A write takes the clock's time; a record's is unique per write, since the module caches by it.
+  put(p: string, text: string) { this.mkdir(p.slice(0, p.lastIndexOf('/')) || '/'); this.files.set(p, { text, mtimeMs: this.clock + this.tick++ / 1000 }) }
   advance(seconds: number) { this.clock += seconds * 1000 }
   // What `$(cat file)` gives in the shell: the text without its trailing newlines.
   cat(p: string) { return (this.files.get(p)?.text ?? '').replace(/\n+$/, '') }
@@ -149,7 +147,7 @@ class Machine {
         const bare = argv[0] === 'git' ? strip(argv) : argv
         const name = bare[0] === 'git' ? `git ${bare[3]}` : bare[0] === 'ps' && bare.includes('-A') ? 'ps -A' : bare[0]!
         const failing = this.failing.get(name)
-        const out = { exitCode: 0, ...this.answer(pid, bare), ...(failing !== undefined && { exitCode: failing }) }
+        const out = { exitCode: 0, ...this.answer(pid, bare, init?.stdin), ...(failing !== undefined && { exitCode: failing }) }
         // Output cut off loses its end, as the engine's limit does.
         return this.truncate.has(name) ? { ...out, stdout: out.stdout.slice(0, Math.floor(out.stdout.length / 2)), isStdoutTruncated: true } : out
       },
@@ -158,13 +156,17 @@ class Machine {
     }
   }
 
-  private answer(pid: number, argv: readonly string[]): { exitCode?: number; stdout: string } {
+  private answer(pid: number, argv: readonly string[], stdin = ''): { exitCode?: number; stdout: string } {
     const [cmd, ...a] = argv
     if (cmd === '/bin/sh' && a[1] === 'echo $PPID') return { stdout: `${pid}\n` }
-    if (cmd === '/bin/sh' && a[1]?.includes('%Fc')) {
-      const time = (f: string) => { const x = this.files.get(f); return x === undefined ? this.dirTimes.get(f) : x.ctimeMs ?? x.mtimeMs }
-      return { stdout: a.slice(3).filter(f => time(f) !== undefined).map(f => `${time(f)! / 1000} ${f}\n`).join('') + '.\n' }
+    // The save scripts are run for real by tests/flow/test_saved.sh.
+    if (cmd === '/bin/sh' && a[1]?.includes('refs/cc-tuner/saved')) {
+      if (this.unsaved) return { exitCode: 1, stdout: '' }
+      const files = a[1].includes('write-tree') ? stdin.split('\0').filter(Boolean) : a.slice(5)
+      this.saved.push(files)
+      return { stdout: a[1].includes('write-tree') ? `refs/cc-tuner/saved/${this.saved.length}\n` : files.map(f => `refs/cc-tuner/saved/${f}\n`).join('') }
     }
+    if (cmd === '/bin/sh' && a[1]?.includes('%B')) return { stdout: `${Math.floor((this.births.get(a[3]!) ?? 0) / 1000)}\n` }
     if (cmd === 'ps') return { stdout: this.ps(a.includes('-p') ? a[a.indexOf('-p') + 1]!.split(',').map(Number) : undefined) }
     if (cmd === 'git' && a[2] === 'status') {
       if (!this.dirs.has(a[1]!)) return { exitCode: 128, stdout: '' }
@@ -181,7 +183,6 @@ class Machine {
     if (cmd === 'git' && a[2] === 'rev-parse' && a.includes('--verify')) return this.refs.has(a[a.length - 1]!) ? { stdout: `${this.revs.get(a[a.length - 1]!) ?? 'sha'}\n` } : { exitCode: 1, stdout: '' }
     if (cmd === 'git' && a[2] === 'rev-parse') return { stdout: `${this.shas.get(a[1]!) ?? ''}\n` }
     if (cmd === 'git' && a[2] === 'merge-base') return { stdout: 'base\n' }
-    if (cmd === 'git' && a[2] === 'stash' && a[3] === 'show') return { stdout: this.held.map(f => `${f}\0`).join('') }
     if (cmd === 'git' && a[2] === 'stash') {
       const shas: string[] = []
       for (let n = 0; this.refs.has(`stash@{${n}}`); n++) shas.push(this.revs.get(`stash@{${n}}`) ?? 'sha')
@@ -274,8 +275,6 @@ async function call(s: Session, cwd: string, steps: (string | Partial<Step>)[], 
   const v = await s.before(cwd, ...steps)
   if (v.decision !== 'stop') {
     effect?.()
-    // The call ends within the millisecond its last write took.
-    s.m.advance(0.0002)
     await s.after(cwd, steps, v.seen, ok)
   }
   return v
@@ -315,7 +314,7 @@ function engine(on: On, m: Machine, pid: number, effect: (command: string) => vo
   })
   on('process.run', async (_, e) => {
     if (broken()) throw new Error('injected process failure')
-    return { value: { stderr: '', isStdoutTruncated: false, isStderrTruncated: false, ...await w.run(e.argv) } }
+    return { value: { stderr: '', isStdoutTruncated: false, isStderrTruncated: false, ...await w.run(e.argv, { stdin: e.init?.stdin }) } }
   })
   const ran: string[] = []
   on('tool.call', { tool: 'Bash' }, (_, e) => {
@@ -482,17 +481,17 @@ test('a note rides after the result of a Bash call and of an edit, and the call 
 test('an ack is recorded from the prefix and stripped before the command runs; only an assignment is one', async ($, on) => {
   const { m } = machine()
   m.repo('/w/r')
-  m.dirty('/w/r', ' M f')
+  m.dirty('/w/r', '!! .env')
   const ran = engine(on, m, m.spawn())
-  const { deny } = await $.tool.call({ tool: 'Bash', command: 'git reset --hard' })
+  const { deny } = await $.tool.call({ tool: 'Bash', command: 'git clean -fdx' })
   const key = /CC_TUNER_ACK=([0-9a-f]{8})/.exec(deny ?? '')![1]!
-  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} git reset --hard` })).deny).toBeUndefined()
+  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${key} git clean -fdx` })).deny).toBeUndefined()
   expect(typeof m.rec('e1').acks[key]).toBe('number')
-  expect(ran).toEqual(['git reset --hard'])
-  await $.tool.call({ tool: 'Bash', command: 'echo CC_TUNER_ACK=00000000 git reset --hard' })
+  expect(ran).toEqual(['git clean -fdx'])
+  await $.tool.call({ tool: 'Bash', command: 'echo CC_TUNER_ACK=00000000 git clean -fdx' })
   await $.tool.call({ tool: 'Bash', command: 'FOO=1 CC_TUNER_ACK=11111111 ls' })
   expect(Object.keys(m.rec('e1').acks).sort()).toEqual([key, '11111111'].sort())
-  expect(ran.slice(1)).toEqual(['echo CC_TUNER_ACK=00000000 git reset --hard', 'FOO=1 CC_TUNER_ACK=11111111 ls'])
+  expect(ran.slice(1)).toEqual(['echo CC_TUNER_ACK=00000000 git clean -fdx', 'FOO=1 CC_TUNER_ACK=11111111 ls'])
 })
 
 test('a secret dump is refused before the guard, acked or not', async ($, on) => {
@@ -1011,7 +1010,7 @@ test('liveness-pid-reuse', async () => {
   expect(await me.report(r1), 'a record whose pid was reused reads as live').not.toContain(`pid ${s4.pid}`)
 })
 
-test('record: an in-process resume keeps the newer writer mark and the calls of the tombstone it adopts', async () => {
+test('record: an in-process resume keeps the newer writer mark of the tombstone it adopts', async () => {
   const { m, session } = machine()
   const r = m.repo('/w/r')
   const a = session('a')
@@ -1019,14 +1018,13 @@ test('record: an in-process resume keeps the newer writer mark and the calls of 
   m.advance(10)
   const b = session('b')
   await call(b, r, ['make gen'])
-  const [mark, made] = [m.rec('b').checkouts[r]!.writer, m.rec('b').calls![0]!]
+  const mark = m.rec('b').checkouts[r]!.writer
   m.edit('b', rec => { rec.runs = ['/w/r/plan.md', '/w/s/plan.md'] })
   m.edit('a', rec => { rec.runs = ['/w/a/plan.md'] })
   m.end(b.pid)
   await a.check({ phase: 'after', tool: 'Read', cwd: r, session_id: 'b' })
   expect(m.rec('a').runs, 'resume-adopts-every-plan-of-the-run-record').toEqual(['/w/r/plan.md', '/w/s/plan.md'])
   expect(m.rec('a').checkouts[r]!.writer, 'resume-merge-keeps-the-newer-writer-mark').toBe(mark)
-  expect(m.rec('a').calls, 'resume-merge-keeps-the-adopted-calls').toContainEqual(made)
 })
 
 test('record: a tombstone untouched for 24 h is removed, and kept before', async () => {
@@ -1114,8 +1112,8 @@ test('peers: a nested claude -p and the process that started it are peers of eac
   expect(await o.report(r1), 'peers-nested-is-a-peer-of-its-outer').toContain(`pid ${inner} `)
   expect(await n.report(r1), 'peers-outer-is-a-peer-of-its-nested').toContain(`pid ${outer} `)
   m.dirty(r1, ' M o.txt', ' M n.txt')
-  expect((await o.bash(r1, 'git reset --hard')).reason, 'peers-the-nested-edit-is-foreign-to-its-outer').toContain(`pid ${inner}`)
-  expect((await n.bash(r1, 'git reset --hard')).reason, 'peers-the-outer-edit-is-foreign-to-its-nested').toContain(`pid ${outer}`)
+  expect((await o.bash(r1, 'git commit -am m')).reason, 'peers-the-nested-edit-is-foreign-to-its-outer').toContain(`pid ${inner}`)
+  expect((await n.bash(r1, 'git commit -am m')).reason, 'peers-the-outer-edit-is-foreign-to-its-nested').toContain(`pid ${outer}`)
   m.status.set(r1, [' M o.txt'])
   expect((await o.bash(r1, 'git reset --hard')).decision, 'each stays free on its own files').toBe('allow')
 })
@@ -1341,9 +1339,11 @@ test('guard: the expected branch follows HEAD when it changed during this sessio
   await call(g, re, ['git status'], () => m.head(re, 'b'))
   expect(expected(), 'a call that only reads moved nothing').toBe('a')
   state('a', 'a')
-  m.edit('g2', r => { r.checkouts[re]!.mixed = true })
+  const peer = session('peer')
+  await peer.touch(re)
   await call(g, re, ['sh release.sh'], () => m.head(re, 'b'))
   expect(expected(), 'next to another session it may be the other\'s move').toBe('a')
+  m.end(peer.pid)
   state('a', 'b')
   await call(g, re, ['git switch nosuch'])
   expect(expected(), 'guard-drifted-failed-switch-keeps-it').toBe('a')
@@ -1393,393 +1393,6 @@ function world() {
 }
 const now = (m: Machine) => Math.floor(m.clock / 1000)
 
-const changeIn = (m: Machine, top: string, ...files: string[]) => {
-  for (const f of files) { m.put(`${top}/${f}`, 'x'); m.dirty(top, `${f.startsWith('gen/') ? '??' : ' M'} ${f}`) }
-}
-
-test('guard: alone in a checkout, a session owns what changed during its own Bash calls; what changed before it came or between its calls stays protected', async () => {
-  const { m, session } = machine()
-  const [r, u] = [m.repo('/w/solo'), m.repo('/w/user')]
-  changeIn(m, u, 'before.txt')
-  const me = session('me')
-  await me.bash(r, 'git status')
-  await me.bash(u, 'git status')
-  m.advance(5)
-  await call(me, r, ['prettier --write .'], () => changeIn(m, r, 'a.txt', 'gen/out.ts'))
-  await call(me, u, ['prettier --write .'], () => changeIn(m, u, 'a.txt', 'gen/out.ts'))
-  m.advance(5)
-  for (const c of ['git add -A', 'git add .', 'git commit -qam x', 'git restore .', 'git stash -u', 'git clean -fd', 'git reset --hard']) {
-    expect((await me.bash(r, c)).decision, `own-bash-change: ${c}`).not.toBe('stop')
-  }
-  for (const c of ['git restore a.txt', 'git clean -fd gen', 'git add gen']) expect((await me.bash(u, c)).decision, `own-path-next-to-the-users: ${c}`).not.toBe('stop')
-  for (const c of ['git add -A', 'git reset --hard', 'git restore .', 'git stash']) {
-    const v = await me.bash(u, c)
-    expect(v.decision, `changed-before-the-session: ${c}`).toBe(c === 'git add -A' ? 'note' : 'stop')
-    expect(v.reason).toContain('before.txt')
-    expect(v.reason).not.toContain('a.txt')
-  }
-  m.advance(30)
-  await call(me, r, ['touch late'])
-  m.advance(0.5)
-  changeIn(m, r, 'user.txt')
-  m.advance(30)
-  const between = await me.bash(r, 'git reset --hard')
-  expect(between.decision, 'changed-half-a-second-after-its-call-is-not-its-own').toBe('stop')
-  expect(between.reason).toContain('user.txt')
-  expect(between.reason).not.toContain('a.txt')
-  m.advance(5)
-  await call(me, r, ['touch more'], () => changeIn(m, r, 'kept.txt'))
-  m.advance(5)
-  expect((await me.bash(r, 'git restore kept.txt')).decision, 'its-own-file').not.toBe('stop')
-  m.advance(1)
-  m.replace(`${r}/kept.txt`, 'restored with cp -p')
-  m.advance(5)
-  expect((await me.bash(r, 'git restore kept.txt')).decision, 'a-copy-that-kept-the-old-mtime-between-its-calls-is-not-its-own').toBe('stop')
-  expect((await me.bash(r, 'eval git log')).decision, 'no-peer-means-no-could-not-read-note').toBe('allow')
-})
-
-test('guard: once another session writes in the checkout, the session owns only the paths it edited, for good', async () => {
-  for (const [label, act] of [
-    ['a-separate-call-after-ours', async (m: Machine, p: Session, r: string) => { await call(p, r, ['make gen'], () => changeIn(m, r, 'b.txt')) }],
-    ['an-edit', async (m: Machine, p: Session, r: string) => { await p.check({ tool: 'Edit', cwd: r, path: `${r}/b.txt` }); changeIn(m, r, 'b.txt'); await p.edited(r, `${r}/b.txt`) }],
-    ['a-call-still-running', async (m: Machine, p: Session, r: string) => { await p.before(r, 'make gen'); m.advance(16 * 60); changeIn(m, r, 'b.txt') }],
-  ] as const) {
-    const { m, session } = machine()
-    const r = m.repo('/w/r')
-    const me = session('me')
-    await me.bash(r, 'git status')
-    m.advance(5)
-    await call(me, r, ['prettier --write .'], () => changeIn(m, r, 'a.txt'))
-    m.advance(5)
-    expect((await me.bash(r, 'git restore a.txt')).decision, `${label}: alone it is its own`).not.toBe('stop')
-    const peer = session('peer')
-    m.advance(5)
-    await act(m, peer, r)
-    await call(me, r, ['cp -p b.txt c.txt'], () => changeIn(m, r, 'c.txt'))
-    for (const f of ['a.txt', 'b.txt', 'c.txt']) expect((await me.bash(r, `git restore ${f}`)).decision, `${label}: ${f} has no single author`).toBe('stop')
-    m.end(peer.pid)
-    m.advance(25 * 3600)
-    await me.bash(r, 'git status')
-    expect((await me.bash(r, 'git restore a.txt')).decision, `${label}: still after the tombstone is swept`).toBe('stop')
-  }
-  const { m, session } = machine()
-  const r = m.repo('/w/r')
-  const peer = session('peer')
-  await call(peer, r, ['make gen &'])
-  m.advance(60)
-  const me = session('me')
-  await me.bash(r, 'git status')
-  await call(me, r, ['prettier --write .'], () => changeIn(m, r, 'a.txt', 'gen/out.ts'))
-  expect((await me.bash(r, 'git clean -fd')).decision, 'a-live-session-that-wrote-before-it-came-may-still-be-writing').toBe('stop')
-  // The first touch of a checkout inside the very call that writes there, next to a live writer.
-  const o = m.repo('/w/other')
-  await call(peer, o, ['make gen &'])
-  m.advance(60)
-  // It writes during this session's call and exits before the call ends, more than the minute liveness is kept.
-  await call(me, '/w/r', [at(o, 'npm test')], () => { changeIn(m, o, 'out.txt'); m.end(peer.pid); m.advance(60) })
-  m.advance(120)
-  expect((await me.bash(o, 'git reset --hard')).decision, 'a-first-touch-next-to-a-live-writer-is-mixed').toBe('stop')
-})
-
-const deleteIn = (m: Machine, top: string, ...files: string[]) => {
-  for (const f of files) { m.files.delete(`${top}/${f}`); m.dirty(top, ` D ${f}`) }
-}
-
-test('guard: alone in a checkout, a deletion that came after the session did holds nothing to lose, unless content is left in the index or on disk', async () => {
-  const { m, session } = machine()
-  const r = m.repo('/w/r')
-  m.dirty(r, ' D docs/before.md')
-  const me = session('me')
-  await me.bash(r, 'git status')
-  m.advance(5)
-  await call(me, r, ['bun move.ts'], () => { deleteIn(m, r, 'src/old.ts'); changeIn(m, r, 'lib/new.ts') })
-  m.advance(5)
-  changeIn(m, r, 'src/next.ts')
-  await me.edited(r, `${r}/src/next.ts`, 'Write')
-  m.advance(5)
-  for (const c of ['git add src lib', 'git restore src lib', 'git restore src/old.ts']) expect((await me.bash(r, c)).decision, `moved-by-a-script, then a file written beside it: ${c}`).toBe('allow')
-  const v = await me.bash(r, 'git reset --hard')
-  expect(v.decision, 'deleted-before-the-session').toBe('stop')
-  expect(v.reason).toContain('docs/before.md')
-  expect(v.reason).not.toContain('old.ts')
-  for (const [label, ...entries] of [['edited, staged, then deleted', 'MD k.ts'], ['added, then deleted', 'AD k.ts'], ['taken out of the index only', 'D  k.ts', '?? k.ts'], ['taken out of the index only, and ignored', 'D  k.ts'], ['replaced by a directory', ' D k.ts', '?? k.ts/new.ts']] as const) {
-    const { m: m2, session: s2 } = machine()
-    const r2 = m2.repo('/w/r')
-    const other = s2('me')
-    await other.bash(r2, 'git status')
-    m2.advance(5)
-    m2.dirty(r2, ...entries)
-    if (label.startsWith('taken')) m2.put(`${r2}/k.ts`, 'x')
-    if (label.startsWith('replaced')) { m2.put(`${r2}/k.ts/new.ts`, 'x'); m2.dirTimes.set(`${r2}/k.ts`, m2.clock) }
-    m2.advance(5)
-    await call(other, r2, ['make gen'], () => changeIn(m2, r2, 'gen.ts'))
-    m2.advance(5)
-    expect((await other.bash(r2, 'git reset --hard')).decision, `content-is-left: ${label}`).toBe('stop')
-  }
-  for (const [label, fail] of [['the reading failed', (x: Machine) => { x.onRun = argv => { if (argv[2]?.includes('%Fc')) throw new Error('timeout') } }], ['the answer was cut off', (x: Machine) => { x.truncate.add('/bin/sh') }]] as const) {
-    const { m: m3, session: s3 } = machine()
-    const r3 = m3.repo('/w/r')
-    const other = s3('me')
-    await other.bash(r3, 'git status')
-    m3.advance(5)
-    m3.dirty(r3, 'D  k.ts')
-    m3.put(`${r3}/k.ts`, 'x')
-    fail(m3)
-    expect((await other.bash(r3, 'git reset --hard')).decision, `no-answer-is-not-gone: ${label}`).toBe('stop')
-  }
-})
-
-test('guard: next to another session a deletion is staged and committed with a note that names it, and a discard that would undo it stops', async () => {
-  const { m, session } = machine()
-  const r = m.repo('/w/r')
-  const [me, peer] = [session('me'), session('peer')]
-  await me.bash(r, 'git status')
-  m.advance(5)
-  await call(peer, r, ['bash move.sh'], () => deleteIn(m, r, 'src/theirs.ts'))
-  m.advance(5)
-  await call(me, r, ['make gen'], () => changeIn(m, r, 'src/gen.ts'))
-  m.advance(5)
-  const v = await me.bash(r, 'git commit -am m')
-  expect(v.decision, 'nothing-is-lost-by-committing-it').toBe('note')
-  for (const part of ['commits the deletion of src/theirs.ts', "may not be this session's", `pid ${peer.pid}`, "src/gen.ts, changed during this session's own calls"]) expect(v.reason).toContain(part)
-  for (const [c, f, then_] of [['rm -rf src/old', 'src/old/f.ts', 'git add src/old'], ['git mv src/d.ts lib/d.ts', 'src/d.ts', 'git add src/d.ts'], ['git rm --cached .env', '.env', 'git status']] as const) {
-    if (f === '.env') m.put(`${r}/.env`, 'x')
-    await call(me, r, [c], () => (f === '.env' ? m.dirty(r, 'D  .env') : deleteIn(m, r, f)))
-    m.advance(5)
-    const own = await me.bash(r, then_, then('git commit -m m'))
-    expect([own.decision, own.reason?.includes(`the deletion of ${f}`)], `its-own: ${c}`).toEqual(['note', true])
-  }
-  const undo = await me.bash(r, 'git restore src/theirs.ts')
-  expect(undo.decision, 'undoing-it-stops').toBe('stop')
-  // The neighbour's new text at a name it deleted, and a deletion beside another file of it: neither passes unnamed.
-  await call(peer, r, ['bash move.sh'], () => { m.dirty(r, 'D  src/new.ts', '?? src/new.ts'); m.put(`${r}/src/new.ts`, 'theirs') })
-  m.advance(5)
-  for (const steps of [['git add -A'], ['git add src/new.ts', then('git commit -m m')], ['git commit src -m m'], ['git commit src/new.ts -m m']]) {
-    const v2 = await me.bash(r, ...steps)
-    expect([v2.decision, v2.reason?.includes('src/new.ts')], `content-at-a-deleted-name: ${JSON.stringify(steps[0])}`).toEqual(['stop', true])
-  }
-  m.advance(3601)
-  expect((await me.bash(r, 'git add -A')).reason, 'the-stop-names-the-deletions-too').toContain('the deletion of src/theirs.ts')
-  // Changed when the session came, committed by the neighbour, deleted by the session.
-  const q = m.repo('/w/q')
-  m.dirty(q, ' M src/a.ts')
-  await call(peer, q, ['make gen'])
-  await me.bash(q, 'git status')
-  m.status.set(q, [])
-  m.advance(5)
-  await call(me, q, ['git rm src/a.ts'], () => m.dirty(q, 'D  src/a.ts'))
-  m.advance(5)
-  expect((await me.bash(q, 'git commit -m m')).decision, 'its-deletion-of-a-file-that-was-changed-when-it-came').toBe('note')
-})
-
-test('guard: many files changed by one call are its own, read a few hundred to a process', async () => {
-  const { m, session } = machine()
-  const r = m.repo('/w/r')
-  const me = session('me')
-  await me.bash(r, 'git status')
-  m.advance(5)
-  await call(me, r, ['codemod'], () => {
-    const files = Array.from({ length: 2600 }, (_, i) => `src/f${i}.ts`)
-    for (const f of files) m.put(`${r}/${f}`, 'x')
-    m.dirty(r, ...files.map(f => ` M ${f}`))
-  })
-  m.advance(5)
-  m.ran.length = 0
-  expect((await me.bash(r, 'git add -A')).decision).toBe('allow')
-  const reads = m.ran.filter(x => x[2]?.includes('%Fc'))
-  expect(reads.length, 'one-process-for-many-files').toBeLessThanOrEqual(6)
-  for (const x of reads) expect(x[2], 'no-stat-per-file').not.toContain('for f')
-})
-
-test('guard: what a call wrote stays its own after hundreds of later calls, and calls that ran at once count as one', async () => {
-  const { m, session } = machine()
-  const r = m.repo('/w/r')
-  const me = session('me')
-  await me.bash(r, 'git status')
-  m.advance(5)
-  await call(me, r, ['codemod'], () => changeIn(m, r, 'a.ts'))
-  for (let i = 0; i < 220; i++) { m.advance(1); await me.bash(r, 'make x') }
-  expect((await me.bash(r, 'git reset --hard')).decision, 'hundreds-of-calls-later').toBe('allow')
-  m.advance(1)
-  const before = m.rec('me').calls!.length
-  const open = []
-  for (let i = 0; i < 30; i++) { open.push(await me.before(r, 'make x')); m.advance(0.1) }
-  for (const v of open) { await me.after(r, ['make x'], v.seen); m.advance(0.1) }
-  expect(m.rec('me').calls!.length - before, 'parallel-calls-are-one-window').toBe(1)
-  m.advance(1)
-  changeIn(m, r, 'user.ts')
-  m.advance(1)
-  expect((await me.bash(r, 'git reset --hard')).decision, 'between-its-calls-stays-foreign').toBe('stop')
-})
-
-test('guard: in a checkout met for the first time, what changed during this session\'s calls is its own, however much and whoever made the checkout', async () => {
-  const { m, session } = machine()
-  const r = m.repo('/w/r')
-  const me = session('me')
-  const add = (top: string) => { m.worktree(r, top, basename(top)); m.linked.set(r, [...m.linked.get(r) ?? [], top]) }
-  const basename = (p: string) => p.slice(p.lastIndexOf('/') + 1)
-  const drop = async (top: string) => (await me.bash(r, `git worktree remove --force ${top}`)).decision
-  await me.bash(r, 'git status')
-  m.advance(5)
-  const many = Array.from({ length: 510 }, (_, i) => `src/f${i}.ts`)
-  await call(me, r, ['git worktree add -b trial /w/trial', then('bash codemod.sh')], () => { add('/w/trial'); changeIn(m, '/w/trial', ...many) })
-  m.advance(5)
-  expect(await drop('/w/trial'), 'its-own-trial').toBe('allow')
-  await me.bash('/w/trial', 'git status')
-  expect((await me.bash('/w/trial', 'git reset --hard')).decision, 'its-own-trial-once-it-works-there').toBe('allow')
-  m.advance(5)
-  await call(me, r, ['sh setup.sh'], () => { add('/w/variable'); changeIn(m, '/w/variable', 'a.ts') })
-  m.advance(5)
-  expect(await drop('/w/variable'), 'made-by-its-script').toBe('allow')
-  m.advance(5)
-  changeIn(m, '/w/variable', 'users.ts')
-  m.advance(5)
-  expect(await drop('/w/variable'), 'a-file-written-there-between-its-calls').toBe('stop')
-
-  for (const [c, label] of [['git worktree add /w/old', 'named'], ['git worktree add $WT', 'unread']] as const) {
-    const q = m.repo(`/w/${label}`)
-    m.worktree(q, '/w/old', 'old')
-    m.linked.set(q, ['/w/old'])
-    changeIn(m, '/w/old', 'a.ts')
-    m.advance(5)
-    await call(me, q, [c])
-    m.advance(5)
-    expect(await drop('/w/old'), `an-add-that-failed-does-not-take-a-worktree-that-was-there: ${label}`).toBe('stop')
-    m.drop('/w/old')
-    m.status.delete('/w/old')
-  }
-
-  const peer = session('peer')
-  await call(peer, r, ['git worktree add /w/theirs'], () => { add('/w/theirs'); changeIn(m, '/w/theirs', 'b.ts') })
-  m.advance(5)
-  m.end(peer.pid)
-  expect(await drop('/w/theirs'), 'made-by-another-session').toBe('stop')
-  await call(me, r, ['git worktree add /w/shared'], () => add('/w/shared'))
-  const next = session('next')
-  m.advance(5)
-  await call(next, '/w/shared', ['make gen'], () => changeIn(m, '/w/shared', 'b.ts'))
-  m.end(next.pid)
-  expect(await drop('/w/shared'), 'another-session-worked-in-its-worktree').toBe('stop')
-})
-
-test('guard: next to another session, staging or committing what changed during its own calls alone is a note, and discarding it still stops', async () => {
-  const beside = async () => {
-    const { m, session } = machine()
-    const r = m.repo('/w/r')
-    const [me, peer] = [session('me'), session('peer')]
-    await me.bash(r, 'git status')
-    m.advance(5)
-    await call(peer, r, ['make gen'], () => changeIn(m, r, 'b.txt'))
-    m.advance(5)
-    return { m, r, me, peer }
-  }
-  const { m, r, me, peer } = await beside()
-  await call(me, r, ['prettier --write a.txt'], () => changeIn(m, r, 'a.txt'))
-  m.advance(5)
-  const first = await me.bash(r, 'git commit a.txt -m m')
-  expect(first.decision, 'its-own-calls-made-it').toBe('note')
-  for (const part of ['a.txt', "this session's own calls", `pid ${peer.pid}`]) expect(first.reason, 'the-note-names-the-file-and-the-neighbour').toContain(part)
-  expect(first.reason, 'a-note-asks-for-no-ack').not.toContain('CC_TUNER_ACK')
-  expect((await me.bash(r, 'git add a.txt', then('git commit -m m'))).decision, 'said-once-an-hour').toBe('allow')
-  await call(me, r, ['prettier --write a2.txt'], () => changeIn(m, r, 'a2.txt'))
-  m.advance(5)
-  const more = await me.bash(r, 'git commit a2.txt -m m')
-  expect([more.decision, more.reason?.includes('a2.txt')], 'another-file-is-named-within-the-hour').toEqual(['note', true])
-  const all = await me.bash(r, 'git add -A')
-  expect(all.decision, 'the-neighbours-file-still-stops').toBe('stop')
-  expect(all.reason).toContain('b.txt')
-  expect(all.reason).not.toContain('a.txt')
-  for (const c of ['git restore a.txt', 'git stash', 'git reset --hard']) expect((await me.bash(r, c)).decision, `a-discard-still-stops: ${c}`).toBe('stop')
-  m.end(peer.pid)
-  expect((await me.bash(r, 'git commit a.txt -m m')).decision, 'no-neighbour-left-to-name').toBe('allow')
-
-  for (const [label, during] of [
-    ['a call of both ran then', async (w: Awaited<ReturnType<typeof beside>>, write: () => Promise<unknown>) => { const v = await w.peer.before(w.r, 'make gen'); await write(); await w.peer.after(w.r, ['make gen'], v.seen) }],
-    ['the neighbour\'s call still runs', async (w: Awaited<ReturnType<typeof beside>>, write: () => Promise<unknown>) => { await w.peer.before(w.r, 'make gen'); await write() }],
-    ['the neighbour ran it from a directory nobody can read', async (w: Awaited<ReturnType<typeof beside>>, write: () => Promise<unknown>) => { const s = at(UNKNOWN, 'make gen'); const v = await w.peer.before(w.r, s); await write(); await w.peer.after(w.r, [s], v.seen) }],
-    ['the neighbour was killed in its call and resumed', async (w: Awaited<ReturnType<typeof beside>>, write: () => Promise<unknown>) => { await w.peer.before(w.r, 'make gen'); await write(); w.m.end(w.peer.pid); await new Session(w.m, w.m.spawn(), 'peer').bash(w.r, 'git status') }],
-    ['the neighbour edited it', async (w: Awaited<ReturnType<typeof beside>>, write: () => Promise<unknown>) => { await write(); await w.peer.edited(w.r, `${w.r}/o.txt`) }],
-    ['the neighbour\'s record does not say which calls run', async (w: Awaited<ReturnType<typeof beside>>, write: () => Promise<unknown>) => { await write(); w.m.edit('peer', x => { delete x.open }) }],
-  ] as const) {
-    const w = await beside()
-    await during(w, () => call(w.me, w.r, ['prettier --write o.txt'], () => changeIn(w.m, w.r, 'o.txt')))
-    w.m.advance(5)
-    expect((await w.me.bash(w.r, 'git commit o.txt -m m')).decision, `no single author: ${label}`).toBe('stop')
-  }
-  const w = await beside()
-  await w.peer.before(w.r, 'make gen')
-  w.m.advance(3601)
-  await call(w.me, w.r, ['prettier --write late.txt'], () => changeIn(w.m, w.r, 'late.txt'))
-  w.m.advance(5)
-  expect((await w.me.bash(w.r, 'git commit late.txt -m m')).decision, 'a-call-that-never-reported-its-end-counts-for-an-hour').toBe('note')
-  // What changed between its calls is nobody's, a neighbour or not.
-  w.m.advance(5)
-  changeIn(w.m, w.r, 'user.txt')
-  w.m.advance(5)
-  expect((await w.me.bash(w.r, 'git commit user.txt -m m')).decision, 'changed-between-its-calls').toBe('stop')
-})
-
-test('guard: the record of a neighbour that ended stays while a live session shares the checkout, so what it wrote is not taken for this session\'s', async () => {
-  const { m, session } = machine()
-  const r = m.repo('/w/r')
-  const [me, peer] = [session('me'), session('peer')]
-  await me.bash(r, 'git status')
-  m.advance(5)
-  const mine = await me.before(r, 'make slow')
-  await call(peer, r, ['make gen'], () => changeIn(m, r, 'o.txt'))
-  m.advance(1)
-  await me.after(r, ['make slow'], mine.seen)
-  m.end(peer.pid)
-  m.advance(25 * 3600)
-  await me.bash(r, 'make x')
-  const v = await me.bash(r, 'git add -A')
-  expect([v.decision, v.reason?.includes('o.txt')], 'a-day-later').toEqual(['note', true])
-})
-
-test('guard: a neighbour that writes only from a directory nobody can read, or from outside every repository, is seen', async () => {
-  for (const [label, cwd] of [['in the checkout', '/w/r'], ['outside every repository', '/nowhere']] as const) {
-    const { m, session } = machine()
-    const r = m.repo('/w/r')
-    m.mkdir('/nowhere')
-    const [me, peer] = [session('me'), session('peer')]
-    await me.bash(r, 'git status')
-    if (cwd !== r) await call(peer, r, ['make gen'])
-    m.advance(5)
-    const mine = await me.before(r, 'make slow')
-    await call(peer, cwd, [at(UNKNOWN, 'make gen')], () => changeIn(m, r, 'o.txt'))
-    m.advance(1)
-    await me.after(r, ['make slow'], mine.seen)
-    m.advance(5)
-    expect((await me.bash(r, 'git commit o.txt -m m')).decision, `commit: ${label}`).toBe('stop')
-    expect((await me.bash(r, 'git reset --hard')).decision, `discard: ${label}`).toBe('stop')
-  }
-})
-
-test('guard: the record of a neighbour from before calls were kept counts as busy for an hour past its last write, not for good', async () => {
-  const { m, session } = machine()
-  const r = m.repo('/w/r')
-  const old = session('old')
-  await call(old, r, ['make gen'])
-  m.edit('old', x => { delete x.open })
-  m.advance(5)
-  const [me, peer] = [session('me'), session('peer')]
-  await me.bash(r, 'git status')
-  m.advance(5)
-  await call(peer, r, ['make gen'])
-  m.advance(5)
-  await call(me, r, ['prettier --write a.txt'], () => changeIn(m, r, 'a.txt'))
-  m.advance(5)
-  expect((await me.bash(r, 'git commit a.txt -m m')).decision, 'within-the-hour').toBe('stop')
-  m.advance(3600)
-  await call(me, r, ['prettier --write b.txt'], () => changeIn(m, r, 'b.txt'))
-  m.advance(5)
-  expect((await me.bash(r, 'git commit b.txt -m m')).decision, 'an-hour-later').toBe('note')
-  m.end(old.pid)
-  m.advance(25 * 3600)
-  await me.bash(r, 'make x')
-  expect(m.files.has(`${DIR}/old.json`), 'a-tombstone-that-wrote-only-before-the-session-came-goes').toBe(false)
-})
-
 test('guard: a writer mark is the time the call is let through, not the time its check began', async () => {
   const { m, session } = machine()
   const r = m.repo('/w/r')
@@ -1798,55 +1411,6 @@ test('guard: writer marks are stamped after every awaited read of the call, righ
   m.afterRead.set(`${q}/.git/HEAD`, async () => { m.advance(5) })
   await peer.before(r, 'make gen', at(q, 'git switch x', '&&'))
   expect(m.rec('peer').checkouts[r]!.writer, 'writer-mark-taken-after-the-branch-read-of-a-later-step').toBe(now(m))
-})
-
-test('guard: a sweep keeps the tombstone a live session still needs; a resumed session owns what its calls made and make, not what changed while it was gone', async () => {
-  const { m, session } = machine()
-  const r = m.repo('/w/r')
-  const me = session('me')
-  await me.bash(r, 'git status')
-  m.advance(5)
-  await call(me, r, ['prettier --write .'], () => changeIn(m, r, 'a.txt'))
-  m.advance(5)
-  const peer = session('peer')
-  await call(peer, r, ['cp -p a.txt.bak a.txt'], () => m.replace(`${r}/a.txt`, 'theirs'))
-  m.end(peer.pid)
-  m.advance(25 * 3600)
-  await session('third').report(r)
-  expect(m.files.has(`${DIR}/peer.json`), 'sweep-keeps-a-tombstone-a-live-unmixed-checkout-needs').toBe(true)
-  expect((await me.bash(r, 'git restore a.txt')).decision, 'the-peers-later-write-is-not-its-own').toBe('stop')
-  expect(m.rec('me').checkouts[r]!.mixed, 'its-next-event-marks-the-checkout').toBe(true)
-  const { m: m2, session: s2 } = machine()
-  const [r2, r3] = [m2.repo('/w/r'), m2.repo('/w/other')]
-  const before = s2('sid-x')
-  await before.bash(r2, 'git status')
-  await before.bash(r3, 'git status')
-  m2.advance(5)
-  await call(before, r2, ['prettier --write .'], () => changeIn(m2, r2, 'a.txt'))
-  m2.end(before.pid)
-  changeIn(m2, r2, 'gone.txt')
-  // Another session came, wrote in the second checkout and left while this one was gone.
-  const between = s2('between')
-  await call(between, r3, ['touch x'])
-  m2.end(between.pid)
-  m2.advance(5)
-  const after = s2('sid-x')
-  expect((await after.bash(r2, 'git restore a.txt')).decision, 'a-resumed-session-keeps-what-its-calls-made-before').not.toBe('stop')
-  expect((await after.bash(r2, 'git restore gone.txt')).decision, 'what-changed-while-it-was-gone-is-not-its-own').toBe('stop')
-  m2.advance(5)
-  await call(after, r2, ['prettier --write .'], () => changeIn(m2, r2, 'b.txt', 'gone.txt'))
-  m2.advance(5)
-  for (const c of ['git restore b.txt', 'git restore a.txt']) expect((await after.bash(r2, c)).decision, `a-resumed-session-owns-what-its-calls-change-from-then-on: ${c}`).not.toBe('stop')
-  expect((await after.bash(r2, 'git restore gone.txt')).decision, 'a-file-changed-while-it-was-gone-stays-foreign-though-its-call-touched-it').toBe('stop')
-  expect((await after.bash(r2, 'git add -A')).reason, 'resume-add-all-names-only-the-foreign-file').not.toContain('b.txt')
-  const co = m2.rec('sid-x').checkouts[r2]!
-  expect([co.mixed, co.away], 'resume-leaves-no-mark-that-stops-inference').toEqual([undefined, undefined])
-  expect(m2.rec('sid-x').checkouts[r3]!.away, 'a-checkout-not-looked-at-since-waits').toBe(true)
-  m2.advance(5)
-  await call(after, r3, ['prettier --write .'], () => changeIn(m2, r3, 'c.txt'))
-  m2.advance(5)
-  expect((await after.bash(r3, 'git restore c.txt')).decision, 'a-session-that-wrote-and-left-while-it-was-gone-does-not-mix-the-checkout').not.toBe('stop')
-  expect(m2.rec('sid-x').checkouts[r3]!.mixed).toBeUndefined()
 })
 
 test('guard: a switch next to a writer stops with a short reason; idle, cwd-only or dead peers do not', async () => {
@@ -1874,7 +1438,7 @@ test('guard: a switch next to a writer stops with a short reason; idle, cwd-only
   void me
 })
 
-test('guard: gh pr checkout is a switch: it stops next to a writer, and --force stops for a foreign file', async () => {
+test('guard: gh pr checkout is a switch: it stops next to a writer, and --force saves what it discards', async () => {
   const { m, r, peer, me, ready, decide } = world()
   await ready
   for (const c of ['gh pr checkout 5', 'gh pr checkout 5 --force', 'gh pr checkout -f 5', 'gh pr checkout --branch pr5 5']) {
@@ -1887,10 +1451,11 @@ test('guard: gh pr checkout is a switch: it stops next to a writer, and --force 
   m.dirty(r, ' M f.txt', '?? new.txt')
   for (const c of ['gh pr checkout 5 --force', 'gh pr checkout -f 5']) {
     const v = await decide(r, c)
-    expect(v.decision, `gh-pr-checkout-force-discards: ${c}`).toBe('stop')
+    expect(v.decision, `gh-pr-checkout-force-discards: ${c}`).toBe('note')
     expect(v.reason).toContain('f.txt')
   }
   expect((await decide(r, 'gh pr checkout 5')).decision, 'without --force nothing is discarded').toBe('allow')
+  m.status.set(r, [' M f.txt'])
   await me.edited(r, `${r}/f.txt`)
   expect((await decide(r, 'gh pr checkout 5 --force')).decision, 'own files').toBe('allow')
 })
@@ -1913,73 +1478,62 @@ test('guard: a stopped call marks no writer; an allowed writer call does', async
   expect(typeof writerOf(m, 'me', r)).toBe('number')
 })
 
-const FOREIGN = ['git reset --hard', 'git reset --hard HEAD~1', 'git stash', 'git stash push', 'git stash -u', 'git restore .flow-seed',
-  'git restore .', 'git checkout -- .flow-seed', 'git checkout .', 'git clean -fd', 'git commit -a -m m', 'git commit -am m',
-  'git add -A', 'git add --all', 'git add .', 'git add -u', 'git add sub']
-// The ones that keep every file: with no live peer they run, and the files this session did not make are a note.
-const keeps = (c: string) => /^git (commit|add)\b/.test(c)
-const lone = (c: string) => (keeps(c) ? 'note' : 'stop')
+const DISCARDING = ['git reset --hard', 'git reset --hard HEAD~1', 'git stash', 'git stash push', 'git stash -u', 'git restore .flow-seed', 'git restore .', 'git checkout -- .flow-seed', 'git checkout .', 'git clean -fd', 'rm -rf sub']
 
-test('guard: with a live peer, staging or committing a file this session did not make stops like discarding it', async () => {
-  const { m, r, me, ready, decide } = world()
-  await ready
-  m.mkdir(`${r}/sub`)
-  m.dirty(r, ' M .flow-seed', '?? u.txt', '?? sub/n.txt')
-  for (const c of FOREIGN) expect((await decide(r, c)).decision, `live-peer: ${c}`).toBe('stop')
-  for (const f of ['.flow-seed', 'u.txt', 'sub/n.txt']) await me.edited(r, `${r}/${f}`)
-  for (const c of FOREIGN.filter(keeps)) expect((await decide(r, c)).decision, `live-peer-own: ${c}`).toBe('allow')
+test('guard: a session that writes only from a directory nobody can read is a writer in the checkout of its cwd', async () => {
+  const { m, session } = machine()
+  const r = m.repo('/w/r')
+  const [peer, me] = [session('peer'), session('me')]
+  await me.bash(r, 'git status')
+  await peer.bash(r, at(UNKNOWN, 'make gen'))
+  expect(typeof writerOf(m, 'peer', r)).toBe('number')
+  m.dirty(r, '?? gen.ts')
+  expect((await me.bash(r, 'git clean -fd')).decision).toBe('stop')
 })
 
-test('guard: discarding a foreign file stops with no peer needed, staging or committing it is a note then; neighbours pass', async () => {
+test('guard: a discard is saved with a note, however it is wrapped, and a step that loses nothing says nothing', async () => {
   const { m, r, peer, me, ready, decide, other } = world()
   await ready
   m.mkdir(`${r}/sub`)
   m.dirty(r, ' M .flow-seed', '?? u.txt', '?? sub/n.txt')
   m.end(peer.pid)
-  for (const c of FOREIGN) expect((await decide(r, c)).decision, c).toBe(lone(c))
-  const taken = await decide(r, 'git add -A')
-  for (const part of ['`git add -A` stages', '.flow-seed', 'u.txt', 'which this session did not make']) expect(taken.reason, 'guard-lone-stage-names-the-files').toContain(part)
-  expect(taken.reason, 'a-note-asks-for-no-ack').not.toContain('CC_TUNER_ACK')
+  for (const c of DISCARDING) expect((await decide(r, c)).decision, c).toBe('note')
+  m.saved.length = 0
   const { reason } = await decide(r, 'git reset --hard')
-  expect(reason).toContain('.flow-seed')
-  expect(reason).toContain("no session's; they may be the user's work")
-  expect((await decide(other(), at(r, 'git reset --hard'))).decision, 'behind git -C').toBe('stop')
-  expect((await decide(r, at('../x', 'git status'), step('echo', '', '-'), then('git reset --hard', ';'))).decision, 'behind wrappers').toBe('stop')
-  expect((await decide(r, 'git status', then('git reset --hard'))).decision, 'in a compound').toBe('stop')
-  for (const c of ['git clean -n', 'git clean -nd', 'git stash list', 'git status', 'git restore g.txt', 'git checkout -- g.txt', 'git add g.txt', 'git add sub/s.txt', 'git stash show']) {
+  for (const part of ['what `git reset --hard` discards in /w/r is saved as refs/cc-tuner/saved/1: .flow-seed, which this session did not edit', '`git -C /w/r restore --source=refs/cc-tuner/saved/1 -- .flow-seed`']) expect(reason).toContain(part)
+  expect(reason, 'a-note-asks-for-no-ack').not.toContain('CC_TUNER_ACK')
+  expect(m.saved).toEqual([['.flow-seed']])
+  expect((await decide(other(), at(r, 'git reset --hard'))).decision, 'behind git -C').toBe('note')
+  expect((await decide(r, at('../x', 'git status'), step('echo', '', '-'), then('git reset --hard', ';'))).decision, 'behind wrappers').toBe('note')
+  expect((await decide(r, 'git status', then('git reset --hard'))).decision, 'in a compound').toBe('note')
+  m.saved.length = 0
+  for (const c of ['git clean -n', 'git clean -nd', 'git stash list', 'git status', 'git restore g.txt', 'git checkout -- g.txt', 'git add g.txt', 'git add -A', 'git commit -am m', 'git stash show']) {
     expect((await decide(r, c)).decision, c).toBe('allow')
   }
   expect((await decide(other(1), 'git reset --hard')).decision, 'a clean checkout').toBe('allow')
-  m.status.set(r, ['M  .flow-seed', '?? u.txt', '?? sub/n.txt'])
-  expect((await decide(r, 'git commit -m m')).decision, 'guard-foreign-staged-commit-is-a-note-alone').toBe('note')
-  expect((await decide(r, 'git commit --amend --no-edit')).decision, 'guard-foreign-staged-amend-is-a-note-alone').toBe('note')
-  m.status.set(r, [' M .flow-seed', '?? u.txt', '?? sub/n.txt'])
-  expect((await decide(r, 'git add .flow-seed', then('git commit -m m'))).reason, 'guard-add-f-then-commit-names-a-foreign-f').toContain('commits .flow-seed')
-  expect((await decide(r, 'git add .flow-seed')).decision, 'guard-add-alone-of-a-named-file-allows').toBe('allow')
+  expect(m.saved).toEqual([])
   for (const f of ['.flow-seed', 'u.txt', 'sub/n.txt']) await me.edited(r, `${r}/${f}`)
-  for (const c of FOREIGN) expect((await decide(r, c)).decision, `own: ${c}`).toBe('allow')
-  m.status.set(r, ['M  .flow-seed', '?? u.txt', '?? sub/n.txt'])
-  expect((await decide(r, 'git commit -m m')).decision, 'guard-own-staged-commit-allows').toBe('allow')
-  expect((await decide(r, 'git add .flow-seed', then('git commit -m m'))).decision).toBe('allow')
-  m.dirty(r, ' M g.txt')
-  expect((await decide(r, 'git restore g.txt')).decision, 'guard-restore-of-a-dirty-file-nobody-edited-stops').toBe('stop')
+  for (const c of DISCARDING) expect((await decide(r, c)).decision, `own: ${c}`).toBe('allow')
+  expect(m.saved.length, 'its own edits are saved without a word').toBeGreaterThan(0)
+  m.unsaved = true
+  expect((await decide(r, 'git reset --hard')).reason, 'what-cannot-be-saved-stops').toContain('could not be saved first: git could not save them')
 })
 
 test('guard: a pathspec the guard cannot read as a literal path (magic, a glob) reaches every foreign file or what the glob matches', async () => {
-  const { m, r, peer, me, ready, decide } = world()
+  const { m, r, peer, ready, decide } = world()
   await ready
   m.dirty(r, ' M foreign.txt', '?? loose.txt')
+  await peer.edited(r, `${r}/foreign.txt`)
   m.end(peer.pid)
   expect((await decide(r, 'git clean -fd :(top)loose.txt')).reason, 'pathspec-clean-names-the-untracked-file').toContain('loose.txt')
   for (const c of ['git restore -- :(top)foreign.txt', 'git restore :!x', 'git restore *.txt', 'git restore f[a-z]reign.txt', 'git restore f?reign.txt',
     'git commit -m mine -- :(top)foreign.txt', 'git commit -m mine -- *.txt', 'git checkout -- :(top)foreign.txt']) {
+    m.edit('me', x => { x.acks = {} })
     const v = await decide(r, c)
-    expect(v.decision, `pathspec-${c}`).toBe(lone(c))
+    expect(v.decision, `pathspec-${c}`).toBe('note')
     expect(v.reason, `pathspec-names-${c}`).toContain('foreign.txt')
   }
   for (const c of ['git restore g.txt', 'git commit -m mine -- g.txt', 'git restore sub/g.txt', 'git restore dir/**', 'git restore a[0-9].txt']) expect((await decide(r, c)).decision, `literal-${c}`).toBe('allow')
-  await me.edited(r, `${r}/foreign.txt`)
-  for (const c of ['git restore -- :(top)foreign.txt', 'git commit -m mine -- *.txt']) expect((await decide(r, c)).decision, `own-${c}`).toBe('allow')
 })
 
 test('guard: a destructive command that recurses into submodules stops, since their changes are not inspected', async () => {
@@ -2019,7 +1573,7 @@ test('inspection: output the engine cut off is no answer: status, a tree and mer
   m.status.set(r, ['?? u.txt'])
   m.trees.set(`${r}|src`, ['u.txt'])
   m.truncate.add('git ls-tree')
-  expect((await decide(r, 'git reset --hard src')).reason, 'truncated-tree-is-unread').toContain('could not read git status')
+  expect((await decide(r, 'git reset --hard src')).reason, 'an-unread-tree-may-hold-any-untracked-file').toContain('u.txt')
   m.truncate.delete('git ls-tree')
   const peer2 = m.spawn(), wt = m.worktree(r, '/w/wt', 'feat')
   await new Session(m, peer2, 'p2').touch(wt)
@@ -2040,8 +1594,8 @@ test('inspection: a process list cut off still finds the session, so the guard k
   const fresh = new Session(m, m.spawn(m.spawn(1, 'claude'), 'bash'), 'fresh')
   m.status.set(r, [' M f'])
   const v = await fresh.bash(r, 'git reset --hard')
-  expect(v.decision, 'truncated-ps-still-protects').toBe('stop')
-  expect(v.reason).toContain('would discard f')
+  expect(v.decision, 'truncated-ps-still-protects').toBe('note')
+  expect(m.saved).toEqual([['f']])
 })
 
 test('inspection: a merge-tree that failed with exit 1 and no tree is no result, and is not cached', async () => {
@@ -2068,11 +1622,12 @@ test('inspection: a process list that cannot be read stops a destructive step wi
   expect(v.decision, 'unread-processes-stop-a-destructive-step').toBe('stop')
   expect(v.reason).toContain('could not read the process list')
   const k = /CC_TUNER_ACK=([0-9a-f]{8})/.exec(v.reason!)![1]!
-  expect((await fresh.check({ tool: 'Bash', cwd: r, steps: [step('git reset --hard')], acks: [k] })).decision, 'the-ack-passes-it').toBe('allow')
+  expect((await fresh.check({ tool: 'Bash', cwd: r, steps: [step('git reset --hard')], acks: [k] })).decision, 'the-ack-passes-it').toBe('note')
+  expect(m.saved, 'and what it discards is saved').toEqual([['f']])
   expect((await fresh.bash(r, 'npm test')).decision, 'a-step-that-destroys-nothing-runs').toBe('allow')
   expect(await fresh.peers.report(r), 'report-says-so').toContain('could not read the process list')
   // The ack is kept for 30 minutes like any other, though there is no record to keep it in.
-  expect((await fresh.bash(r, 'git reset --hard')).decision, 'unread-processes-ack-is-kept').toBe('allow')
+  expect((await fresh.bash(r, 'git reset --hard')).decision, 'unread-processes-ack-is-kept').toBe('note')
   expect((await fresh.bash(r, 'git clean -fd')).decision, 'unread-processes-ack-is-for-that-command').toBe('stop')
   // A step that keeps every file runs, and the verdict says nothing was checked.
   for (const c of ['git add -A', 'git add .', 'git commit -am m', 'git commit -m m', 'git push origin main', 'git switch x']) {
@@ -2133,59 +1688,25 @@ test('inspection: a process list that cannot be read stops a kill and a shared s
   expect((await other.bash(r, 'git reset --hard')).reason, 'a-failed-parent-pid-read-is-unread').toContain('could not read the process list')
 })
 
-test('guard: reset --hard, checkout -f and switch -f stop for an untracked foreign file the destination tree holds', async () => {
+test('guard: git commit names what it takes of another session: at its paths, or among the staged files', async () => {
   const { m, r, peer, me, ready, decide } = world()
   await ready
-  m.end(peer.pid)
-  m.dirty(r, '?? u.txt', '?? sub/v.txt')
-  m.trees.set(`${r}|HEAD`, ['h.txt'])
-  m.trees.set(`${r}|feat`, ['h.txt', 'u.txt'])
-  m.trees.set(`${r}|plain`, ['h.txt'])
-  for (const c of ['git reset --hard feat', 'git checkout -f feat', 'git switch -f feat', 'git switch --discard-changes feat', 'git checkout -f -b nb feat', 'git switch -f -c nb feat']) {
-    expect((await decide(r, c)).decision, c).toBe('stop')
-  }
-  expect((await decide(r, 'git reset --hard feat')).reason, 'guard-untracked-collision-is-named').toContain('u.txt')
-  for (const c of ['git reset --hard', 'git reset --hard plain', 'git checkout -f plain', 'git switch -f -c nb plain', 'git checkout -f']) expect((await decide(r, c)).decision, c).toBe('allow')
-  m.trees.set(`${r}|HEAD`, ['h.txt', 'u.txt'])
-  expect((await decide(r, 'git reset --hard')).decision, 'a plain reset collides with HEAD').toBe('stop')
-  m.failing.set('git ls-tree', 128)
-  expect((await decide(r, 'git reset --hard feat')).reason, 'an unreadable tree is not an empty one').toContain('could not read')
-  m.failing.delete('git ls-tree')
-  await me.edited(r, `${r}/u.txt`)
-  for (const c of ['git reset --hard feat', 'git checkout -f feat']) expect((await decide(r, c)).decision, `own file: ${c}`).toBe('allow')
-})
-
-test('guard: an untracked foreign file collides with the destination tree as a file against a directory, in both directions', async () => {
-  const { m, r, peer, ready, decide } = world()
-  await ready
-  m.end(peer.pid)
-  m.trees.set(`${r}|HEAD`, ['h.txt'])
-  m.trees.set(`${r}|dirs`, ['h.txt', 'f/deep/g.txt'])
-  m.trees.set(`${r}|files`, ['h.txt', 'f', 'u'])
-  m.dirty(r, '?? f')
-  expect((await decide(r, 'git reset --hard dirs')).reason, 'collision-an-untracked-file-where-the-destination-has-a-directory').toContain('would discard f in')
-  m.status.set(r, ['?? f/foreign'])
-  expect((await decide(r, 'git reset --hard files')).reason, 'collision-an-untracked-file-under-a-destination-file').toContain('would discard f/foreign in')
-  expect((await decide(r, 'git checkout -f files')).decision).toBe('stop')
-  m.status.set(r, ['?? fx', '?? g/foreign', '?? f2/a'])
-  for (const c of ['git reset --hard dirs', 'git reset --hard files']) expect((await decide(r, c)).decision, `no collision: ${c}`).toBe('allow')
-})
-
-test('guard: git commit protects what it will commit: its paths, or the staged files; -i both', async () => {
-  const { m, r, peer, me, ready, decide } = world()
-  await ready
-  m.end(peer.pid)
   m.status.set(r, ['M  foreign.txt', ' M own.txt', ' M other.txt'])
   await me.edited(r, `${r}/own.txt`)
+  for (const f of ['foreign.txt', 'other.txt']) await peer.edited(r, `${r}/${f}`)
+  m.end(peer.pid)
   for (const c of ['git commit --only own.txt -m mine', 'git commit own.txt -m mine', 'git commit -o own.txt -m mine', 'git commit -m mine own.txt',
     'git commit -m mine -- own.txt', 'git commit -mmine own.txt', 'git commit --message=mine own.txt', 'git commit -F msg.txt own.txt']) {
     expect((await decide(r, c)).decision, c).toBe('allow')
   }
-  for (const c of ['git commit -m mine', 'git commit -m own.txt', 'git commit -i own.txt -m m', 'git commit --include own.txt -m m', 'git commit other.txt -m m',
+  for (const c of ['git commit -m mine', 'git commit -m own.txt', 'git commit other.txt -m m',
     'git commit -a -m m', 'git commit -am m', 'git commit --amend --no-edit']) {
+    m.edit('me', x => { x.acks = {} })
     expect((await decide(r, c)).decision, c).toBe('note')
   }
+  m.edit('me', x => { x.acks = {} })
   expect((await decide(r, 'git commit other.txt -m m')).reason, 'guard-commit-of-a-path-names-the-foreign-path').toContain('other.txt')
+  m.edit('me', x => { x.acks = {} })
   expect((await decide(r, 'git commit -m m')).reason, 'guard-plain-commit-names-the-staged-file').toContain('foreign.txt')
   m.status.set(r, [' M own.txt', ' M other.txt'])
   expect((await decide(r, 'git commit -m m')).decision, 'a plain commit takes only the staged files').toBe('allow')
@@ -2195,39 +1716,29 @@ test('guard: a git command given --pathspec-from-file has a scope nobody read, s
   const { m, r, peer, me, ready, decide } = world()
   await ready
   m.end(peer.pid)
-  m.status.set(r, ['M  foreign.txt', ' M own.txt', ' M other.txt'])
+  m.status.set(r, ['MM foreign.txt', ' M own.txt', ' M other.txt'])
   await me.edited(r, `${r}/own.txt`)
+  await peer.edited(r, `${r}/foreign.txt`)
   m.put(`${r}/own-list`, 'own.txt\n')
   const verbs = ['restore', 'commit -m m', 'checkout', 'stash push', 'add']
   for (const verb of verbs) {
     const [sub, ...rest] = verb.split(' ')
     for (const flag of ['--pathspec-from-file=own-list', '--pathspec-from-file own-list', '--pathspec-from-file=own-list --pathspec-file-nul', '--pathspec-file-nul --pathspec-from-file own-list', '--pathspec-from-file=-']) {
       const c = `git ${sub} ${flag} ${rest.join(' ')}`.trim()
+      m.edit('me', x => { x.acks = {} })
       const v = await decide(r, c)
-      expect(v.decision, `pathspec-file-is-an-unread-scope: ${c}`).toBe(lone(c))
+      expect(v.decision, `pathspec-file-is-an-unread-scope: ${c}`).toBe('note')
       expect(v.reason, `pathspec-file-names-the-foreign-file: ${c}`).toContain('foreign.txt')
     }
   }
   expect((await decide(r, 'git commit own.txt -m m')).decision, 'a commit of literal own paths is allowed').toBe('allow')
   expect((await decide(r, 'git restore own.txt')).decision, 'a restore of a literal own path is allowed').toBe('allow')
+  m.edit('me', x => { x.acks = {} })
   expect((await decide(r, 'git commit -m m --pathspec-from-file=nowhere')).reason, 'a file that does not exist is as unread as one that does').toContain('foreign.txt')
   expect(m.reads.filter(x => x.endsWith('own-list')), 'the guard never reads a pathspec file').toEqual([])
 })
 
-test('guard: git commit --only with no paths and --amend commits none of the staged files', async () => {
-  const { m, r, peer, ready, decide } = world()
-  await ready
-  m.end(peer.pid)
-  m.status.set(r, ['M  foreign.txt', ' M other.txt'])
-  for (const c of ['git commit --only --amend --no-edit', 'git commit -o --amend --no-edit', 'git commit --amend -o -m reworded', 'git commit --amend --only -m reworded']) {
-    expect((await decide(r, c)).decision, c).toBe('allow')
-  }
-  for (const c of ['git commit --amend --no-edit', 'git commit --only other.txt --amend --no-edit', 'git commit -o --amend -a --no-edit', 'git commit --only -m m']) {
-    expect((await decide(r, c)).decision, c).toBe('note')
-  }
-})
-
-test('guard: a foreign stop names the peer that edited the file; a dead peer\'s files stay protected', async () => {
+test('guard: a stop names the live writer, and a note the session that edited a file, one that ended too', async () => {
   const { m, r, peer, ready, decide } = world()
   await ready
   m.dirty(r, ' M .flow-seed')
@@ -2236,22 +1747,10 @@ test('guard: a foreign stop names the peer that edited the file; a dead peer\'s 
   expect(live.decision).toBe('stop')
   expect(live.reason).toContain(`pid ${peer.pid} on main`)
   m.end(peer.pid)
-  const dead = await decide(r, 'git reset --hard')
-  expect(dead.decision).toBe('stop')
+  expect((await decide(r, 'git reset --hard')).decision, 'nobody it vanishes under').toBe('note')
+  const dead = await decide(r, 'git commit -am m')
+  expect(dead.decision).toBe('note')
   expect(dead.reason).toContain(`pid ${peer.pid}, exited`)
-})
-
-test('guard: dropping or clearing a stash entry this session did not make stops, a peer or not; with no entry there is nothing to lose', async () => {
-  const { m, r, peer, ready, decide, other } = world()
-  await ready
-  expect((await decide(r, 'git stash drop')).decision, 'no entry').toBe('allow')
-  for (const ref of ['refs/stash', 'stash@{0}', 'stash@{1}']) m.refs.add(ref)
-  for (const c of ['git stash drop', 'git stash clear', 'git stash drop stash@{1}']) expect((await decide(r, c)).reason, c).toContain(`pid ${peer.pid}`)
-  expect((await decide(other(), at(r, 'git stash drop'))).decision).toBe('stop')
-  expect((await decide(r, 'git stash list')).decision).toBe('allow')
-  m.end(peer.pid)
-  for (const c of ['git stash drop', 'git stash clear']) expect((await decide(r, c)).reason, c).toContain('would drop a stash entry this session did not make')
-  expect((await decide(r, 'git stash drop stash@{2}')).decision, 'an entry that is not there').toBe('allow')
 })
 
 test('guard: commit, push and PR run on the branch this session expects, whoever switched it', async () => {
@@ -2335,7 +1834,7 @@ test('guard: deleting the remote branch a peer is on stops; one it left does not
   expect((await decide(r, 'git push origin :feat-p')).reason ?? '').not.toContain('the branch pid')
 })
 
-test('guard: removing a worktree that is a peer\'s cwd, or holds foreign files, stops', async () => {
+test('guard: removing a worktree that is a peer\'s cwd stops, and one that holds changed files is saved', async () => {
   const { m, r, peer, me, ready, decide } = world()
   await ready
   const wt = m.worktree(r, '/w/t/wt', 'wt')
@@ -2351,12 +1850,13 @@ test('guard: removing a worktree that is a peer\'s cwd, or holds foreign files, 
   const wt2 = m.worktree(r, '/w/t/wt2', 'wt2')
   expect((await decide(r, `git worktree remove ${wt2}`)).decision).toBe('allow')
   m.dirty(wt2, '?? foreign.txt')
-  expect((await decide(r, `git worktree remove --force ${wt2}`)).decision).toBe('stop')
+  expect((await decide(r, `git worktree remove --force ${wt2}`)).decision).toBe('note')
+  expect((await decide(r, `git worktree remove ${wt2}`)).decision, 'git refuses it').toBe('allow')
   const rm = await decide(r, `rm -rf ${wt2}`)
-  expect(rm.decision).toBe('stop')
-  expect(rm.reason).toContain('foreign.txt')
+  expect(rm.decision).toBe('note')
+  for (const part of ['foreign.txt', `git -C /w/r worktree add -f --detach ${wt2} refs/`]) expect(rm.reason).toContain(part)
   await me.edited(wt2, `${wt2}/foreign.txt`, 'Write')
-  expect((await decide(r, `git worktree remove --force ${wt2}`)).decision, 'an edit of a foreign file does not make it mine').toBe('stop')
+  expect((await decide(r, `git worktree remove --force ${wt2}`)).decision, 'an edit of a foreign file does not make it mine').toBe('note')
   m.status.set(wt2, ['?? own.txt'])
   await me.edited(wt2, `${wt2}/own.txt`, 'Write')
   expect((await decide(r, `git worktree remove --force ${wt2}`)).decision).toBe('allow')
@@ -2377,22 +1877,19 @@ test('guard: a recursive removal of a parent inspects every known checkout under
   for (const c of ['rm -rf /p/t', 'rm -r /p/t/', 'rm -rf /p']) {
     const v = await decide(r, c)
     expect(v.decision, `remove-parent-tombstone-${c}`).toBe('stop')
-    expect(v.reason, `remove-parent-names-the-file-${c}`).toContain('foreign.txt in /p/t/r')
+    expect(v.reason, `remove-parent-names-the-file-${c}`).toContain('deletes the repository of /p/t/r, so what is not committed there cannot be saved: foreign.txt')
   }
   expect((await decide(r, 'rm -rf /p/t/r')).decision, 'remove-the-root-itself-still-stops').toBe('stop')
   m.status.set('/p/t/r', [])
   expect((await decide(r, 'rm -rf /p/t')).decision, 'remove-parent-of-a-clean-tombstone-checkout').toBe('allow')
-  // This session's own checkout: its own edits go, a foreign file does not.
+  // This session's own checkout: its own edits cannot be saved either, unless it made the repository.
   await known('/p/o/r', me)
   m.dirty('/p/o/r', '?? mine.txt')
   await me.edited('/p/o/r', '/p/o/r/mine.txt', 'Write')
-  expect((await decide(r, 'rm -rf /p/o')).decision, 'remove-parent-of-own-edits').toBe('allow')
-  // Another session wrote there after this one came and has exited: what it left is not this session's.
-  const co = session('co')
-  await co.touch('/p/o/r')
-  m.end(co.pid)
-  m.dirty('/p/o/r', '?? foreign.txt')
-  expect((await decide(r, 'rm -rf /p/o')).reason, 'remove-parent-of-own-and-foreign').toContain('foreign.txt in /p/o/r')
+  expect((await decide(r, 'rm -rf /p/o')).decision, 'remove-parent-of-own-edits').toBe('stop')
+  m.births.set('/p/o/r/.git', m.clock)
+  expect((await decide(r, 'rm -rf /p/o')).decision, 'remove-parent-of-a-repository-this-session-made').toBe('allow')
+  m.births.clear()
   // The checkout holding the session's cwd.
   m.repo('/p/c/r')
   m.dirty('/p/c/r', '?? foreign.txt')
@@ -2440,7 +1937,7 @@ test('guard: a recursive removal of a known checkout is decided whatever the cwd
   m.mkdir('/nowhere')
   const v = await decide('/nowhere', 'rm -rf /p/n/r')
   expect(v.decision, 'remove-from-a-non-repository-cwd').toBe('stop')
-  expect(v.reason).toContain('foreign.txt in /p/n/r')
+  expect(v.reason).toContain('deletes the repository of /p/n/r')
   expect((await decide('/nowhere', 'rm -rf /p/n')).decision, 'remove-a-parent-from-a-non-repository-cwd').toBe('stop')
   expect((await decide('/p/n', 'rm -rf r')).decision, 'remove-a-relative-operand-from-a-non-repository-cwd').toBe('stop')
   expect((await decide('/nowhere', 'rm -rf /tmp/scratch')).decision, 'remove-an-unknown-path-from-a-non-repository-cwd').toBe('allow')
@@ -2539,7 +2036,7 @@ test('guard: an edit of a dirty or untracked file this session did not edit is a
   const first = await edit('a.txt')
   expect(first.decision, 'guard-edit-of-a-dirty-file-nobody-here-edited-is-a-note').toBe('note')
   expect(first.reason).toContain('a.txt')
-  expect(first.reason).toContain("no session's; they may be the user's work")
+  expect(first.reason).toContain('changed when this session came')
   expect((await edit('a.txt')).decision, 'guard-dirty-file-note-once-an-hour').toBe('allow')
   expect((await edit('u.txt', 'Write')).decision, 'guard-untracked-file-is-foreign-too').toBe('note')
   expect((await edit('n.ipynb', 'NotebookEdit')).decision, 'guard-clean-or-new-file-allows').toBe('allow')
@@ -2567,7 +2064,7 @@ test('guard: "guard": false in the repository file or the machine file turns the
   await me.bash(q, 'git status')
   const calls = async (top: string) => [(await me.bash(top, 'git switch x')).decision, (await me.bash(top, 'git reset --hard')).decision,
     (await me.bash(top, 'git stash drop')).decision, (await me.check({ tool: 'Edit', cwd: top, path: `${top}/f.txt` })).decision]
-  expect(await calls(r), 'the guard is on by default').toEqual(['stop', 'stop', 'stop', 'note'])
+  expect(await calls(r), 'the guard is on by default').toEqual(['stop', 'stop', 'note', 'note'])
   m.put(`${r}/.claude/cc-tuner-resources.json`, JSON.stringify({ guard: false }))
   m.edit('me', x => { x.acks = {} })
   expect(await calls(r), 'guard-off-in-the-repository-file').toEqual(['allow', 'allow', 'allow', 'allow'])
@@ -2634,34 +2131,35 @@ test('guard: a peer idle for 8 h blocks nothing that depends only on its livenes
 })
 
 test('guard: an option before the git command hides nothing, and git with no command says nothing', async ($, on) => {
-  const { m, r, start, deny } = raw(on, $)
+  const { m, r, start, said } = raw(on, $)
   await start()
   m.dirty(r, ' M a')
-  for (const c of ['git -p reset --hard', 'git --literal-pathspecs restore a', 'git --bare checkout -- a']) expect(await deny(c), c).toContain('a in /w/r')
+  for (const c of ['git -p reset --hard', 'git --literal-pathspecs restore a', 'git --bare checkout -- a']) expect(await said(c), c).toContain(': a, which this session did not edit')
   const { context } = await $.tool.call({ tool: 'Bash', command: 'git --version' })
   expect(context).toBeUndefined()
 })
 
 test('ack: the printed key passes that action on that target for 30 min, and nothing else', async () => {
-  const { m, r, me, ready, decide, acked, other } = world()
+  const { m, r, peer, me, ready, decide, acked, other } = world()
   await ready
   const r2 = other()
   m.dirty(r, ' M .flow-seed', '?? u.txt')
   m.dirty(r2, ' M .flow-seed')
+  await peer.touch(r2)
   await me.touch(r2)
   const k = /CC_TUNER_ACK=([0-9a-f]+)/.exec((await decide(r, 'git reset --hard')).reason!)![1]!
   expect(k).toHaveLength(8)
-  expect((await acked(r, k, 'git reset --hard')).decision).toBe('allow')
+  expect((await acked(r, k, 'git reset --hard')).decision).toBe('note')
   expect(typeof m.rec('me').acks[k]).toBe('number')
-  expect((await decide(r, 'git reset --hard')).decision, 'holds without the prefix').toBe('allow')
+  expect((await decide(r, 'git reset --hard')).decision, 'holds without the prefix').toBe('note')
   expect((await decide(r, 'git clean -fd')).decision, 'another action').toBe('stop')
   expect((await decide(r2, 'git reset --hard')).decision, 'another target').toBe('stop')
   expect((await decide(other(1), at(r2, 'git reset --hard'))).decision, 'another checkout by git -C').toBe('stop')
-  expect((await decide(other(1), at(r, 'git reset --hard'))).decision, 'the same action by git -C').toBe('allow')
+  expect((await decide(other(1), at(r, 'git reset --hard'))).decision, 'the same action by git -C').toBe('note')
   expect((await acked(r2, 'deadbeef', 'git reset --hard')).decision).toBe('stop')
   m.edit('me', x => { x.acks[k] = now(m) - 31 * 60 })
   expect((await decide(r, 'git reset --hard')).decision, 'guard-ack-expires-after-30-min').toBe('stop')
-  expect((await acked(r, k, 'git reset --hard')).decision, 'guard-ack-prefix-renews-it').toBe('allow')
+  expect((await acked(r, k, 'git reset --hard')).decision, 'guard-ack-prefix-renews-it').toBe('note')
   m.edit('me', x => { x.acks = {} })
   expect((await acked(r, '00000000', 'git reset --hard')).decision).toBe('stop')
   await me.start(r, 'me2')
@@ -2672,8 +2170,8 @@ test('a decision spawns only the processes it needs: ps once a minute, git statu
   const { m, r, ready, decide } = world()
   await ready
   m.ran.length = 0
-  for (const c of ['ls', 'npm test', 'git switch x', 'git commit -m m']) await decide(r, c)
-  expect(m.ran.map(a => a.find(x => x === 'status')), 'one status, for the commit').toEqual(['status'])
+  for (const c of ['ls', 'npm test', 'git switch x', 'git commit -m m', 'git reset --hard']) await decide(r, c)
+  expect(m.ran.map(a => a.find(x => x === 'status')), 'one status, for the discard').toEqual(['status'])
   m.advance(61)
   await decide(r, 'npm test')
   expect(m.ran.slice(1).map(a => a[0]), 'its own start time is read once').toEqual([])
@@ -3176,15 +2674,15 @@ test('guard: every git call runs with the config that could run a command off', 
 test('an ack is a printed key, as a prefix or on any step, and nothing a quoted value holds', async ($, on) => {
   const { m } = machine()
   m.repo('/w/r')
-  m.dirty('/w/r', ' M f')
+  m.dirty('/w/r', '!! .env')
   const ran = engine(on, m, m.spawn())
-  const { deny } = await $.tool.call({ tool: 'Bash', command: 'git reset --hard' })
+  const { deny } = await $.tool.call({ tool: 'Bash', command: 'git clean -fdx' })
   const key = /CC_TUNER_ACK=([0-9a-f]{8})/.exec(deny ?? '')![1]!
   const odd = 'CC_TUNER_ACK="k rm -rf ~ #" echo hi'
   await $.tool.call({ tool: 'Bash', command: odd })
   expect(ran, 'guard-ack-prefix-is-only-the-key-format').toEqual([odd])
   expect(Object.keys(m.rec('e1').acks)).toEqual([])
-  expect((await $.tool.call({ tool: 'Bash', command: `true && CC_TUNER_ACK=${key} git reset --hard` })).deny, 'guard-ack-on-a-later-step').toBeUndefined()
+  expect((await $.tool.call({ tool: 'Bash', command: `true && CC_TUNER_ACK=${key} git clean -fdx` })).deny, 'guard-ack-on-a-later-step').toBeUndefined()
   expect(typeof m.rec('e1').acks[key]).toBe('number')
 })
 
@@ -3219,7 +2717,7 @@ test('claim and report read the repository from the plan, not the session cwd', 
   expect(await me.peers.claim('/w', 'me', 'r1/docs/none.md')).toBe('cc-tuner: cannot read r1/docs/none.md')
 })
 
-test('guard: in a directory nobody can tell, a step that loses work stops only when a checkout it may mean holds what it would lose', async () => {
+test('guard: in a directory nobody can tell, what a step would lose is saved in every checkout it may mean, and nothing stops', async () => {
   const { m, session } = machine()
   const r = m.repo('/w/r')
   const [peer, me] = [session('peer'), session('me')]
@@ -3231,20 +2729,21 @@ test('guard: in a directory nobody can tell, a step that loses work stops only w
   m.dirty(r, ' M f', '?? src/new')
   for (const c of DISCARDS) {
     const v = await me.bash(r, at(UNKNOWN, c))
-    expect(v.decision, c).toBe('stop')
+    expect(v.decision, c).toBe('note')
     expect(v.reason, c).toContain('cannot tell which checkout')
     expect(v.reason, c).toContain('its `cd` or `-C` names a directory the guard cannot read (a variable or a substitution)')
   }
-  for (const c of ['git restore new', 'rm -rf new', 'git clean -fd new']) expect((await me.bash(r, at(UNKNOWN, c))).decision, `a name at any depth: ${c}`).toBe(c.includes('restore') ? 'allow' : 'stop')
+  for (const c of ['git restore new', 'rm -rf new', 'git clean -fd new']) expect((await me.bash(r, at(UNKNOWN, c))).decision, `a name at any depth: ${c}`).toBe(c.includes('restore') ? 'allow' : 'note')
   for (const c of ['git checkout -- g', 'git restore src/b', 'git clean -fd other', 'rm -rf dist', 'rm -rf /tmp/x', 'git status', 'git log', 'git stash list', 'git add .', 'git commit -m m', 'git commit -am m', 'git switch x', 'git pull', 'git push origin main', 'git push origin :x',
     'git reset', 'git clean -n', 'gh pr checkout 5']) {
     expect((await me.bash(r, at(UNKNOWN, c))).decision, `runs: ${c}`).not.toBe('stop')
   }
-  expect((await me.bash('/nowhere', at(UNKNOWN, 'git reset --hard'))).decision, 'from outside every repository').toBe('stop')
-  const blind = await me.bash(r, at(UNKNOWN, 'git reset --hard'))
-  const key = /CC_TUNER_ACK=([0-9a-f]{8})/.exec(blind.reason!)![1]!
-  expect((await me.check({ tool: 'Bash', cwd: r, steps: [step('git reset --hard', UNKNOWN)], acks: [key] })).decision, 'the ack lets it through').not.toBe('stop')
-  expect((await me.bash(r, at(UNKNOWN, 'git clean -fd'))).decision, 'the ack is for that action alone').toBe('stop')
+  expect((await me.bash('/nowhere', at(UNKNOWN, 'git reset --hard'))).decision, 'from outside every repository').toBe('note')
+  m.dirty(r, '!! .env')
+  m.unsaved = true
+  const v = await me.bash(r, at(UNKNOWN, 'git clean -fdx'))
+  expect(v.decision, 'nor for what cannot be saved').toBe('note')
+  for (const part of ['would take ignored files of /w/r, which are not saved: .env', 'could not be saved first']) expect(v.reason).toContain(part)
 })
 
 test('guard: a directory nobody can tell may be another checkout of the repository; one of an unrelated repository is not looked at', async () => {
@@ -3258,9 +2757,9 @@ test('guard: a directory nobody can tell may be another checkout of the reposito
   m.dirty(o, ' M g')
   expect((await me.bash(r, at(UNKNOWN, 'git reset --hard'))).decision, 'unrelated').toBe('note')
   m.dirty(wt, ' M f')
-  expect((await me.bash(r, at(UNKNOWN, 'git reset --hard'))).reason, 'a worktree').toContain('would discard f in /w/wt')
+  expect((await me.bash(r, at(UNKNOWN, 'git reset --hard'))).reason, 'a worktree').toContain('discards in /w/wt is saved as refs/cc-tuner/saved/1: f')
   m.end(near.pid)
-  expect((await me.bash(r, at(UNKNOWN, 'git reset --hard'))).decision, 'left by a session that ended').toBe('stop')
+  expect((await me.bash(r, at(UNKNOWN, 'git reset --hard'))).decision, 'left by a session that ended').toBe('note')
 })
 
 test('guard: an absolute operand of a removal is read whatever directory an earlier cd left, a relative one is not', async () => {
@@ -3274,39 +2773,33 @@ test('guard: an absolute operand of a removal is read whatever directory an earl
   m.dirty('/p/k/r', '?? foreign.txt')
   const abs = await decide(r, at(UNKNOWN, 'rm -rf /p/k/r'))
   expect(abs.decision).toBe('stop')
-  expect(abs.reason, 'the checkout is named, not the unknown directory').toContain('foreign.txt in /p/k/r')
+  expect(abs.reason, 'the checkout is named, not the unknown directory').toContain('deletes the repository of /p/k/r')
   m.status.set('/p/k/r', [])
   expect((await decide(r, at(UNKNOWN, 'rm -rf /p/k/r /tmp/x'))).decision, 'absolute operands of a clean checkout are known').toBe('allow')
   m.dirty(r, '?? build/x')
-  expect((await decide(r, at(UNKNOWN, 'rm -rf /p/k/r build'))).decision, 'a relative operand is looked for in the checkouts').toBe('stop')
+  expect((await decide(r, at(UNKNOWN, 'rm -rf /p/k/r build'))).decision, 'a relative operand is looked for in the checkouts').toBe('note')
 })
 
-test('a cd to a directory that is not there leaves a destructive step stopped through the adapter; one that exists is read, however it is joined', async ($, on) => {
+test('a cd to a directory that is not there leaves the checkout of a discard unknown through the adapter; one that exists is read, however it is joined', async ($, on) => {
   const { m, session } = machine()
   const r = m.repo('/w/r')
   const peer = session('peer')
   await peer.touch(r)
   m.dirty(r, ' M foreign.txt')
   const ran = engine(on, m, m.spawn())
-  for (const command of ['cd /nonexistent/path; git reset --hard', 'cd /nonexistent/path || git reset --hard', 'cd /nonexistent/path\ngit reset --hard', 'cd /nonexistent/path && git status; git reset --hard']) {
-    const { deny } = await $.tool.call({ tool: 'Bash', command })
-    expect(deny, command).toContain('cannot tell which checkout')
-  }
-  expect(ran, 'none of them ran').toEqual([])
-  const missing = (await $.tool.call({ tool: 'Bash', command: 'cd /nonexistent/path; git reset --hard' })).deny
-  expect(missing, 'the reason is the real one').toContain('the directory of its `cd` or `-C` (/nonexistent/path) does not exist')
-  expect(missing, 'no cd is said to have failed').not.toContain('may have failed')
-  expect((await $.tool.call({ tool: 'Bash', command: 'cd /w/r && git reset --hard' })).deny, 'a cd the reset depends on is read').toContain('foreign.txt')
-  // A cd to a directory that exists moves the steps after it, whatever joins them: the reset is decided in that checkout.
-  for (const command of ['cd /w/r; git reset --hard', 'cd /w/r\ngit reset --hard', 'cd /w/r || exit 1\ngit reset --hard', 'cd "$PWD" && git reset --hard']) {
+  const said = async (command: string) => (await $.tool.call({ tool: 'Bash', command }) as { context?: readonly string[] }).context?.join(' ')
+  const unknown = ['cd /nonexistent/path; git reset --hard', 'cd /nonexistent/path || git reset --hard', 'cd /nonexistent/path\ngit reset --hard', 'cd /nonexistent/path && git status; git reset --hard']
+  for (const command of unknown) expect(await said(command), command).toContain('the directory of its `cd` or `-C` (/nonexistent/path) does not exist')
+  expect(ran, 'each of them ran').toEqual(unknown)
+  expect(m.saved, 'what it may discard is saved').toEqual(unknown.map(() => ['foreign.txt']))
+  // A cd to a directory that exists moves the steps after it, whatever joins them: the reset is decided in that checkout, next to its writer.
+  for (const command of ['cd /w/r && git reset --hard', 'cd /w/r; git reset --hard', 'cd /w/r\ngit reset --hard', 'cd /w/r || exit 1\ngit reset --hard', 'cd "$PWD" && git reset --hard']) {
     expect((await $.tool.call({ tool: 'Bash', command })).deny, command).toContain('foreign.txt')
   }
-  const variable = (await $.tool.call({ tool: 'Bash', command: 'cd "$REPO" && git reset --hard' })).deny
-  expect(variable, 'a variable is named as the cause, in a chain of && too').toContain('its `cd` or `-C` names a directory the guard cannot read')
-  expect(variable).not.toContain('may have failed')
+  expect(await said('cd "$REPO" && git reset --hard'), 'a variable is named as the cause').toContain('its `cd` or `-C` names a directory the guard cannot read')
 })
 
-test('alone, a commit after a cd on its own line or into a variable runs; a step that loses work stops for what is there to lose', async ($, on) => {
+test('alone, a commit after a cd on its own line or into a variable runs; what a discard there may lose is saved', async ($, on) => {
   const { m } = machine()
   m.repo('/w/r')
   m.mkdir('/w/r/pkg/app')
@@ -3318,7 +2811,7 @@ test('alone, a commit after a cd on its own line or into a variable runs; a step
   for (const command of ['cd "$REPO" && git reset --hard', 'cd $(mktemp -d) && rm -rf build']) expect((await $.tool.call({ tool: 'Bash', command })).deny, command).toBeUndefined()
   m.dirty('/w/r', ' M f', '?? u', '?? build/x')
   for (const command of ['cd "$REPO" && git reset --hard', 'cd $(mktemp -d) && rm -rf build', 'cd "$REPO"\ngit clean -fd']) {
-    expect((await $.tool.call({ tool: 'Bash', command })).deny, command).toContain('cannot tell which checkout')
+    expect((await $.tool.call({ tool: 'Bash', command }) as { context?: readonly string[] }).context?.join(' '), command).toContain('cannot tell which checkout')
   }
 })
 
@@ -3339,13 +2832,13 @@ test('record: a record of the wrong shape or version is skipped and noted once a
   await ready
   expect(m.rec('peer').v, 'record-is-versioned').toBe(1)
   m.dirty(r, ' M f')
-  m.edit('me', x => { x.checkouts[r]!.found = ['f'] })
+  m.edit('me', x => { x.checkouts[r]!.before = ['f'] })
   m.edit('peer', x => { delete (x.checkouts[r] as Partial<Rec['checkouts'][string]>).paths })
   const first = await decide(r, 'git status')
   expect(first.decision).toBe('note')
   expect(first.reason).toContain('skipped malformed peer record peer.json')
   expect((await decide(r, 'git status')).decision, 'said once an hour').toBe('allow')
-  expect((await decide(r, 'git reset --hard')).reason, 'record-malformed-shape-is-not-a-peer').toContain("no session's")
+  expect((await decide(r, 'git reset --hard')).decision, 'record-malformed-shape-is-not-a-peer').toBe('note')
   m.edit('peer', x => { x.checkouts[r] = { repo: 'x' } as unknown as Rec['checkouts'][string] })
   m.edit('me', x => { x.acks = {} })
   expect((await decide(r, 'git status')).reason).toContain('peer.json')
@@ -3368,8 +2861,9 @@ test('record: a record caught half written is read again once', async () => {
 })
 
 test('guard: a git status that did not run is not a clean tree', async () => {
-  const { m, r, me, ready, decide, acked } = world()
+  const { m, r, peer, me, ready, decide, acked } = world()
   await ready
+  await peer.edited(r, `${r}/theirs.txt`)
   m.failing.set('git status', 1)
   for (const c of ['git reset --hard', 'git clean -fd', 'git restore .', 'git stash']) {
     const v = await decide(r, c)
@@ -3529,17 +3023,12 @@ test('ack: the key names the files, so a file that appears later stops again', a
   await ready
   m.dirty(r, ' M a.txt')
   const k = /CC_TUNER_ACK=([0-9a-f]{8})/.exec((await decide(r, 'git reset --hard')).reason!)![1]!
-  expect((await acked(r, k, 'git reset --hard')).decision).toBe('allow')
-  expect((await decide(r, 'git reset --hard')).decision).toBe('allow')
+  expect((await acked(r, k, 'git reset --hard')).decision).toBe('note')
+  expect((await decide(r, 'git reset --hard')).decision).toBe('note')
   m.dirty(r, ' M b.txt')
   const again = await decide(r, 'git reset --hard')
   expect(again.decision, 'guard-ack-key-includes-the-files').toBe('stop')
   expect(again.reason).not.toContain(`ACK=${k}`)
-  const wt = m.worktree(r, '/w/t/wt', 'wt')
-  m.dirty(wt, '?? one.txt')
-  const rm = /CC_TUNER_ACK=([0-9a-f]{8})/.exec((await decide(r, `rm -rf ${wt}`)).reason!)![1]!
-  m.dirty(wt, '?? two.txt')
-  expect((await decide(r, `rm -rf ${wt}`)).reason, 'a removal asks again for a new file').not.toContain(`ACK=${rm}`)
 })
 
 test('guard: checkout of a path that is no ref is a discard, and a forced switch discards tracked changes', async () => {
@@ -3550,12 +3039,12 @@ test('guard: checkout of a path that is no ref is a discard, and a forced switch
   m.refs.add('feature')
   m.dirty(r, ' M src/a.ts')
   const path = await decide(r, 'git checkout src/a.ts')
-  expect(path.decision, 'guard-checkout-of-a-path-without-dashes').toBe('stop')
-  expect(path.reason).toContain('would overwrite src/a.ts')
+  expect(path.decision, 'guard-checkout-of-a-path-without-dashes').toBe('note')
+  expect(path.reason).toContain(': src/a.ts, which this session did not edit')
   for (const c of ['git checkout feature', 'git checkout -b src/a.ts', 'git switch feature', 'git switch -c fresh', 'git checkout nosuchbranch']) expect((await decide(r, c)).decision, c).toBe('allow')
   for (const c of ['git switch -f feature', 'git switch --force feature', 'git switch --discard-changes feature', 'git checkout -f feature', 'git checkout --force feature']) {
     const v = await decide(r, c)
-    expect(v.decision, `guard-forced-switch-discards: ${c}`).toBe('stop')
+    expect(v.decision, `guard-forced-switch-discards: ${c}`).toBe('note')
     expect(v.reason).toContain('src/a.ts')
   }
   await me.edited(r, `${r}/src/a.ts`)
@@ -3580,7 +3069,7 @@ test('guard: the reasons name the safe way first, and the choice is the agent\'s
   await ready
   m.dirty(r, ' M mine.txt')
   const unknown = (await decide(r, 'git reset --hard')).reason!
-  expect(unknown, 'guard-unknown-owner-may-be-the-users').toContain("they may be the user's work")
+  expect(unknown, 'guard-stop-names-the-writer').toContain(`pid ${peer.pid} on main works in /w/r`)
   expect(unknown).toContain('Name your own paths instead.')
   expect(unknown, 'guard-unknown-owner-says-when-the-ack-is-right').toContain('If the task itself calls for it, rerun it prefixed CC_TUNER_ACK=')
   expect(unknown).not.toContain('Your call, not the user')
@@ -3671,7 +3160,7 @@ test('inspection: the ack for an unread process list covers that command in that
   const k = await key('git reset --hard')
   expect(await key('git clean -fdx'), 'another-command-another-key').not.toBe(k)
   expect((await fresh.check({ tool: 'Bash', cwd: r, steps: [step('git clean -fdx')], acks: [k] })).decision, 'one-ack-does-not-pass-another-command').toBe('stop')
-  expect((await fresh.check({ tool: 'Bash', cwd: r, steps: [step('git reset --hard')], acks: [k] })).decision, 'it-passes-its-own').toBe('allow')
+  expect((await fresh.check({ tool: 'Bash', cwd: r, steps: [step('git reset --hard')], acks: [k] })).decision, 'it-passes-its-own').toBe('note')
 })
 
 // --- what a lone session may do, and what a peer's work is protected from -----------------------------------------
@@ -3687,12 +3176,12 @@ test('guard: a step after a cd it does not wait on is decided in that directory 
   m.dirty(r, ' M user.txt')
   const assumed = (dir: string, text: string): Partial<Step> => ({ ...step(text, dir, ';'), assumed: true })
   const inside = await me.bash('/elsewhere', assumed(`${r}/pkg`, 'git reset --hard'))
-  expect(inside.decision, 'assumed-directory-that-exists-is-decided-there').toBe('stop')
-  expect(inside.reason).toContain('would discard user.txt in /w/r')
+  expect(inside.decision, 'assumed-directory-that-exists-is-decided-there').toBe('note')
+  expect(inside.reason).toContain('discards in /w/r is saved')
   expect((await me.bash('/elsewhere', assumed(`${r}/pkg`, 'git add f.ts'))).decision).toBe('allow')
   expect(m.rec('me').checkouts[r]!.writer, 'a step in an assumed directory marks its checkout written').not.toBeNull()
   const missing = await me.bash(r, assumed('nowhere', 'git reset --hard'))
-  expect(missing.decision, 'assumed-directory-that-is-missing-is-unknown').toBe('stop')
+  expect(missing.decision, 'assumed-directory-that-is-missing-is-unknown').toBe('note')
   expect(missing.reason).toContain('the directory of its `cd` or `-C` (/w/r/nowhere) does not exist')
   expect((await me.bash(r, assumed('nowhere', 'git commit -m m'))).decision, 'a commit there runs').toBe('allow')
   expect((await me.bash(r, at('out', 'rm -rf tmp', '&&'))).decision, 'a cd the step waits on needs no directory yet (mkdir -p out && cd out && …)').toBe('allow')
@@ -3744,7 +3233,7 @@ test('guard: next to a peer that writes in the checkout, removing a directory th
   m.dirty(r, ' M src/theirs.ts', ' M src/gone.ts')
   const dir = await decide(r, 'rm -rf src')
   expect(dir.decision, 'guard-rm-r-of-a-directory-with-a-peers-file-stops').toBe('stop')
-  for (const part of ['would delete src/theirs.ts, src/gone.ts', `pid ${peer.pid} on main`, 'CC_TUNER_ACK=']) expect(dir.reason).toContain(part)
+  for (const part of ['would take src/theirs.ts, src/gone.ts', `pid ${peer.pid} on main`, 'CC_TUNER_ACK=']) expect(dir.reason).toContain(part)
   expect((await decide(r, 'rm -rf build')).decision, 'a directory that holds none of them').toBe('allow')
   m.status.set(r, [])
   expect((await decide(r, 'rm -rf src')).decision, 'a file the peer has committed is not lost').toBe('allow')
@@ -3776,38 +3265,26 @@ test('guard: a rebase, a merge, a pull and a reset that keeps local changes stop
   void me
 })
 
-test('guard: dropping a stash entry this session\'s own call made is its own business; any other entry stops next to a peer', async () => {
-  const { m, r, me, ready, decide } = world()
-  await ready
-  for (const ref of ['refs/stash', 'stash@{0}']) { m.refs.add(ref); m.revs.set(ref, 'theirs') }
-  expect((await decide(r, 'git stash drop')).decision, 'an entry this session did not make').toBe('stop')
-  await call(me, r, ['git stash'], () => { for (const ref of ['refs/stash', 'stash@{0}']) m.revs.set(ref, 'mine'); m.refs.add('stash@{1}'); m.revs.set('stash@{1}', 'theirs') })
-  expect(m.rec('me').stashes, 'the entry its call made is recorded').toEqual(['mine'])
-  for (const c of ['git stash drop', 'git stash drop stash@{0}', 'git stash drop 0', 'git stash drop -q']) expect((await decide(r, c)).decision, `guard-own-stash-drop-runs: ${c}`).toBe('allow')
-  for (const c of ['git stash drop stash@{1}', 'git stash drop 1', 'git stash clear']) expect((await decide(r, c)).decision, `guard-other-stash-stops: ${c}`).toBe('stop')
-  await call(me, r, ['git stash'])
-  expect(m.rec('me').stashes, 'a stash that saved nothing made no entry').toEqual(['mine'])
-  m.revs.set('stash@{0}', 'newer')
-  expect((await decide(r, 'git stash drop')).decision, 'an entry made since by someone else').toBe('stop')
-})
-
-test('record: a tree with more changed files than a record holds is not listed, and nothing is inferred there', async () => {
+test('record: the files changed at the first touch are listed once, up to 500, not in a checkout this session made, and only shrink', async () => {
   const { m, session } = machine()
-  const [big, edge] = [m.repo('/w/big'), m.repo('/w/edge')]
+  const [r, big, own] = [m.repo('/w/r'), m.repo('/w/big'), m.repo('/w/own')]
+  m.dirty(r, ' M a.txt', '?? b.txt')
   m.dirty(big, ...Array.from({ length: 501 }, (_, i) => `?? out/f${i}.js`))
-  m.dirty(edge, ...Array.from({ length: 500 }, (_, i) => `?? out/f${i}.js`))
+  m.dirty(own, '?? mine.txt')
+  m.births.set('/w/own/.git', m.clock)
   const me = session('me')
-  await me.bash(big, 'git status')
-  await me.bash(edge, 'git status')
-  const rec = m.rec('me')
-  expect([rec.checkouts[big]!.found, rec.checkouts[big]!.since], 'record-found-is-bounded').toEqual([undefined, undefined])
-  expect(rec.checkouts[edge]!.found?.length).toBe(500)
-  m.advance(5)
-  await call(me, big, ['prettier --write .'], () => changeIn(m, big, 'a.txt'))
-  await call(me, edge, ['prettier --write .'], () => changeIn(m, edge, 'a.txt'))
-  m.advance(5)
-  expect((await me.bash(big, 'git restore a.txt')).decision, 'nothing-is-inferred-past-the-bound').toBe('stop')
-  expect((await me.bash(edge, 'git restore a.txt')).decision).toBe('allow')
+  for (const top of [r, big, own]) await me.bash(top, 'git status')
+  const before = (top: string) => m.rec('me').checkouts[top]!.before
+  expect([before(r), before(big)?.length, before(own)]).toEqual([['a.txt', 'b.txt'], 500, []])
+  m.dirty(r, ' M later.txt')
+  await me.bash(r, 'git add later.txt')
+  expect(before(r), 'nothing is added').toEqual(['a.txt', 'b.txt'])
+  m.status.set(r, [' M a.txt'])
+  await me.bash(r, 'git add -A')
+  expect(before(r), 'what a full status no longer has goes').toEqual(['a.txt'])
+  m.dirty(r, '?? b.txt')
+  await me.bash(r, 'git add -A')
+  expect(before(r)).toEqual(['a.txt'])
 })
 
 test('guard: a reason is one line under one prefix, names a peer session as one, and keeps the operand of a long command', async () => {
@@ -3846,7 +3323,8 @@ test('guard: restore --staged only takes files out of the index, like reset -- <
   for (const c of ['git restore --staged b.ts', 'git restore -S b.ts', 'git restore --staged .', 'git reset -- b.ts']) expect((await decide(r, c)).decision, c).toBe('allow')
   expect((await decide(r, at(UNKNOWN, 'git restore --staged b.ts'))).decision, 'in a directory nobody can tell').not.toBe('stop')
   m.end(peer.pid)
-  for (const c of ['git restore --staged --worktree b.ts', 'git restore -SW b.ts', 'git restore b.ts']) expect((await decide(r, c)).decision, c).toBe('stop')
+  for (const c of ['git restore --staged --worktree b.ts', 'git restore -SW b.ts']) expect((await decide(r, c)).decision, c).toBe('note')
+  expect((await decide(r, 'git restore b.ts')).decision, 'the index keeps what is staged').toBe('allow')
 })
 
 // Raw commands through the adapter, in /w/r beside a worktree /home/u/wt/p; answers the reason of a stop, or undefined.
@@ -3859,19 +3337,21 @@ function raw(on: On, $: { tool: { call: (e: { tool: 'Bash'; command: string }) =
   engine(on, m, m.spawn(), command => effect?.(m, command))
   envMore = { HOME: '/home/u' }
   const deny = async (command: string) => (await $.tool.call({ tool: 'Bash', command })).deny
-  return { m, r, p, peer, start, deny }
+  // What the agent reads: the stop, or the note after the result.
+  const said = async (command: string) => { const v = await $.tool.call({ tool: 'Bash', command }) as { deny?: string; context?: readonly string[] }; return v.deny ?? v.context?.join(' ') }
+  return { m, r, p, peer, start, deny, said }
 }
 
 test('guard: git checkout of a tree and paths without -- discards those paths, and is no branch switch', async ($, on) => {
-  const { m, r, start, deny } = raw(on, $, false)
+  const { m, r, start, said } = raw(on, $, false)
   await start()
   for (const x of ['HEAD', 'main', 'HEAD~1']) m.refs.add(x)
   m.dirty(r, ' M src/a.ts')
   for (const c of ['git checkout HEAD src/a.ts', 'git checkout main src/a.ts', 'git checkout HEAD~1 .', 'git checkout b.ts src/a.ts']) {
     if (c.includes('b.ts')) m.put(`${r}/b.ts`, '')
-    expect(await deny(c), c).toContain('would overwrite src/a.ts')
+    expect(await said(c), c).toContain(': src/a.ts, which')
   }
-  for (const c of ['git checkout HEAD other.ts', 'git checkout main --', 'git checkout -b x main']) expect(await deny(c), c).toBeUndefined()
+  for (const c of ['git checkout HEAD other.ts', 'git checkout main --', 'git checkout -b x main']) expect(await said(c), c).toBeUndefined()
 })
 
 test('guard: a checkout of a tree and paths does not excuse the next commit from the branch check; one that ends in -- is a switch', async () => {
@@ -3884,54 +3364,20 @@ test('guard: a checkout of a tree and paths does not excuse the next commit from
   expect((await decide(r, 'git checkout HEAD a.ts', then('git commit -m m'))).reason).toContain('would run on x')
 })
 
-test('guard: a stop over a peer\'s file and one no record names says which may be the user\'s, and is not the agent\'s call', async () => {
-  const { m, r, peer, ready, decide } = world()
-  await ready
-  await peer.edited(r, `${r}/b.ts`)
-  m.dirty(r, ' M b.ts', ' M src/a.ts')
-  const reason = (await decide(r, 'git reset --hard')).reason!
-  expect(reason).toContain(`pid ${peer.pid} on main; src/a.ts: no session's; they may be the user's work`)
-  expect(reason).toContain('If the task itself calls for it, rerun it')
-  expect(reason).not.toContain('Your call')
-  expect((await decide(r, 'git restore b.ts')).reason, 'the peer alone').toContain('Your call')
-})
-
-test('guard: clean -x and -X and stash -a see ignored files; the output of this session\'s own calls, and what -e keeps, is not foreign', async () => {
-  const { m, session } = machine()
-  const r = m.repo('/w/r')
-  const me = session('me')
-  await me.touch(r)
-  await call(me, r, ['make'], () => { m.put(`${r}/dist/a/x.js`, ''); m.dirty(r, '!! dist/') })
-  for (const c of ['git clean -fdx', 'git clean -fdX', 'git stash -a']) expect((await me.before(r, c)).decision, `own output: ${c}`).toBe('allow')
-  m.dirty(r, '!! .env', '!! node_modules/')
-  for (const c of ['git clean -fdx', 'git clean -fdX', 'git stash -a', 'git stash push --all', 'git clean -fdx -e node_modules']) {
-    const v = await me.before(r, c)
-    expect(v.decision, c).toBe('stop')
-    expect(v.reason, c).toContain('.env')
-    expect(v.reason, c).not.toContain('dist')
-  }
-  for (const c of ['git clean -fd', 'git stash -u', 'git reset --hard', 'git add -A', 'git clean -fdx -e .env -e node_modules/', 'git clean -fdx -e.env --exclude=node_modules', 'git clean -fdx dist', 'git clean -ndx']) {
-    expect((await me.before(r, c)).decision, c).toBe('allow')
-  }
-  m.dirty(r, '?? new.txt')
-  expect((await me.before(r, 'git clean -fd -e .env')).reason, 'the value of -e is no path').toContain('new.txt')
-  expect((await me.before(r, 'git clean -fdX')).reason, '-X leaves untracked files').not.toContain('new.txt')
-})
-
 test('guard: the directory of git -C and env -C is read as that of a cd: expanded, or one nobody can tell', async ($, on) => {
-  const { start, deny } = raw(on, $)
+  const { start, deny, said } = raw(on, $)
   await start()
   for (const c of ['git -C ~/wt/p reset --hard', 'git -C "$HOME/wt/p" reset --hard', 'env -C ~/wt/p git reset --hard', 'git -C "$WT" -C ~/wt/p reset --hard']) {
-    expect(await deny(c), c).toContain('would discard f in /home/u/wt/p')
+    expect(await deny(c), c).toContain('on p works in /home/u/wt/p')
   }
   for (const c of ['git -C "$WT" reset --hard', 'git -C $(dirname x)/../p reset --hard', 'env -C "$WT" git reset --hard', 'git -C ~/wt/* reset --hard', 'cd ~/wt/* && git reset --hard']) {
-    expect(await deny(c), c).toContain('cannot tell which checkout')
+    expect(await said(c), c).toContain('cannot tell which checkout')
   }
   for (const c of ['git -C "$WT" status', 'git -C ~/wt/p log', 'for w in a b; do git -C "$w" clean -fd; done', 'T=$(mktemp -d); git -C "$T" init; git -C "$T" commit -m x; cd "$T"; git clean -fd']) expect(await deny(c), c).toBeUndefined()
 })
 
 test('guard: a removal reads its operands as the shell expands them, and one nobody can read runs', async ($, on) => {
-  const { start, deny, m, r, peer } = raw(on, $)
+  const { start, deny, said, m, r, peer } = raw(on, $)
   await start()
   for (const c of ['rm -rf ~/wt/p', 'rm -rf "$HOME/wt/p"', 'rm -rf /home/u/wt/*', 'rm -rf ~/wt/{p,q}', 'rm -rf ~/w*', 'rm -rf ~/wt/{p*,q}', 'rm -rf ~/wt/{a,{p,q}}', 'rm -rf ~/wt/{o..q}', 'git worktree remove --force ~/wt/p', 'rm -rf ~/wt/p/']) {
     expect(await deny(c), c).toContain(`where pid ${peer.pid} on p works`)
@@ -3941,26 +3387,26 @@ test('guard: a removal reads its operands as the shell expands them, and one nob
   m.put(`${r}/src/a.ts`, '')
   await peer.edited(r, `${r}/src/a.ts`)
   m.dirty(r, ' M src/a.ts')
-  expect(await deny('rm -rf sr*')).toContain('would delete src/a.ts')
-  expect(await deny('rm -rf src/*')).toContain('would delete src/a.ts')
+  expect(await said('rm -rf sr*')).toContain('src/a.ts')
+  expect(await said('rm -rf src/*')).toContain('src/a.ts')
   // So do the user's own files; what an ignore rule names is build output.
   m.put(`${r}/lib/user.txt`, '')
   m.dirty(r, '?? lib/user.txt', '!! dist/')
-  for (const c of ['rm -rf lib', 'rm -rf l*', 'rm -rf {dist,lib}', 'rm -r ./lib/']) expect(await deny(c), c).toContain('would delete lib/user.txt')
-  for (const c of ['rm -rf dist', 'rm -rf .l*', 'rm -rf lib/*.ts']) expect(await deny(c), c).toBeUndefined()
+  for (const c of ['rm -rf lib', 'rm -rf l*', 'rm -rf {dist,lib}', 'rm -r ./lib/']) expect(await said(c), c).toContain('lib/user.txt')
+  for (const c of ['rm -rf dist', 'rm -rf .l*', 'rm -rf lib/*.ts']) expect(await said(c), c).toBeUndefined()
 })
 
 test('guard: a discard whose paths nobody can read reaches every foreign file: xargs, a variable, a substitution', async ($, on) => {
-  const { m, r, start, deny } = raw(on, $, false)
+  const { m, r, start, said } = raw(on, $, false)
   await start()
   m.refs.add('HEAD')
   m.dirty(r, ' M src/a.ts')
   m.put(`${r}/app/$id.tsx`, '')
   for (const c of ['git diff --name-only | xargs git checkout --', 'git diff --name-only | xargs git checkout', 'git diff --name-only | xargs git restore', 'git diff --name-only | xargs git stash push --',
     'ls | xargs -I{} git checkout -- {}', 'ls | xargs -I % git restore %', 'git checkout -- "$F"', 'git restore $(git diff --name-only)', 'git restore "$PWD/src/a.ts"', 'ls | xargs -n1 sh -c \'git checkout -- "$1"\' _']) {
-    expect(await deny(c), c).toContain('src/a.ts')
+    expect(await said(c), c).toContain('src/a.ts')
   }
-  for (const c of ['git restore other.ts', 'git restore "$PWD/other.ts"', "git restore 'app/$id.tsx'", 'git restore --source "$REV" other.ts', 'git log | xargs git show', 'git checkout "$BRANCH"', 'git add "$F"', 'git commit -m "$MSG"']) expect(await deny(c), c).toBeUndefined()
+  for (const c of ['git restore other.ts', 'git restore "$PWD/other.ts"', "git restore 'app/$id.tsx'", 'git restore --source "$REV" other.ts', 'git log | xargs git show', 'git checkout "$BRANCH"', 'git add "$F"', 'git commit -m "$MSG"']) expect(await said(c), c).toBeUndefined()
 })
 
 test('guard: a worktree added under a mktemp directory is this session\'s own', async ($, on) => {
@@ -3978,31 +3424,6 @@ test('guard: a worktree added under a mktemp directory is this session\'s own', 
   expect(await deny('git worktree remove --force /tmp/x1/wt')).toBeUndefined()
 })
 
-test('guard: an ignored directory is judged by the files under it; a repository in it stays, unless the clean is forced twice', async () => {
-  const { m, session } = machine()
-  const r = m.repo('/w/r')
-  const me = session('me')
-  m.put(`${r}/private/keys.json`, '')
-  m.advance(5)
-  await me.touch(r)
-  m.dirty(r, '!! private/')
-  await call(me, r, ['touch private/x'], () => { m.put(`${r}/private/x`, ''); m.dirTimes.set(`${r}/private`, m.clock) })
-  await me.edited(r, `${r}/private/note.md`)
-  for (const c of ['git clean -fdx', 'git clean -fdX', 'git stash -a']) expect((await me.before(r, c)).reason, c).toContain('private/keys.json')
-  expect((await me.before(r, 'git clean -fx')).decision, 'without -d the directory stays').toBe('allow')
-  m.status.set(r, ['!! .worktrees/'])
-  m.advance(5)
-  m.worktree(r, `${r}/.worktrees/p`, 'p')
-  m.put(`${r}/.worktrees/p/user.txt`, '')
-  m.advance(5)
-  for (const c of ['git clean -fdx', 'git stash -a']) expect((await me.before(r, c)).decision, c).toBe('allow')
-  for (const c of ['git clean -ffdx', 'git clean -f -f -d -x']) expect((await me.before(r, c)).decision, c).toBe('stop')
-  // Too many files to look at: not taken for this session's.
-  m.status.set(r, ['!! big/'])
-  await call(me, r, ['make'], () => { for (let i = 0; i <= 5000; i++) m.put(`${r}/big/${i}`, ''); m.dirTimes.set(`${r}/big`, m.clock) })
-  expect((await me.before(r, 'git clean -fdx')).reason).toContain('big/')
-})
-
 test('guard: clean -X with -e takes the ignored files and the names -e adds, and leaves what a ! pattern names', async () => {
   const { m, session } = machine()
   const r = m.repo('/w/r')
@@ -4016,11 +3437,11 @@ test('guard: clean -X with -e takes the ignored files and the names -e adds, and
 })
 
 test('guard: $PWD in a word is the directory the shell is in, whatever a -C before it says', async ($, on) => {
-  const { m, r, p, start, deny } = raw(on, $)
+  const { m, r, p, start, deny, said } = raw(on, $)
   await start()
   m.dirty(r, ' M a')
   sessionCwd = p
-  for (const x of ['$PWD', '${PWD}']) expect(await deny(`git -C /w/r -C "${x}" reset --hard`), x).toContain('cannot tell which checkout')
+  for (const x of ['$PWD', '${PWD}']) expect(await said(`git -C /w/r -C "${x}" reset --hard`), x).toContain('cannot tell which checkout')
   expect(await deny('git -C /w/r worktree remove --force "$PWD"'), 'not read as the main checkout').toBeUndefined()
 })
 
@@ -4043,78 +3464,8 @@ test('guard: the value of restore -s is no flag', async () => {
   await ready
   m.end(peer.pid)
   m.dirty(r, ' M g.txt')
-  for (const c of ['git restore -sRELEASE_1 g.txt', 'git restore -qsRELEASE_1 g.txt', 'git restore -s STAGE g.txt']) expect((await decide(r, c)).decision, c).toBe('stop')
+  for (const c of ['git restore -sRELEASE_1 g.txt', 'git restore -qsRELEASE_1 g.txt', 'git restore -s STAGE g.txt']) expect((await decide(r, c)).decision, c).toBe('note')
   expect((await decide(r, 'git restore -S -sRELEASE_W g.txt')).decision).toBe('allow')
-})
-
-test('guard: an edit over changes of the user or a peer does not make the file this session\'s to discard, until those are committed', async () => {
-  const { m, r, peer, me, ready } = world()
-  await ready
-  await me.touch(r)
-  const edit = async (s: Session, f: string) => { const e = { tool: 'Edit', cwd: r, path: `${r}/${f}` }; await s.check(e); await s.check({ phase: 'after', ...e }) }
-  // The user changed it after this session came.
-  m.dirty(r, ' M user.txt')
-  await edit(me, 'user.txt')
-  await edit(peer, 'peer.txt')
-  m.dirty(r, ' M peer.txt')
-  await edit(me, 'peer.txt')
-  await edit(me, 'mine.txt')
-  m.dirty(r, ' M mine.txt')
-  await edit(me, 'late.txt')
-  m.dirty(r, ' M late.txt')
-  await edit(peer, 'late.txt')
-  for (const f of ['user.txt', 'peer.txt', 'late.txt']) expect((await me.bash(r, `git checkout -- ${f}`)).decision, f).toBe('stop')
-  expect((await me.bash(r, 'git checkout -- mine.txt')).decision).toBe('allow')
-  expect((await me.bash(r, 'git commit -m m user.txt')).decision, 'a commit still takes an edited file').toBe('allow')
-  // Committed since: what each edits from here on is its own, and what the user then changes is not.
-  m.status.set(r, [])
-  await me.bash(r, 'git commit --allow-empty -m m')
-  await peer.bash(r, 'git commit --allow-empty -m m')
-  m.dirty(r, ' M mine.txt')
-  expect((await me.bash(r, 'git checkout -- mine.txt')).decision, 'an edit of before the commit owns nothing after it').toBe('stop')
-  m.status.set(r, [])
-  await edit(me, 'user.txt')
-  await edit(me, 'peer.txt')
-  m.dirty(r, ' M user.txt', ' M peer.txt')
-  for (const f of ['user.txt', 'peer.txt']) expect((await me.bash(r, `git checkout -- ${f}`)).decision, `own again: ${f}`).toBe('allow')
-})
-
-test('guard: staging or committing a foreign file stops only next to a peer awake in that checkout', async () => {
-  const { m, r, peer, me, ready } = world()
-  await ready
-  await me.touch(r)
-  m.end(peer.pid)
-  const elsewhere = new Session(m, m.spawn(), 'elsewhere')
-  await elsewhere.touch(m.worktree(r, '/w/wt', 'wt'))
-  m.dirty(r, ' M user.txt')
-  for (const c of ['git add -A', 'git commit -am m']) expect((await me.bash(r, c)).decision, `a peer in another worktree: ${c}`).toBe('note')
-  const here = new Session(m, m.spawn(), 'here')
-  await here.touch(r)
-  expect((await me.bash(r, 'git add -A')).decision, 'a peer here').toBe('stop')
-  m.advance(9 * 3600)
-  expect((await me.bash(r, 'git add -A')).decision, 'idle for 9 h').toBe('note')
-})
-
-test('guard: a repository made by a call from outside every repository is this session\'s; one it only finds is not', async () => {
-  const { m, session } = machine()
-  m.mkdir('/scratch')
-  const me = session('me')
-  const init = async (c: string, dir: string) => {
-    const v = await me.before('/scratch', c)
-    m.repo(`/scratch/${dir}`)
-    changeIn(m, `/scratch/${dir}`, 'b')
-    m.advance(0.0002)
-    await me.after('/scratch', [c], v.seen)
-    m.advance(5)
-  }
-  await init('git init t', 't')
-  expect((await me.bash('/scratch', 'rm -rf /scratch/t')).decision, 'its-own').toBe('allow')
-  expect((await me.bash('/scratch/t', 'git clean -fd')).decision, 'its-own-from-inside').toBe('allow')
-  m.advance(5)
-  m.repo('/scratch/user')
-  changeIn(m, '/scratch/user', 'u')
-  m.advance(5)
-  expect((await me.bash('/scratch', 'rm -rf /scratch/user')).decision, 'found').toBe('stop')
 })
 
 test('guard: git stash push takes only the paths it names, with -- or without', async () => {
@@ -4122,89 +3473,29 @@ test('guard: git stash push takes only the paths it names, with -- or without', 
   await ready
   m.end(peer.pid)
   m.dirty(r, ' M user.txt')
-  for (const words of [['git', 'stash', 'push', '-um', 'wip'], ['git', 'stash', 'push', '-qm', 'wip'], ['git', 'stash', '-um', 'wip']]) expect((await decide(r, { ...step(''), words })).decision, words.join(' ')).toBe('stop')
+  for (const words of [['git', 'stash', 'push', '-um', 'wip'], ['git', 'stash', 'push', '-qm', 'wip'], ['git', 'stash', '-um', 'wip']]) expect((await decide(r, { ...step(''), words })).decision, words.join(' ')).toBe('note')
   for (const words of [['git', 'stash', 'push', 'own.txt'], ['git', 'stash', 'push', '-m', 'user.txt', 'own.txt'], ['git', 'stash', 'push', '-u', '--', 'own.txt']]) {
     expect((await decide(r, { ...step(''), words })).decision, words.join(' ')).toBe('allow')
   }
-  for (const c of ['git stash', 'git stash push', 'git stash push user.txt', 'git stash push -m own.txt', 'git stash save own.txt', 'git stash -m own.txt', 'git stash push -m x .']) expect((await decide(r, c)).decision, c).toBe('stop')
-})
-
-test('guard: a stash round trip of the user\'s changes does not make them this session\'s', async () => {
-  const { m, session } = machine()
-  const r = m.repo('/w/r')
-  const me = session('me')
-  m.dirty(r, ' M user.txt')
-  await me.touch(r)
-  await me.edited(r, `${r}/own.txt`)
-  m.dirty(r, ' M own.txt')
-  m.advance(5)
-  const key = /CC_TUNER_ACK=([0-9a-f]{8})/.exec((await me.before(r, 'git stash')).reason!)![1]!
-  const v = await me.check({ tool: 'Bash', cwd: r, steps: [step('git stash')], acks: [key] })
-  m.refs.add('refs/stash')
-  m.held = ['user.txt', 'own.txt']
-  m.status.set(r, [])
-  await me.after(r, ['git stash'], v.seen)
-  m.advance(5)
-  await call(me, r, ['git pull --rebase'])
-  m.advance(5)
-  await call(me, r, ['git stash pop'], () => { m.refs.delete('refs/stash'); changeIn(m, r, 'user.txt', 'own.txt') })
-  m.advance(31 * 60)
-  expect((await me.before(r, 'git checkout -- user.txt')).decision, 'the user\'s').toBe('stop')
-  expect((await me.before(r, 'git checkout -- own.txt')).decision, 'its own').toBe('allow')
-})
-
-test('guard: its own edit stays its own after a commit that is taken back', async () => {
-  const { m, session } = machine()
-  const r = m.repo('/w/r')
-  const me = session('me')
-  await me.touch(r)
-  m.advance(5)
-  changeIn(m, r, 'own.txt')
-  await me.edited(r, `${r}/own.txt`)
-  m.advance(5)
-  await call(me, r, ['git commit -am m'], () => m.status.set(r, []))
-  m.advance(5)
-  await call(me, r, ['git reset --soft HEAD~1'], () => m.dirty(r, 'M  own.txt'))
-  for (const c of ['git stash', 'git reset --hard']) expect((await me.before(r, c)).decision, c).toBe('allow')
-})
-
-test('guard: what another session or the user changed counts only until it is committed', async () => {
-  const { m, session } = machine()
-  const r = m.repo('/w/r')
-  const old = session('old')
-  await old.touch(r)
-  await old.edited(r, `${r}/old.txt`)
-  m.end(old.pid)
-  // The user commits old.txt; user.txt is dirty when the next session comes.
-  m.dirty(r, ' M user.txt')
-  const me = session('me')
-  await me.touch(r)
-  const edit = async (f: string) => { const e = { tool: 'Edit', cwd: r, path: `${r}/${f}` }; await me.check(e); await me.check({ phase: 'after', ...e }) }
-  await edit('old.txt')
-  m.dirty(r, ' M old.txt')
-  expect((await me.before(r, 'git checkout -- old.txt')).decision, 'committed before it came').toBe('allow')
-  m.status.set(r, [])
-  await edit('user.txt')
-  m.dirty(r, ' M user.txt')
-  expect((await me.before(r, 'git checkout -- user.txt')).decision, 'committed by the user since').toBe('allow')
+  for (const c of ['git stash', 'git stash push', 'git stash push user.txt', 'git stash push -m own.txt', 'git stash save own.txt', 'git stash -m own.txt', 'git stash push -m x .']) expect((await decide(r, c)).decision, c).toBe('note')
 })
 
 test('guard: a path with brackets, a glob or braces reaches what it names, not the whole tree', async ($, on) => {
-  const { m, r, start, deny } = raw(on, $, false)
+  const { m, r, peer, start, said: note } = raw(on, $, false)
   await start()
   const page = 'app/[id]/page.tsx'
   for (const f of [page, 'src/b.txt', 'src/c.txt', 'user.txt']) m.put(`${r}/${f}`, '')
   m.dirty(r, ' M user.txt', ' M src/d.txt')
-  const note = async (command: string) => { const v = await $.tool.call({ tool: 'Bash', command }) as { deny?: string; context?: readonly string[] }; return v.deny ?? v.context?.join(' ') }
+  await peer.edited(r, `${r}/src/d.txt`)
   for (const c of [`git checkout -- '${page}'`, `git restore "${page}"`, 'git checkout -- src/*b.txt', 'git restore src/b.*', 'git checkout -- src/{b,c}.txt', 'git clean -f "app/[id]"', 'rm -rf "app/[id]"', `git add "${page}"`, 'git add src/b*.txt', `git commit -m x -- "${page}"`]) expect(await note(c), c).toBeUndefined()
   expect(await note('git add src/*.txt'), 'a glob that reaches one').toContain('stages src/d.txt')
   m.dirty(r, ` M ${page}`, ' M src/b.txt', '?? src/new.ts')
-  expect(await deny('rm -rf **/node_modules'), 'a ** that names none of them').toBeUndefined()
-  for (const [c, f] of [[`git checkout -- '${page}'`, page], ['git restore "app/[id]"', page], ['git checkout -- src/*.txt', 'src/b.txt'], ['git checkout -- "*.txt"', 'src/b.txt'], ['git checkout -- src/{b,c}.txt', 'src/b.txt'], ['git restore src/{a..c}.txt', 'src/b.txt'], ['git checkout -- src/**/*.txt', 'src/b.txt'], ['git clean -fd src/**/*.ts', 'src/new.ts'], ['rm -rf src/**/*.txt', 'src/b.txt'], ['rm -rf src/**', 'src/b.txt'], ['rm -rf ./**/page.tsx', page], ['git restore "s*"', 'src/b.txt'], ['rm -rf "app/[id]"', page]] as const) expect(await deny(c), c).toContain(f)
+  expect(await note('rm -rf **/node_modules'), 'a ** that names none of them').toBeUndefined()
+  for (const [c, f] of [[`git checkout -- '${page}'`, page], ['git restore "app/[id]"', page], ['git checkout -- src/*.txt', 'src/b.txt'], ['git checkout -- "*.txt"', 'src/b.txt'], ['git checkout -- src/{b,c}.txt', 'src/b.txt'], ['git restore src/{a..c}.txt', 'src/b.txt'], ['git checkout -- src/**/*.txt', 'src/b.txt'], ['git clean -fd src/**/*.ts', 'src/new.ts'], ['rm -rf src/**/*.txt', 'src/b.txt'], ['rm -rf src/**', 'src/b.txt'], ['rm -rf ./**/page.tsx', page], ['git restore "s*"', 'src/b.txt'], ['rm -rf "app/[id]"', page]] as const) expect(await note(c), c).toContain(f)
 })
 
 test('guard: a step in a directory its own call makes is not judged in the checkout around it', async ($, on) => {
-  const { m, r, start, deny } = raw(on, $)
+  const { m, r, start, deny, said } = raw(on, $)
   await start()
   const peer = new Session(m, m.spawn(), 'here')
   await peer.touch(r)
@@ -4213,7 +3504,7 @@ test('guard: a step in a directory its own call makes is not judged in the check
   // A directory made by mkdir alone is one of the checkout around it.
   for (const c of ['mkdir -p build && cd build && git checkout -- ..', 'mkdir -p out && cd out && git reset --hard', 'mkdir -p tmp && cd tmp && git stash']) expect(await deny(c), c).toContain('user.txt')
   // Not joined by &&, the step runs in the cwd when the cd fails.
-  expect(await deny('git worktree add .wt/f -b f\ncd .wt/f\ngit reset --hard')).toContain('user.txt')
+  expect(await said('git worktree add .wt/f -b f\ncd .wt/f\ngit reset --hard')).toContain('user.txt')
   m.mkdir(`${r}/sub`)
   expect(await deny('cd sub && git reset --hard')).toContain('user.txt')
 })
@@ -4229,12 +3520,12 @@ test('guard: removing a directory reaches the worktrees of its repository under 
   m.linked.set(r, [wt, `${r}/.worktrees/pruned`])
   expect((await me.before(r, 'rm -rf .worktrees')).decision, 'one that is gone').toBe('allow')
   m.dirty(wt, ' M user.txt')
-  for (const c of ['rm -rf .worktrees', 'rm -rf .worktrees/u', 'rm -rf .worktree*']) expect((await me.before(r, c)).reason, c).toContain(`user.txt in ${wt}`)
+  for (const c of ['rm -rf .worktrees', 'rm -rf .worktrees/u', 'rm -rf .worktree*']) expect((await me.before(r, c)).reason, c).toContain(`discards in ${wt} is saved as refs/cc-tuner/saved/`)
   expect((await me.before(r, 'rm -rf dist')).decision).toBe('allow')
   const beside = m.worktree(r, '/w/wts/v', 'v')
   m.linked.set(r, [beside])
   m.dirty(beside, ' M late.txt')
-  expect((await me.before(r, 'rm -rf ../wts')).reason, 'beside the checkout').toContain(`late.txt in ${beside}`)
+  expect((await me.before(r, 'rm -rf ../wts')).reason, 'beside the checkout').toContain(`discards in ${beside} is saved`)
   // A repository with no worktree is asked nothing.
   const alone = m.repo('/w/alone')
   await me.touch(alone)
@@ -4259,23 +3550,7 @@ test('guard: git rm -f discards what is changed in a file', async () => {
   await ready
   m.end(peer.pid)
   m.dirty(r, ' M user.txt')
-  for (const c of ['git rm -f user.txt', 'git rm -rfq .', 'git rm -rf src user.txt']) expect((await decide(r, c)).decision, c).toBe('stop')
+  for (const c of ['git rm -f user.txt', 'git rm -rfq .', 'git rm -rf src user.txt']) expect((await decide(r, c)).decision, c).toBe('note')
   for (const c of ['git rm user.txt', 'git rm -f other.txt', 'git rm -f --cached user.txt', 'git rm -rf src']) expect((await decide(r, c)).decision, c).toBe('allow')
 })
 
-test('guard: a stash entry left behind keeps only its own files unsettled', async () => {
-  const { m, session } = machine()
-  const r = m.repo('/w/r')
-  const me = session('me')
-  await me.touch(r)
-  await me.edited(r, `${r}/parked.txt`)
-  m.dirty(r, ' M parked.txt')
-  await call(me, r, ['git stash'], () => { m.refs.add('refs/stash'); m.held = ['parked.txt']; m.status.set(r, []) })
-  await me.edited(r, `${r}/a.txt`)
-  m.dirty(r, ' M a.txt')
-  await call(me, r, ['git commit -am mine'], () => m.status.set(r, []))
-  m.advance(5)
-  changeIn(m, r, 'a.txt')
-  m.advance(5)
-  for (const c of ['git checkout -- a.txt', 'git reset --hard']) expect((await me.before(r, c)).decision, `the user's change after the commit: ${c}`).toBe('stop')
-})
