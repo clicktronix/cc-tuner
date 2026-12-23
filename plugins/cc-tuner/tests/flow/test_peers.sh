@@ -242,6 +242,16 @@ equals "ordinary-discard-of-its-own-file-through-a-variable-runs" "b" "$(cat "$R
 equals "ordinary-discard-of-the-users-file-through-a-variable-stops" "user" "$(cat "$RS/a.txt")"
 equals "ordinary-rm-of-a-directory-with-a-users-file-stops" "n" "$(cat "$RS/notes/n" 2>/dev/null)"
 
+# A stash round trip leaves the user's change theirs, and an rm -rf of an ignored directory sees the worktree of theirs in it.
+RS="$(repo)"; printf '.wt/\n' > "$RS/.gitignore"; commit_file "$RS" a.txt a; ( cd "$RS" && git add .gitignore && git commit -q -m i && git worktree add -q .wt/u -b u ); printf 'user\n' > "$RS/a.txt"; echo n > "$RS/.wt/u/n"
+KS="$(python3 -c 'import sys, zlib; print("%08x" % zlib.crc32(("stash|" + sys.argv[1] + "|a.txt").encode()))' "$RS")"
+script "$(jq -nc --arg k "$KS" '{when: "", calls: [{name: "Bash", input: {command: ("CC_TUNER_ACK=" + $k + " git stash")}}, {name: "Bash", input: {command: "git stash pop"}},
+  {name: "Bash", input: {command: "git reset --hard"}}, {name: "Bash", input: {command: "rm -rf .wt"}}]}')"
+e2e "$RS" go
+check  "stash-round-trip-the-discard-stops" "would discard a.txt in" "$(cat "$W/api.log")"
+equals "stash-round-trip-keeps-the-users-change" "user" "$(cat "$RS/a.txt")"
+equals "rm-of-an-ignored-directory-keeps-the-users-worktree" "n" "$(cat "$RS/.wt/u/n" 2>/dev/null)"
+
 # A worktree the session added is its own to drop with its changes; one the user made between its calls is not.
 RS="$(repo)"; commit_file "$RS" a.txt a
 git -C "$RS" worktree add -q "$W/wt-user" -b user 2>/dev/null; echo user >> "$W/wt-user/a.txt"

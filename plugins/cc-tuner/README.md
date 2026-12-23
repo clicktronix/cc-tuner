@@ -214,14 +214,14 @@ Stops:
 
 - Next to a peer writing in the same checkout: a branch switch, `rebase`, `merge`, `pull`, `reset --keep`.
 - Losing files this session did not make, peer or not: `reset --hard`, `clean`, `restore`,
-  `checkout -- <path>`, `stash`, `rm -r` of a checkout or of a directory in one, `worktree remove`. `clean -x`,
+  `checkout -- <path>`, `stash`, `rm -f` by git, `rm -r` of a checkout or of a directory in one, `worktree remove`. `clean -x`,
   `clean -X` and `stash -a` lose ignored files too; an ignored directory of more than 5000 files counts as not this
   session's. An edit of a file the user or a peer changed first does not make it this session's to discard.
 - Next to a peer in the same checkout: staging or committing such files (`add -A`, `commit -a`), unless they changed during
   this session's own Bash calls while no call of the peer ran.
 - Commit, push or PR while HEAD is not the branch this session was last on or moved to; the ack makes HEAD that branch.
-- A peer's worktree removed, its remote branch deleted or force-pushed, its process killed, a stash entry not this
-  session's dropped.
+- A peer's worktree removed, its remote branch deleted or force-pushed, its process killed.
+- A stash entry this session did not make dropped, a peer or not.
 - A step that loses work in a directory the guard cannot read (`cd "$DIR"`, `git -C "$DIR"`), when a checkout it may
   mean holds such files: the cwd's, or one of its repository or product a session was in. `~`, `$HOME` and `$PWD` are read.
 - Bash stopping a shared resource another session uses: the agent can acknowledge that specific stop.
@@ -288,6 +288,8 @@ Known limits:
 - A directory or an operand named by a variable or a substitution can be a checkout no session of the product was in; a
   loss there is not seen.
 - A discard given `submodule.recurse` or `core.worktree` for itself (`git -c`) is judged as if it were not.
+- Popping a stash entry of the user's makes its files this session's.
+- What the user changes in a file after this session's edit goes with a discard of that file.
 - Liveness is cached for a minute; a session idle for 8 h blocks only through its uncommitted files. Past 500
   files already changed at a first touch, only edited files are a session's own.
 
