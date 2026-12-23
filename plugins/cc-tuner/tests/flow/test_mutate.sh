@@ -106,8 +106,9 @@ check "ledger-records-the-baseline"     "green before, red on the mutant, green 
 # --- the original survives a test command that sweeps temp space ----------------------------------
 # The first attempt to mutate this script with its own suite as the test command ended in RESTORE
 # FAILED and a dirty tree, because the backup was a mktemp file in $TMPDIR. Files only, at depth 1:
-# that is what a mktemp file is, and deleting the suite's own root would destroy the subject.
-OUT="$(run "$W/calc.py" "find \"\${TMPDIR:-/tmp}\" -maxdepth 1 -type f -name 'tmp.*' -delete 2>/dev/null; bash $W/check.sh" "$MUTATE_GUARD")"
+# that is what a mktemp file is. The sweep gets its own TMPDIR: the real one is shared by the machine.
+SWEEP="$(flow_workdir)"
+OUT="$(TMPDIR="$SWEEP" run "$W/calc.py" "find \"\${TMPDIR:-/tmp}\" -maxdepth 1 -type f -name 'tmp.*' -delete 2>/dev/null; bash $W/check.sh" "$MUTATE_GUARD")"
 check "sweeping-tmp-does-not-break-restore" "KILLED"  "$OUT"
 check "sweeping-tmp-restores-the-file"      "$BEFORE" "$(shasum -a 256 "$W/calc.py" | cut -d' ' -f1)"
 absent "no-backup-left-behind" "premutation" "$(ls -A "$W")"

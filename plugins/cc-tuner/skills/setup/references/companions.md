@@ -47,7 +47,7 @@ Each companion's state, decided in this order:
 1. `claude` is not on PATH (the desktop app or an IDE) → **no CLI**; see install step 1.
 2. `jq` is missing or `state` is `unknown` → **unknown**: "cannot tell what is installed", naming `jq`
    (<https://jqlang.github.io/jq/download/>) when that is the reason; see install step 1.
-3. `installed`, and an `update:` line names it → **outdated**; that line is the command. Without one → up to date.
+3. `installed`, and an `update:` line names it → **outdated**; those lines are the commands. Without one → up to date.
 4. `disabled` → **disabled**.
 5. `absent` → **absent**.
 
