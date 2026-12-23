@@ -110,11 +110,16 @@ OUT="$(run_with "$(rows "$(matt_root matt-old)" "$(codex_root codex-old old)")")
 case "$OUT" in *"MISSING: cc-codex-triage"*) pass "old-companion-is-missing" ;; *) fail "old-companion-is-missing ($OUT)" ;; esac
 case "$OUT" in *"update:"*"/plugin marketplace update cc-codex-triage"*"/plugin update cc-codex-triage@cc-codex-triage"*) pass "old-companion-names-the-update" ;; *) fail "old-companion-names-the-update ($OUT)" ;; esac
 case "$OUT" in *"&&"*) fail "update-commands-are-not-chained ($OUT)" ;; *) pass "update-commands-are-not-chained" ;; esac
+# companions.md detects an outdated companion with this grep: every update command line carries the label.
+n_upd="$(printf '%s\n' "$OUT" | grep -c '^  update: ')"
+[ "$n_upd" -eq 2 ] && pass "update-commands-each-carry-the-label" || fail "update-commands-each-carry-the-label ($n_upd: $OUT)"
 # The bridge has to carry everything delivery calls: begin --integration and --closing, check, renew --by and --rounds.
 for variant in noclosing nointegration norounds norenew; do
   OUT="$(run_with "$(rows "$M" "$(codex_root "codex-$variant" "$variant")")")"; rc=$?
   { [ "$rc" -eq 1 ] && case "$OUT" in *"MISSING: cc-codex-triage"*"/plugin update cc-codex-triage@cc-codex-triage"*) true ;; *) false ;; esac; } \
     && pass "bridge-without-$variant-is-missing" || fail "bridge-without-$variant-is-missing (rc=$rc $OUT)"
+  printf '%s\n' "$OUT" | grep -q '^  update: /plugin update cc-codex-triage@cc-codex-triage' \
+    && pass "bridge-without-$variant-is-found-by-the-update-grep" || fail "bridge-without-$variant-is-found-by-the-update-grep ($OUT)"
 done
 case "$OUT" in *"prereqs OK"*|*NOTE:*) fail "old-companion-neither-ok-nor-note ($OUT)" ;; *) pass "old-companion-neither-ok-nor-note" ;; esac
 
@@ -153,6 +158,8 @@ for sk in codebase-design diagnosing-bugs grilling; do
   OUT="$(run_with "$(rows "$(matt_root "matt-no-$sk" "$cat_dir/$sk")" "$C")")"; rc=$?
   { [ "$rc" -eq 1 ] && case "$OUT" in *"MISSING: mattpocock-skills $sk skill"*"/plugin update mattpocock-skills@mattpocock"*) true ;; *) false ;; esac; } \
     && pass "mp-$sk-missing-names-the-update" || fail "mp-$sk-missing-names-the-update (rc=$rc $OUT)"
+  printf '%s\n' "$OUT" | grep -q '^  update: /plugin update mattpocock-skills@mattpocock' \
+    && pass "mp-$sk-missing-is-found-by-the-update-grep" || fail "mp-$sk-missing-is-found-by-the-update-grep ($OUT)"
 done
 
 OUT="$(run_with "$(rows "$M" "$W/nope")")"

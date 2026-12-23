@@ -77,14 +77,9 @@ state_of() {
 }
 # update_of: the command that updates the installed copy, from its own marketplace.
 update_of() { printf '/plugin marketplace update %s\n/plugin update %s\n' "${FOUND_ID#*@}" "$FOUND_ID"; }
-# show <label> <commands>: one command stays on the label's line; several go one per line, because a
-# slash command takes the rest of its line as arguments and cannot be chained.
-show() {
-  case "$2" in
-    *$'\n'*) printf '  %s:\n' "$1"; printf '%s\n' "$2" | sed 's/^/    /' ;;
-    *) printf '  %s: %s\n' "$1" "$2" ;;
-  esac
-}
+# show <label> <commands>: one line per command, each starting with the label. A slash command takes the
+# rest of its line as arguments, so commands are never chained; callers grep for '^  <label>: '.
+show() { printf '%s\n' "$2" | sed "s/^/  $1: /"; }
 # fix_line <id>: the fix for a plugin that is not usable here, as the line printed under its MISSING --
 # `install:` or `enable:` with the command, or the conflict text when a same-named marketplace comes
 # from another repository (nothing to run, so no label).
