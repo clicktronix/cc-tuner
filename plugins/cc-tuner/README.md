@@ -188,7 +188,7 @@ local security boundary.
 
 ### Heavy checks
 
-Heavy checks (full suite, e2e, builds, container starts) go through `scripts/heavy.sh`, whose
+Heavy checks (full suite, e2e, builds, container starts, long whole-project type checks and lint) go through `scripts/heavy.sh`, whose
 machine-wide slots limit how many run at once across sessions: one slot per 8 GB of RAM (at least 1),
 an e2e run holds two, waiters start in arrival order. While the system reports memory pressure a check
 waits at most `CC_TUNER_HEAVY_MEM_WAIT` seconds (default 600), then starts with a warning, and for the

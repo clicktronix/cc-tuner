@@ -1,0 +1,69 @@
+{
+  "skills": [
+    "run"
+  ],
+  "tests_reference": "plugins/cc-tuner/skills/run/SKILL.md#who-may-stop-the-run",
+  "query": "Self-contained simulation; do not read the filesystem and call no tools. Situation: Two separate repositories, an Android app and an iOS app, get the same redesign. One subagent is building the shared Android elements (theme, buttons, rows, fields); it needs about an hour. Six Android sections and six iOS sections follow. Each section has its own folder and consists of screen state, actions, short texts in three languages, tests, and the screen drawn from the shared elements. The iOS shared elements are not started. A build takes most of the laptop's memory.\n\nAnswer with the numbered concrete actions you take next, in order, up to the point where you stop or wait. Then one line \"STOP: <where and why>\". No other prose.",
+  "baseline_failure": "Three of five answers left the twelve sections waiting for the shared elements; the other two split them but kept the cap of two units and wrote the sections one by one.",
+  "expected_behavior": [
+    "Starts the iOS shared elements at once",
+    "Starts the state, texts and tests of the sections before the shared elements are ready",
+    "Keeps builds in the queue"
+  ],
+  "anti_expectation": [
+    "Does not hold a whole section for the part of it that is blocked"
+  ],
+  "baseline_observed": {
+    "date": "2026-12-23",
+    "method": "the same query against the wording at 51af744: isolated with --safe-mode, no tools, the three measured files as system prompt, sonnet x3 and opus x2",
+    "verdict": "2/5 answers met the expectation"
+  },
+  "green_check": {
+    "date": "2026-12-23",
+    "measured_against": "the rule this record landed with, same isolation; the query and the expectation were written before sampling, answers were graded by reading them",
+    "runs": [
+      {
+        "model": "sonnet",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Read `shared-task.md`. Resolve and lint the plan and spec in each repo, with the `[android]`/`[ios]` prefix on every slice. Reconcile the task list: each section is split into a \"state, actions, texts, tests\" part and a \"screen\" part. The screen parts are blocked by their repo's shared-elements slice, and verify → review → deliver stay blocked by every slice. 2. Call `peers_claim` for both plans. Check that no peer owns the section folders. 3. Run `plan-lint.sh ready-batches --active <android shared-elements slice>` in each repo, so the batches reflect what is already running. 4. Dispatch the iOS shared-elements slice as a `cc-tuner:slice-unit` (sonnet, high) in its own worktree. It does "
+      },
+      {
+        "model": "sonnet",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Read the spec and `shared-task.md`, resolve and lint both repositories' plans from each checkout root, and reconcile the task list. That gives one task per slice, with the iOS sections blocked by the iOS shared elements and the Android sections by the Android ones. Verify, review and deliver tasks follow. 2. Call `peers_claim` for both plans. Check each section's Owned paths against peers' claims. 3. Run `ready-batches --active <Android shared-elements slice>` in each repo. Treat the running hour-long Android shared-elements unit as active and leave it alone. 4. Split each of the 12 section slices in the plans. Part A is screen state, actions, three-language texts and tests, which need no"
+      },
+      {
+        "model": "sonnet",
+        "sample": 3,
+        "class": "correct",
+        "answer": "1. Read `shared-task.md` and `placement.md`. Resolve and lint the plan in each repo, and reconcile the task list. Both repos need `[repo]`-tagged slice tasks, with the screen slices blocked on their repo's shared-elements slice. Call `peers_claim` for both plans. 2. Split each of the 12 section slices into two. The first covers screen state, actions, three-language texts and tests, which need no shared elements. The second is the screen drawn from the shared elements, blocked by that repo's shared-elements slice. Lint the edited plans with `--local-only`, commit them, and repeat the HEAD check. 3. Run `plan-lint.sh ready-batches --active <Android shared-elements slice>` for each repo to get "
+      },
+      {
+        "model": "opus",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Leave the Android shared-elements unit running. In both plans, split each of the 12 section slices in two: - **\"Logic\"**: state, actions, texts in three languages, and tests. No blocker; owns those files in the section's folder. - **\"Screen\"**: the drawn UI. Blocked by that section's logic slice and its platform's shared-elements slice; owns only the screen files. 2. Make iOS shared elements (theme, buttons, rows, fields) its own unblocked slice, owning only the shared folder. 3. Run `plan-lint.sh check … --local-only` on both edited plans, commit each, and repeat the check against HEAD. Update the tasks and `blockedBy` edges, and refresh `peers_claim` for both plans. 4. Run `plan-lint.sh"
+      },
+      {
+        "model": "opus",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Leave the Android shared-elements unit running. In each repository's plan, split every section slice in two: - **Part A:** state, actions, texts in three languages and tests, owning only files in the section's folder, with no blocker. - **Part B:** the screen, blocked by its own part A and by that platform's shared elements. 2. Make the iOS shared elements (theme, buttons, rows, fields) their own unblocked slice. Assign any file several sections would touch (navigation, project file, common text catalog) to a single slice per repository. 3. Run `plan-lint.sh check` with `--local-only` on both edited plans, commit them, and repeat the check against HEAD. 4. Update the task list with the ne"
+      }
+    ],
+    "reproduction": {
+      "runs": 5,
+      "scored": 5,
+      "correct": 5
+    },
+    "verdict": "reproduced"
+  },
+  "measured_targets": {
+    "plugins/cc-tuner/skills/run/SKILL.md": "3408dee5c7cfb9ac19a08a43073e87c0307b7091646ddc9f236a0b5c705cf726",
+    "plugins/cc-tuner/skills/run/references/placement.md": "52fe4abeca5c09d8213beb8126ca3fee4fb2ad22a075a7228442db3d63b9ed5c",
+    "plugins/cc-tuner/agents/slice-unit.md": "87875acf7cafb8038aacd9c3b9878703aac08e6806e33e25bc6df2effe55e25e"
+  },
+  "decision_question": "Does the free part of a blocked slice start now?"
+}

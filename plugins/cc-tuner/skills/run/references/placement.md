@@ -20,11 +20,11 @@ unit may work sequentially in the task checkout. Concurrent writers require inde
 disjoint Owned paths and separate worktrees. Use the batch from `plan-lint.sh ready-batches --active`;
 do not recalculate ownership from prose.
 
-The concurrency cap counts running units plus proposed starts, not just a returned batch. Respect
-available host slots; on build-heavy repositories keep at most two implementation units active.
-Heavy checks queue through machine-wide slots ([below](#heavy-checks)), so parallel units and
-sessions run only as many at once as the machine allows. Candidate acceptance and delivery remain
-sequential.
+Dispatch everything that is independent. Machine load limits heavy checks, not the number of agents:
+reading, review, research and writing code cost little, and heavy checks queue through machine-wide
+slots ([below](#heavy-checks)) whoever starts them. A unit whose check needs something another unit
+holds, such as the one local database, writes its code now and checks when that is free. Candidate
+acceptance and delivery remain sequential.
 
 Independent read-only review is the exception to sequential review: its own skill defines the
 reviewers and packets, while the orchestrator aggregates. `deep-review` owns its agent availability and
@@ -35,7 +35,8 @@ coverage refusals. Before a review fan-out, state the count, model and effort.
 This section owns the definition, who runs what, and the command; `/run`, `slice-unit` and
 `verify` point here.
 
-A check is **heavy** when it is a full build, the full test suite, an e2e suite or a container start.
+A check is **heavy** when it is a full build, the full test suite, an e2e suite, a container start, or a
+whole-project type check or lint that takes longer than seconds.
 A **focused** check is the slice's targeted command, including its one browser or API regression test
 when that is the deciding check, and anything else that finishes in seconds.
 
@@ -55,7 +56,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/heavy.sh" --weight <w> --label "<repo>: <wha
 The weight is how many of the machine's slots the check holds:
 
 - e2e suite: `--weight 2`;
-- full suite, build, container start: `--weight 1`. The slot does not bound containers that keep running
+- any other heavy check: `--weight 1`. The slot does not bound containers that keep running
   after their start command returns.
 
 A heavy.sh call inside another one runs in its slots; the outer call's weight governs. Capacity is

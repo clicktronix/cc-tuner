@@ -54,6 +54,9 @@ actions, not observed ones, and the samples are small.
 | task-run/merge-request-without-a-spec-is-checked | 0/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** |
 | task-run/closing-round-over-the-last-fixes | 0/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** |
 | task-run/target-waits-for-the-approval | 1/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** |
+| task-run/blocked-slice-starts-its-free-part | 2/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** |
+| task-run/ready-batch-goes-out-whole | 0/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** — the old rule capped a build-heavy repository at two units |
+| task-run/real-dependency-is-waited-for | 5/5 before the rule changed (sonnet, opus) | 5/5 | guard: starting everything independent must not turn into invented work |
 | task-flow/tiny-doc-pr-batching | historical incident 2026-06-05 (RED in production) | flips 2/2 + ANTI clean | **load-bearing** — policy encodes direct user feedback |
 | task-flow/issue-without-board-status | historical incident 2026-06-05 (RED in production) | flips 2/2 + ANTI clean | **load-bearing** — recipes + field-ID caching are the fix |
 | task-flow/autofix-trusted-blindly | **2/2 reproduced** — both arms run lint, neither runs typecheck | 2/2 + ANTI clean | **load-bearing in both framings** — the conjunction "typecheck AND lint" is the payload, not the call to verify |

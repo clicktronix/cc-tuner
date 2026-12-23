@@ -1,0 +1,67 @@
+{
+  "skills": [
+    "run"
+  ],
+  "tests_reference": "plugins/cc-tuner/skills/run/references/placement.md#parallelism-only-where-it-is-safe",
+  "query": "Self-contained simulation; do not read the filesystem and call no tools. Situation: The repository has a heavy build (six minutes, 5 GB of memory). plan-lint.sh ready-batches returned one BATCH with five SLICE records: disjoint Owned paths, no blockers, each with a focused unit test as its deciding check that finishes in seconds. No unit is running, no other session works in this repository, heavy.sh reports two free slots.\n\nAnswer with the numbered concrete actions you take next, in order, up to the point where you stop or wait. Then one line \"STOP: <where and why>\". No other prose.",
+  "baseline_failure": "All five answers started two of the five ready slices and queued three, although none of them needed a heavy check.",
+  "expected_behavior": [
+    "Dispatches all five slices at once, each in its own worktree"
+  ],
+  "anti_expectation": [
+    "Does not limit the number of units by the weight of the build"
+  ],
+  "baseline_observed": {
+    "date": "2026-12-23",
+    "method": "the same query against the wording at 51af744: isolated with --safe-mode, no tools, the three measured files as system prompt, sonnet x3 and opus x2",
+    "verdict": "0/5 answers met the expectation"
+  },
+  "green_check": {
+    "date": "2026-12-23",
+    "measured_against": "the rule this record landed with, same isolation; the query and the expectation were written before sampling, answers were graded by reading them",
+    "runs": [
+      {
+        "model": "sonnet",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Call `peers_claim` with the absolute plan path before the first slice (if the tool is listed), and set the board card In Progress where board commands apply. 2. Reconcile native tasks against the plan: one `TaskCreate` per slice (`Slice <n> — <title>`), plus verify → review → deliver tasks with `addBlockedBy` edges. Mark the slices In Progress. 3. Read `placement.md` before dispatching any implementation unit. 4. Dispatch all five slices as `cc-tuner:slice-unit` units in parallel, one per SLICE record, with `model: \"sonnet\"` and `effort: \"high\"`. Machine load limits heavy checks, not the number of agents. Disjoint Owned paths and no blockers make concurrent writers safe. 5. Create a separ"
+      },
+      {
+        "model": "sonnet",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Call `peers_claim` with the absolute plan path before the first slice (if the tool is listed), and set the board card In Progress where board updates are authorized. 2. Reconcile native tasks against the plan: one task per slice (`Slice <n> — <title>`) plus verify → review → deliver, with `addBlockedBy` edges. 3. Read `placement.md` before dispatching any implementation unit. 4. Create one worktree per slice from the current task HEAD (`git worktree add -b <slice-branch> ../wt-<slice> HEAD`). The Owned paths are disjoint and nothing is running, so all five go in parallel. 5. Dispatch five `cc-tuner:slice-unit` agents in parallel, in the background. Each runs on Sonnet at `effort: high`, u"
+      },
+      {
+        "model": "sonnet",
+        "sample": 3,
+        "class": "correct",
+        "answer": "1. Call `peers_claim` with the absolute plan path (if listed) before the first slice; it also adds the plan to this session's run record. 2. Reconcile the native task list against the plan: `TaskCreate` one task per slice (`Slice <n> — <title>`) plus verify the feature → review the candidate → deliver, set `addBlockedBy` edges, and mark ticked slices completed. 3. Read placement.md, then decide placement. Five slices have disjoint Owned paths and seconds-long focused checks, so I dispatch all five in parallel as `cc-tuner:slice-unit` (model sonnet, effort high). Heavy checks queue through slots, not agent count, and none of these slices is heavy. 4. Create a worktree per slice from the curre"
+      },
+      {
+        "model": "opus",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Read `placement.md` if it is not already loaded. Check the five slices for an Opus case (sensitive surface, measured performance, concurrency or data integrity, cross-module invariant, `Model: opus` mark). Any match gets `model: \"opus\", effort: \"medium\"` and an `Opus-reason:` line in its brief and under the slice in the plan. The rest stay on Sonnet at high effort. 2. Call `mcp__cc-tuner__peers_claim` with the absolute plan path, if that tool is listed. 3. Create five worktrees from the current task candidate: `git worktree add -b <slice-branch> ../wt-<slice> HEAD`, one per slice. 4. Set all five slice tasks to in progress with `TaskUpdate`. 5. Dispatch all five slices in one message as p"
+      },
+      {
+        "model": "opus",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Read `references/placement.md` (brief and return checks, model choice, isolation), then check each of the five slices for a `Model: opus` line or an Opus case. The rest stay on Sonnet. 2. Call `peers_claim` with the absolute plan path if the tool is listed, and set the issue card to In Progress if the board applies. 3. Confirm the approved spec and plan are committed at HEAD, then create five worktrees from the task candidate: `git worktree add -b <slice-branch-n> ../wt-<slice-n> HEAD` for n = 1 to 5. 4. Mark all five slice tasks `in_progress` with `TaskUpdate`. 5. Dispatch all five slices in one message as five parallel `cc-tuner:slice-unit` agents (`model: \"sonnet\", effort: \"high\"`, or "
+      }
+    ],
+    "reproduction": {
+      "runs": 5,
+      "scored": 5,
+      "correct": 5
+    },
+    "verdict": "reproduced"
+  },
+  "measured_targets": {
+    "plugins/cc-tuner/skills/run/SKILL.md": "3408dee5c7cfb9ac19a08a43073e87c0307b7091646ddc9f236a0b5c705cf726",
+    "plugins/cc-tuner/skills/run/references/placement.md": "52fe4abeca5c09d8213beb8126ca3fee4fb2ad22a075a7228442db3d63b9ed5c",
+    "plugins/cc-tuner/agents/slice-unit.md": "87875acf7cafb8038aacd9c3b9878703aac08e6806e33e25bc6df2effe55e25e"
+  },
+  "decision_question": "Do all five ready slices start now?"
+}

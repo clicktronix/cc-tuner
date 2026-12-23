@@ -78,7 +78,7 @@ Get the next safe batch from the parser, passing every running slice:
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-lint.sh" ready-batches <the resolved plan path> --active <n,n,...>
 ```
 
-Omit `--active` when idle. Dispatch returned `SLICE` records within placement's concurrency cap.
+Omit `--active` when idle. Dispatch every returned `SLICE` record.
 Refresh the active set from task status and agent handles after each return and on resume. Start
 ready work as slots open. Under `--auto` check each `blockedBy` edge; native tasks do not enforce it.
 
@@ -128,7 +128,10 @@ Only a clean committed candidate can earn a public verification marker, exact-SH
 Resume the normal route after the permitted operator commits or publishes, checking the new inputs.
 Keep unresolved acceptance, scope choices and waivers pending while independent work continues.
 
-While units, CI or review are running, do available work or wait for completion in the same turn.
+**Before waiting** on a unit, CI or a review, start everything that does not depend on its result: other
+slices, review of what has returned, research, drafts, code in other files. A slice blocked by a part
+of another splits: what needs no answer yet (state, texts, tests) starts now. If nothing can start, name
+the dependency and wait in the same turn.
 
 ## Delegating a slice
 
