@@ -223,7 +223,8 @@ git -C <checkout> restore --source=refs/cc-tuner/saved/<id> -- <file>
 ```
 
 A removed worktree comes back with `git worktree add`, a dropped stash entry with `git stash apply`. The same
-content keeps its ref for a day. A new save deletes refs older than 14 days and all but the newest 50. List them with
+content keeps its ref for a day. A new save deletes refs older than 14 days, all but the
+newest 50, and of those no note named (they end in `-own`) all but the newest 10. List them with
 `git for-each-ref refs/cc-tuner/saved`.
 
 Stops:
@@ -232,8 +233,8 @@ Stops:
   `pull`, `reset --keep`, and a step that takes changed files this session did not edit.
 - What cannot be saved: ignored files that `clean -x`, `clean -X` or `stash -a` would take (the stop names them
   and the `-e` that keeps them), more than 5000 files or 200 MB in one save, or a save that failed. Ignored
-  directories an install or a build brings back do not count: `node_modules`, `.venv`, `venv`, `__pycache__`,
-  `dist`, `build`, `target`, `coverage`, `.next`, `.turbo` and names that end in `cache`.
+  names that an install, a build, a tool or the system brings back do not count, such as `node_modules`, `dist`,
+  `.DS_Store`, `*.log` or a cache.
 - `rm -r` of a main checkout with uncommitted changes, since its `.git` goes too. A repository made after this
   session started is the session's own and goes without a stop.
 - A discard that recurses into submodules, which the guard does not inspect.
@@ -248,8 +249,8 @@ Notes:
 
 - A discard of files this session did not edit, and a stash entry that is dropped, cleared, or popped before a
   discard in the same command, with the saved ref.
-- A discard in a directory the guard cannot read (`cd "$DIR"`, `git -C "$DIR"`): all changed files of
-  every checkout it may mean are saved. Only what cannot be saved in the checkout of the current directory
+- A discard in a directory the guard cannot read (`cd "$DIR"`, `git -C "$DIR"`): the changed
+  files of every checkout it may mean are saved, untracked ones only for a `clean` or an `rm`. Only what cannot be saved in the checkout of the current directory
   stops. `~`, `$HOME` and `$PWD` are read.
 - `git stash` that takes files this session did not edit; the stash keeps them.
 - Staging or committing never stops. A file another live session edited, or one already changed when this session
@@ -315,7 +316,8 @@ Known limits:
   not looked into, and an unread directory can be a checkout no session of the product was in.
 - A `while` loop is read as one pass. When a command moves the stash more than once, or in a `for` loop, every
   stash entry is saved, and the note may name one that stayed.
-- `git checkout <name>` in an unread directory is taken for a branch switch, also when it names a file.
+- `git checkout <name>` in an unread directory is taken for a branch switch, unless it names a file at the top
+  of the current checkout and no branch has that name.
 - A discard given `submodule.recurse` or `core.worktree` for itself (`git -c`) is judged as if it were not.
 - What the user changes in a file after this session's edit is saved with a discard of that file, without a
   note.
