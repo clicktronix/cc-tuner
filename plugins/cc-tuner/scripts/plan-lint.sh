@@ -174,6 +174,8 @@ PLAN_EXPECTED_SPEC="$EXPECTED_SPEC" awk -v mode="$MODE" -v expected_branch="$EXP
     -v cadence_count="${CADENCE_COUNT:-0}" -v cadence="${CADENCE:-}" '
 BEGIN { expected_spec = ENVIRON["PLAN_EXPECTED_SPEC"] }
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+# A value that is wholly <...> is still the template text, not an answer.
+function ph(s) { return trim(s) ~ /^<[^<>]*>$/ }
 function literal_path(p) {
   if (p == "" || p == "<REPLACE_ME>" || p ~ /^\// || p ~ /\/\//) return 0
   if (p ~ /[[:cntrl:]*?{}]/) return 0
@@ -288,6 +290,7 @@ function reaches(from, target, blk, ex, path, depth,   m, parts, j, p) {
   seen[n] = 1
   order[++count] = n
   titles[n] = trim(title)
+  if (ph(title)) err[++e] = "slice " n " has a placeholder title: " trim(title)
   cur = n
   next
 }
@@ -319,6 +322,7 @@ cur != "" && $0 !~ /^[ \t]*(Owned paths|Deciding check|Delivers|Blocked[ \t]+by)
   k = $0; sub(/[ \t]*:.*$/, "", k); sub(/^[ \t]+/, "", k)
   v = $0; sub(/^[^:]*:[ \t]*/, "", v)
   if (trim(v) != "") has[cur, k] = 1
+  if (ph(v)) err[++e] = "slice " cur " has a placeholder \"" k "\": " trim(v)
   if (k == "Owned paths") {
     if (cur in owned) err[++e] = "slice " cur " has more than one \"Owned paths\" line"
     else owned[cur] = trim(v)
@@ -343,14 +347,6 @@ cur != "" && $0 !~ /^[ \t]*(Owned paths|Deciding check|Delivers|Blocked[ \t]+by)
   next
 }
 
-# A checkbox under another list marker is a near miss like the headings above: skipped, it would read a
-# slice with open boxes as done. A ticked one outside every slice hides no open work.
-/^[ \t]*([*+]|[0-9]+[.)])[ \t]+\[[ xX]\]([ \t]|$)/ {
-  if (cur == "" && $0 ~ /\[[xX]\]/) next
-  err[++e] = "line " NR ": \"" trim($0) "\" is not read as a criterion; write criteria as \"- [ ] ...\""
-  next
-}
-
 /^[ \t]*-[ \t]*\[[ xX]\]/ {
   # A checkbox outside a slice is the mistake that loses the graph: acceptance criteria read as
   # slices, and the restore comes back with no titles and no edges.
@@ -368,8 +364,18 @@ cur != "" && $0 !~ /^[ \t]*(Owned paths|Deciding check|Delivers|Blocked[ \t]+by)
   t = $0; sub(/^[ \t]*-[ \t]*\[[ xX]\][ \t]*/, "", t)
   ci[cur, ++cn[cur]] = trim(t)
   ct[cur, cn[cur]]   = ticked
+  if (ph(t)) err[++e] = "slice " cur " has a placeholder criterion: " trim(t)
   total[cur]++
   if (ticked) done[cur]++
+  next
+}
+
+# Any other box is a near miss like the headings above (another list marker, `- []`, `- [ x ]`):
+# skipped, it would read a slice with open boxes as done. A ticked one outside every slice hides no
+# open work.
+/^[ \t]*(-|[*+]|[0-9]+[.)])[ \t]+\[[ \txX]*\]([ \t]|$)/ {
+  if (cur == "" && $0 ~ /\[[xX]\]/) next
+  err[++e] = "line " NR ": \"" trim($0) "\" is not read as a criterion; write criteria as \"- [ ] ...\""
   next
 }
 
@@ -383,6 +389,8 @@ END {
     err[++e] = "plan needs one non-empty **Spec:** header before its slices"
   if ((mode == "check" || mode == "owned") && (branch_lines != 1 || plan_branch == ""))
     err[++e] = "plan needs one non-empty **Branch:** header before its slices"
+  if (ph(plan_spec)) err[++e] = "the **Spec:** header is still a placeholder: " plan_spec
+  if (ph(plan_branch)) err[++e] = "the **Branch:** header is still a placeholder: " plan_branch
   if (expected_spec != "" && plan_spec != expected_spec)
     err[++e] = "plan names spec \"" plan_spec "\", expected \"" expected_spec "\""
   if (expected_branch != "" && plan_branch != expected_branch)
