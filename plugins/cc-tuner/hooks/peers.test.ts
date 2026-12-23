@@ -4160,3 +4160,13 @@ test('the module reads a call\'s directories from the cwd it started in, also wh
   expect((await $.tool.call({ tool: 'Bash', command: 'cd .. && git switch -c feat' })).deny).toBeUndefined()
   expect((await $.tool.call({ tool: 'Bash', command: 'git commit -m m' })).deny).toBeUndefined()
 })
+
+test('guard: restore --staged only takes files out of the index, like reset -- <path>, unless --worktree is there too', async () => {
+  const { m, r, peer, ready, decide } = world()
+  await ready
+  m.dirty(r, 'M  b.ts')
+  for (const c of ['git restore --staged b.ts', 'git restore -S b.ts', 'git restore --staged .', 'git reset -- b.ts']) expect((await decide(r, c)).decision, c).toBe('allow')
+  expect((await decide(r, at(UNKNOWN, 'git restore --staged b.ts'))).decision, 'in a directory nobody can tell').not.toBe('stop')
+  m.end(peer.pid)
+  for (const c of ['git restore --staged --worktree b.ts', 'git restore -SW b.ts', 'git restore b.ts']) expect((await decide(r, c)).decision, c).toBe('stop')
+})

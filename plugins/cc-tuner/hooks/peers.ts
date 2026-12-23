@@ -327,7 +327,8 @@ function discards(w: readonly string[]): boolean {
   if (name === 'gh') return sub === 'pr' && a[0] === 'checkout' && has(a.slice(1), '--force', 'f')
   if (name !== 'git') return false
   switch (sub) {
-    case 'restore': return true
+    // Without --worktree, --staged only takes files out of the index.
+    case 'restore': return !has(a, '--staged', 'S') || has(a, '--worktree', 'W')
     case 'checkout': return a.includes('--') || has(a, '--force', 'f') || (!has(a, '--orphan', 'bB') && operands(a).length > 1)
     case 'switch': return has(a, '--force', 'f') || a.includes('--discard-changes')
     case 'reset': return a.includes('--hard')
@@ -1743,7 +1744,7 @@ class Guard {
       }
     } else if (sub === 'clean' && !has(a, '--dry-run', 'n')) {
       await this.lose(at, d, label, 'clean', 'delete', 'untracked', operands(a).length > 0 ? operands(a) : ['.'])
-    } else if (sub === 'restore') {
+    } else if (sub === 'restore' && discards(w)) {
       await this.recursing(at, label, 'restore', a)
       await this.lose(at, d, label, 'restore', 'overwrite', 'tracked', args(operands(a)))
     } else if (sub === 'commit') {
