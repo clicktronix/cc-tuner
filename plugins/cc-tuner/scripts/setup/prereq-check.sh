@@ -72,6 +72,9 @@ if [ "$ST" != installed ]; then
   fi
   fix_line "$MP"
   missing=1
+elif ! MP_GONE="$(bash "$COMPANION" missing-skills "$MP" "$PROJECT_ROOT")"; then
+  echo "MISSING: cannot tell which skills the installed mattpocock-skills carries; run this check again" >&2
+  missing=1
 else
   while IFS="$TAB" read -r skill purpose; do
     [ -n "$skill" ] || continue
@@ -79,7 +82,7 @@ else
     show update "$MP_UPDATE" >&2
     missing=1
   done <<EOF
-$(bash "$COMPANION" missing-skills "$MP" "$PROJECT_ROOT")
+$MP_GONE
 EOF
 fi
 

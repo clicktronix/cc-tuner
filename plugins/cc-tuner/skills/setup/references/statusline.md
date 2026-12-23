@@ -15,7 +15,7 @@ SRC="$PLUGIN/assets/statusline/statusline.sh"
 CONFIG_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 S="$CONFIG_DIR/settings.json"
 # A linked settings.json is patched where it points, so the link survives.
-[ ! -L "$S" ] || S="$(realpath "$S")" || { echo "ERROR: cannot resolve $S"; exit 1; }
+[ ! -L "$S" ] || S="$(realpath "$S")" || { echo "ERROR: cannot resolve $CONFIG_DIR/settings.json"; exit 1; }
 DEST="$CONFIG_DIR/cc-tuner-statusline.sh"
 command -v jq >/dev/null || { echo "ERROR: jq is required"; exit 1; }
 # Quote the path for the shell that executes statusLine.command.

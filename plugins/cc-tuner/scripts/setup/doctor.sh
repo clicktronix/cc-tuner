@@ -321,7 +321,9 @@ companion() {  # companion <id>
   local id="$1" what gone; what="$(needed_by "$1")"
   state_of "$id"
   case "$ST" in
-    installed) gone="$(bash "$COMPANION" missing-skills "$id" "$REPO_ROOT" 2>/dev/null | sed "s/$TAB.*//" | tr '\n' ' ')"
+    installed) if ! gone="$(bash "$COMPANION" missing-skills "$id" "$REPO_ROOT" 2>/dev/null)"; then
+                 warn "$id $FOUND — could not read which skills it carries; $what"; return; fi
+               gone="$(printf '%s' "$gone" | sed "s/$TAB.*//" | tr '\n' ' ')"
                if [ -z "$gone" ]; then ok "$id $FOUND — $what"
                else bad "$id $FOUND — lacks the skill(s) ${gone% }; $(update_text)"; fi ;;
     # Disabled is its own finding with its own command: `install` fails on a plugin that is there.

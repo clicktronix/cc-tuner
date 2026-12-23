@@ -386,6 +386,18 @@ OUT="$(run_on "$CODEX_BIN:$NOCODEX" "$TRIAGE_OFF")"; rc=$?
 case "$OUT" in *"/plugin enable cc-codex-triage@cc-codex-triage"*) pass "triage-disabled-gets-the-enable-hint" ;; *) fail "triage-disabled-gets-the-enable-hint ($OUT)" ;; esac
 case "$OUT" in *"/plugin install cc-codex-triage"*|*"marketplace add"*) fail "triage-disabled-no-install-hint ($OUT)" ;; *) pass "triage-disabled-no-install-hint" ;; esac
 
+# --- a plugin list that fails on a later call is "cannot tell", never "nothing missing" ------------------
+printf '%s' "$ONLY_MATT" > "$W/flaky.json"
+cat > "$W/flaky.sh" <<SH
+n=\$(cat "$W/flaky.n" 2>/dev/null || echo 0); n=\$((n + 1)); echo "\$n" > "$W/flaky.n"
+[ "\$n" -lt 3 ] || exit 1
+cat "$W/flaky.json"
+SH
+rm -f "$W/flaky.n"
+OUT="$(CC_TUNER_PLUGIN_LIST_CMD="bash $W/flaky.sh" CC_TUNER_MARKETPLACE_LIST_CMD="echo []" PATH="$NOCODEX" CLAUDE_PROJECT_DIR="$PROJECT" /bin/bash "$S" 2>&1)"; rc=$?
+{ [ "$rc" -eq 1 ] && case "$OUT" in *"cannot tell which skills"*) true ;; *) false ;; esac; } \
+  && pass "flaky-list-is-not-ok" || fail "flaky-list-is-not-ok (rc=$rc $OUT)"
+
 # --- a repository that declined Codex review ----------------------------------------------------------
 # companion.sh owns the record. With it, a missing or disabled bridge is a NOTE carrying the recorded
 # reason, even when codex is logged in, and a complete mattpocock-skills still passes.
