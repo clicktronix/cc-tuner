@@ -668,7 +668,7 @@ if grep -qF '**Merge authorization.**' "$RUN"; then
 else
   echo "PASS run-leaves-merge-authorization-to-delivery"
 fi
-need "delivery-rechecks-what-feedback-touched" 'your own observation' "$DELIVERY"
+need "delivery-rechecks-what-feedback-touched" 'record what you saw' "$DELIVERY"
 need "delivery-allows-a-risk-reviewer" 'add a reviewer briefed on that risk' "$DELIVERY"
 need "delivery-checks-mechanical-changes-itself" 'Your own check for a mechanical change' "$DELIVERY"
 need "run-fixes-outside-the-slices" 'a fix batch may change any file' "$RUN"
