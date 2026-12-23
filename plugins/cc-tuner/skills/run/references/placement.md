@@ -69,7 +69,8 @@ A check may also wait while the system reports memory pressure. Past the limit o
 starts anyway; the plugin README's Heavy checks section owns the limits and their variables. Carry
 into your report every output line that starts with `heavy.sh: started under memory pressure`,
 `heavy.sh: memory pressure not measured` or `heavy.sh: started without a slot`: a failure in that
-run may be the machine, not the code.
+run may be the machine, not the code. A line that starts with `heavy.sh: memory pressure warn` skipped no wait and
+needs no mention.
 heavy.sh's own failures exit 64; any other code is the command's.
 
 ## Brief and return

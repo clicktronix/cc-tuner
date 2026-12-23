@@ -266,9 +266,10 @@ Direct edits identify a writer. For Bash, the guard infers ownership from a file
 a saved command interval while no peer is writing. Once a peer has written in the checkout, that holds
 only for staging and committing, and only for a file no peer's call overlaps; a discard asks for direct
 edits. A deletion leaves nothing to lose, so while no peer writes in the checkout, one that came after the
-session did is not questioned, the user's own included; next to a peer it is this session's when its
-`rm`, `mv`, `git rm` or `git mv` named the file. A worktree is this session's from its birth when its own
-`git worktree add` made it; one a script made is not known, and removing it with changed files stops. An editor save or a peer's background task during a build can look like the
+session did is not questioned, the user's own included; next to a peer, or from before a resume, it is this
+session's when its `rm`, `mv`, `git rm` or `git mv` named the file or its directory. A worktree is this session's from its birth when its own
+`git worktree add` named it, at least by the end of the path. One a script made, or added as a bare `"$DIR"`,
+is judged from the first command run in it: removing it before that, with changed files, stops. An editor save or a peer's background task during a build can look like the
 build's edit, including after resume. Inspect the actual diff before discarding or staging it.
 
 For a Bash stop, the reason names the action and its `CC_TUNER_ACK=<key>`. The acknowledgement

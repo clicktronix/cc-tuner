@@ -1516,13 +1516,15 @@ test('guard: alone in a checkout, a deletion that came after the session did hol
   expect(v.decision, 'deleted-before-the-session').toBe('stop')
   expect(v.reason).toContain('docs/before.md')
   expect(v.reason).not.toContain('old.ts')
-  for (const [label, ...entries] of [['edited, staged, then deleted', 'MD k.ts'], ['added, then deleted', 'AD k.ts'], ['taken out of the index only', 'D  k.ts', '?? k.ts']] as const) {
+  for (const [label, ...entries] of [['edited, staged, then deleted', 'MD k.ts'], ['added, then deleted', 'AD k.ts'], ['taken out of the index only', 'D  k.ts', '?? k.ts'], ['taken out of the index only, and ignored', 'D  k.ts'], ['replaced by a directory', ' D k.ts', '?? k.ts/new.ts']] as const) {
     const { m: m2, session: s2 } = machine()
     const r2 = m2.repo('/w/r')
     const other = s2('me')
     await other.bash(r2, 'git status')
     m2.advance(5)
     m2.dirty(r2, ...entries)
+    if (label.startsWith('taken')) m2.put(`${r2}/k.ts`, 'x')
+    if (label.startsWith('replaced')) { m2.put(`${r2}/k.ts/new.ts`, 'x'); m2.dirTimes.set(`${r2}/k.ts`, m2.clock) }
     m2.advance(5)
     await call(other, r2, ['make gen'], () => changeIn(m2, r2, 'gen.ts'))
     m2.advance(5)
@@ -1544,13 +1546,18 @@ test('guard: next to another session a deletion is its own only when a step of i
   expect(v.decision, 'the-neighbours-deletion-stays-out-of-its-commit').toBe('stop')
   expect(v.reason).toContain('src/theirs.ts')
   expect(v.reason).not.toContain('gen.ts')
-  for (const [c, f] of [['rm src/a.ts', 'src/a.ts'], ['git rm src/b.ts', 'src/b.ts'], ['mv src/c.ts lib/c.ts', 'src/c.ts'], ['git mv src/d.ts lib/d.ts', 'src/d.ts'], ['rm -f ../r/src/e.ts', 'src/e.ts']] as const) {
+  for (const [c, f] of [['rm src/a.ts', 'src/a.ts'], ['git rm src/b.ts', 'src/b.ts'], ['mv src/c.ts lib/c.ts', 'src/c.ts'], ['git mv src/d.ts lib/d.ts', 'src/d.ts'], ['rm -f ../r/src/e.ts', 'src/e.ts'],
+    ['rm -rf src/old', 'src/old/f.ts'], ['git rm -r src/gone', 'src/gone/g.ts']] as const) {
     await call(me, r, [c], () => deleteIn(m, r, f))
     m.advance(5)
     expect((await me.bash(r, `git commit ${f} -m m`)).decision, `named-by-its-own-step: ${c}`).toBe('allow')
   }
-  await call(me, r, ['rm $OLD'], () => deleteIn(m, r, '$OLD'))
-  expect(m.rec('me').checkouts[r]!.gone, 'a-name-nobody-can-read-is-not-kept').not.toContain('$OLD')
+  await call(me, r, ['rm src/h.ts'], () => deleteIn(m, r, 'src/h.ts'))
+  m.advance(5)
+  expect((await me.bash(r, 'git add src/h.ts', then('git commit -m m'))).decision, 'staged-by-name-and-committed-in-one-command').toBe('allow')
+  m.put(`${r}/src/kept.ts`, 'x')
+  await call(me, r, ['rm $OLD', then('rm ', ';'), then('rm src/kept.ts', ';')], () => deleteIn(m, r, '$OLD'))
+  for (const f of ['$OLD', '', '.', 'src/kept.ts']) expect(m.rec('me').checkouts[r]!.gone, `not-kept-as-gone: ${f}`).not.toContain(f)
 })
 
 test('guard: many files changed by one call are its own, read a few hundred to a process', async () => {
@@ -1613,7 +1620,12 @@ test('guard: a worktree this session added is its own from its birth, however mu
   m.advance(5)
   await call(me, '/w/variable', ['make gen'], () => changeIn(m, '/w/variable', 'a.ts'))
   m.advance(5)
-  expect(await drop('/w/variable'), 'the-only-worktree-that-came-during-an-add-with-an-unread-name').toBe('allow')
+  expect(await drop('/w/variable'), 'an-unread-name-and-worked-in-since').toBe('allow')
+  for (const [c, top] of [['git worktree add "$ROOT"/trees/a', '/w/trees/a'], ['git worktree add ~/trees/b -b b', '/w/trees/b'], ['git worktree add /trees/c', '/w/tmp.1/trees/c']] as const) {
+    await call(me, r, [c.replaceAll('"', '')], () => { add(top); changeIn(m, top, 'a.ts') })
+    m.advance(5)
+    expect(await drop(top), `named-by-its-end: ${c}`).toBe('allow')
+  }
   m.advance(5)
   changeIn(m, '/w/variable', 'users.ts')
   m.advance(5)
@@ -1625,9 +1637,9 @@ test('guard: a worktree this session added is its own from its birth, however mu
   await call(me, r, ['git worktree add /w/mine'], () => { add('/w/mine'); add('/w/hotfix'); changeIn(m, '/w/hotfix', 'a.ts') })
   m.advance(5)
   expect(await drop('/w/hotfix'), 'made-by-the-user-during-its-own-add').toBe('stop')
-  await call(me, r, ['git worktree add $WT'], () => { add('/w/one'); add('/w/two'); changeIn(m, '/w/two', 'a.ts') })
+  await call(me, r, ['git worktree add $WT', then('make test', ';')], () => { add('/w/two'); changeIn(m, '/w/two', 'a.ts') })
   m.advance(5)
-  expect(await drop('/w/two'), 'two-came-and-one-was-added').toBe('stop')
+  expect(await drop('/w/two'), 'an-unread-name-proves-nothing').toBe('stop')
 
   for (const [c, label] of [['git worktree add /w/old', 'named'], ['git worktree add $WT', 'unread']] as const) {
     const q = m.repo(`/w/${label}`)
@@ -1729,6 +1741,50 @@ test('guard: the record of a neighbour that ended stays while a live session sha
   await me.bash(r, 'make x')
   const v = await me.bash(r, 'git add -A')
   expect([v.decision, v.reason?.includes('o.txt')], 'a-day-later').toEqual(['note', true])
+})
+
+test('guard: a neighbour that writes only from a directory nobody can read, or from outside every repository, is seen', async () => {
+  for (const [label, cwd] of [['in the checkout', '/w/r'], ['outside every repository', '/nowhere']] as const) {
+    const { m, session } = machine()
+    const r = m.repo('/w/r')
+    m.mkdir('/nowhere')
+    const [me, peer] = [session('me'), session('peer')]
+    await me.bash(r, 'git status')
+    if (cwd !== r) await call(peer, r, ['make gen'])
+    m.advance(5)
+    const mine = await me.before(r, 'make slow')
+    await call(peer, cwd, [at(UNKNOWN, 'make gen')], () => changeIn(m, r, 'o.txt'))
+    m.advance(1)
+    await me.after(r, ['make slow'], mine.seen)
+    m.advance(5)
+    expect((await me.bash(r, 'git commit o.txt -m m')).decision, `commit: ${label}`).toBe('stop')
+    expect((await me.bash(r, 'git reset --hard')).decision, `discard: ${label}`).toBe('stop')
+  }
+})
+
+test('guard: the record of a neighbour from before calls were kept counts as busy for an hour past its last write, not for good', async () => {
+  const { m, session } = machine()
+  const r = m.repo('/w/r')
+  const old = session('old')
+  await call(old, r, ['make gen'])
+  m.edit('old', x => { delete x.open })
+  m.advance(5)
+  const [me, peer] = [session('me'), session('peer')]
+  await me.bash(r, 'git status')
+  m.advance(5)
+  await call(peer, r, ['make gen'])
+  m.advance(5)
+  await call(me, r, ['prettier --write a.txt'], () => changeIn(m, r, 'a.txt'))
+  m.advance(5)
+  expect((await me.bash(r, 'git commit a.txt -m m')).decision, 'within-the-hour').toBe('stop')
+  m.advance(3600)
+  await call(me, r, ['prettier --write b.txt'], () => changeIn(m, r, 'b.txt'))
+  m.advance(5)
+  expect((await me.bash(r, 'git commit b.txt -m m')).decision, 'an-hour-later').toBe('note')
+  m.end(old.pid)
+  m.advance(25 * 3600)
+  await me.bash(r, 'make x')
+  expect(m.files.has(`${DIR}/old.json`), 'a-tombstone-that-wrote-only-before-the-session-came-goes').toBe(false)
 })
 
 test('guard: a writer mark is the time the call is let through, not the time its check began', async () => {
