@@ -30,7 +30,7 @@
 # parser quietly skips. `Blocked by: Slice 1` is read as `1`.
 # A slice ends at the next `#` or `##` heading: checkboxes under `## Deliver` or `## Follow-ups` are
 # that section's, not the last slice's, and `slices` reports the open ones as OPEN records. Fenced
-# code blocks are not parsed.
+# code blocks are not parsed, and one that is never closed is an error.
 # There is no status field: a slice is done when every one of its criteria is ticked. A second record
 # of the same fact is one that goes stale.
 #
@@ -228,6 +228,7 @@ function emit_open_slice(n,   b, m, parts, j) {
   if (kind == "~" || tail !~ /`/) {
     fence_kind = kind
     fence_width = width
+    fence_line = NR
     next
   }
 }
@@ -342,6 +343,13 @@ cur != "" && $0 !~ /^[ \t]*(Owned paths|Deciding check|Delivers|Blocked[ \t]+by)
   next
 }
 
+# A checkbox under another list marker is a near miss like the headings above: skipped, it would read a
+# slice with open boxes as done.
+/^[ \t]*([*+]|[0-9]+[.)])[ \t]+\[[ xX]\]([ \t]|$)/ {
+  err[++e] = "line " NR ": \"" trim($0) "\" is not read as a criterion; write criteria as \"- [ ] ...\""
+  next
+}
+
 /^[ \t]*-[ \t]*\[[ xX]\]/ {
   # A checkbox outside a slice is the mistake that loses the graph: acceptance criteria read as
   # slices, and the restore comes back with no titles and no edges.
@@ -365,6 +373,7 @@ cur != "" && $0 !~ /^[ \t]*(Owned paths|Deciding check|Delivers|Blocked[ \t]+by)
 }
 
 END {
+  if (fence_width) err[++e] = "code fence opened at line " fence_line " is never closed; everything after it was skipped"
   if (count == 0) err[++e] = "no slices found (expected headings like \"## Slice 1 — Title\")"
   # Header ownership is a delivery check. Read-only recovery must still understand plans written by
   # versions before these headers existed; `/run` always calls `check` before an executable mode.

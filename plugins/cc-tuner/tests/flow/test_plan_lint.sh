@@ -784,6 +784,47 @@ check  "fenced-example-is-valid"     "rc=0"    "$(lint check "$P")"
 equals "fenced-example-adds-nothing" "1 done"  "$(bash "$LINT" slices "$P" | awk -F'\t' '$1=="SLICE"{print $2, $3}')"
 equals "fenced-checkbox-is-not-a-criterion" "2" "$(bash "$LINT" slices "$P" | grep -c '^CRIT')"
 
+# A fence that is never closed hides every line after it, so a slice below it would vanish from the
+# graph while the check passed.
+P="$(plan unclosed "$SLICE_ONE"'
+```text
+an example that is never closed
+
+## Slice 2 — Hidden
+Blocked by: 1
+Owned paths: b/
+Deciding check: t
+Delivers: d
+
+- [ ] open work
+')"
+OUT="$(lint check "$P")"
+check "unclosed-fence-refused"      "code fence opened at line" "$OUT"
+check "unclosed-fence-says-skipped" "never closed"              "$OUT"
+check "unclosed-fence-rc1"          "rc=1"                      "$OUT"
+check "unclosed-fence-stops-slices" "refusing to parse"         "$(lint slices "$P")"
+P="$(plan closedlonger "$SLICE_ONE"'
+````text
+```
+still inside
+````
+')"
+check "longer-fence-closed-by-longer" "rc=0" "$(lint check "$P")"
+
+# A criterion written with another list marker is not a `- [ ]` line, and it was skipped without a word,
+# so a slice read as done while it still had open boxes.
+for marker in '*' '+' '1.' '2)'; do
+  P="$(plan marker "$SLICE_ONE"'
+'"$marker"' [ ] still open
+')"
+  OUT="$(lint check "$P")"
+  check "other-marker-refused ($marker)" 'write criteria as "- [ ] ..."' "$OUT"
+  check "other-marker-rc1 ($marker)"     "rc=1"                          "$OUT"
+done
+check "list-link-is-not-a-checkbox" "rc=0" "$(lint check "$(plan link "$SLICE_ONE"'
+* [x](https://example.com) a link
+')")"
+
 # --- a near miss names the grammar ---------------------------------------------------------------
 # `### Slice 1: Title` was skipped as an unknown line and the report was about its criteria:
 # "checkbox outside any slice", which names the symptom.
