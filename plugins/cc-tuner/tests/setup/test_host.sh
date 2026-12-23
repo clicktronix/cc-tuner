@@ -234,6 +234,10 @@ want "delivery-other-host-same-repository-over-two-protocols" other none origin 
 git -C "$REPO" remote set-url --push origin git@codeberg.example:acme/other.git
 run_host --delivery "$REPO"
 if [ "$RC" -eq 15 ]; then echo "PASS delivery-other-host-rejects-different-repository"; else echo "FAIL delivery-other-host-rejects-different-repository ($RC: $OUT)"; fails=1; fi
+mkrepo other-ports origin https://git.example:8443/acme/app.git
+git -C "$REPO" remote set-url --push origin https://git.example:9443/acme/app.git
+run_host --delivery "$REPO"
+if [ "$RC" -eq 15 ]; then echo "PASS delivery-other-host-rejects-different-web-ports"; else echo "FAIL delivery-other-host-rejects-different-web-ports ($RC: $OUT)"; fails=1; fi
 mkrepo other-paths origin /srv/git/a.git
 git -C "$REPO" remote set-url --push origin /srv/git/b.git
 run_host --delivery "$REPO"

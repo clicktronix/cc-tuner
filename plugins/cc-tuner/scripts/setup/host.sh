@@ -212,8 +212,6 @@ resolve_url() {
   PROJECT="${PROJECT%/}"; PROJECT="${PROJECT%.git}"
   case "$PROJECT" in *[!a-zA-Z0-9._/-]*) PROJECT="" ;; esac
   case "/$PROJECT/" in *//*|*/./*|*/../*) PROJECT="" ;; esac
-  # Another host has no forge project: its repository is the URL path, compared as it is.
-  SAME_PATH="$PROJECT"
   # A web port identifies a distinct service, while the forge CLI targets the login hostname.
   case "$scheme:$auth" in
     http:*:80|https:*:443|git:*:9418|ssh:*|git+ssh:*|ssh+git:*|:*) ;;
@@ -221,6 +219,8 @@ resolve_url() {
     http:*|https:*|git:*) ;;
     *) PROJECT="" ;;
   esac
+  # Another host has no forge project: its repository is the URL path, compared as it is.
+  SAME_PATH="$PROJECT"
   case "$C_HOST:$PROJECT" in
     github:*/*/*) PROJECT="" ;;
     github:*/*|gitlab:*/*) ;;
