@@ -5,25 +5,14 @@ request. One install, no per-project copies to drift.
 
 ## Skills
 
-Six skills: `spec`, `run` and `delivery` (below), `deep-review`, `verify` and `setup`. Since 0.29 these are no
-longer skills: `task-flow`, `agent-rules`, `statusline`, `claude-md-writer` (removed; their procedures
-are references of the skill that reads them, the statusline script an asset setup copies);
-`verify-feature` was renamed and no longer exists.
+Six skills: `setup`, `spec`, `run`, `verify`, `deep-review` and `delivery`.
 
-### Rule loading
+### Repository instructions
 
-`/cc-tuner:setup install agent-rules` adds a short loading instruction at the top of the root AGENTS.md
-(or AGENTS.override.md): read the repository's applicable rules before a review or change. Codex loads
-it. Claude Code loads it only where its [loading rules](https://code.claude.com/docs/en/memory#when-claude-code-reads-agentsmd) reach that file, never
-discovering AGENTS.override.md on its own; setup's parity node compares what each agent received. `/run` and deep-review read the block directly.
-`doctor` is read-only. Placement rules: the root README.
-
-### Instruction audit
-
-Setup's instruction-cleanup node audits `CLAUDE.md`, `AGENTS.md` and `.claude/rules/` with
-`skills/setup/references/instruction-audit.md` when they contradict each other or bury always-on rules,
-and writes the rebuilt files by `mattpocock-skills:writing-for-agents` when this session has it,
-otherwise by the audit alone.
+`/cc-tuner:setup install agent-rules` puts a short block at the top of the root `AGENTS.md` (or a non-empty
+`AGENTS.override.md`) that tells agents to read the repository's rules first.
+`/cc-tuner:setup install instructions` audits `CLAUDE.md`, `AGENTS.md` and `.claude/rules/` and proposes a rebuilt
+version. Details: [setup](skills/setup/SKILL.md#1-agent-rules-discovery), nodes 1 to 2.
 
 ### Statusline
 
@@ -112,11 +101,11 @@ actual packet coverage and size before dispatch. Seven lenses run; with shards, 
 lenses run per shard and Specification, Architecture and Blind spots each cover the whole candidate.
 Blind spots asks what the user and the spec did not consider (unwalked scenarios, business-logic
 holes, simpler alternatives); its findings are questions for the owner, never blockers. Architecture,
-Security and Blind spots run on Opus, the rest on Sonnet unless the packet is one of the Opus cases below. Past 19 lenses (four shards) the owner asks
+Security and Blind spots run on Opus, the rest on Sonnet unless
+[placement](skills/run/references/placement.md#agent-selection) puts the packet on Opus. Past 19 lenses (four shards) the owner asks
 the user whether to run them all, cut to the limit, or re-shard. The
 [deep-review procedure](skills/deep-review/SKILL.md) owns the accepted partition and the line printed
 before dispatch — lens count by model and effort.
-
 
 ### `verify`
 
@@ -141,30 +130,21 @@ allow. GitHub merges go through `scripts/merge.sh`; GitLab and local repositorie
 
 ## /spec and /run
 
-The task loop has two commands. `/cc-tuner:spec <issue | description>` does the discovery, creates the
-task branch, resolves open decisions, has a read-only Opus agent look for Blind spots in the draft (its
-questions go to the user), and confirms the contract and slices once. It saves the approved spec
-and plan, commits when authorized, and projects the plan into native tasks when available. The
-spec's `Prototype:` line shows the owner the feature before approval: a UI sketch on a
-`prototype/<name>` branch for a small feature with an interface, or `visual: <path>.html`, one page
-with the flow, module boundaries, data model and request sequence of a larger or code-only feature.
-`/cc-tuner:spec --groom <issue>` records decisions directly in the issue.
+`/cc-tuner:spec <issue | description>` reads the code, creates the task branch and interviews you about open
+decisions. A read-only Opus agent looks for Blind spots in the draft; its questions go to you. You approve the
+spec and its slices once. Before that you see the feature as a prototype on a `prototype/<name>` branch or as a
+visual spec, one HTML page, when the change calls for one. `/cc-tuner:spec --groom <issue>` only records decisions
+in the issue.
 
-`/cc-tuner:run [--auto | --local-only] <spec>` implements, verifies and reviews the task. It performs
-authorized commits, pushes and PR/MR writes. When commits are reserved for a person, it uses the
-files in the task checkout and hands over the diff and evidence. When publication alone is reserved,
-it can hand over a verified commit. Merge requires explicit authorization or requested `--auto`
-within the repository's permissions. GitHub merges go through `scripts/merge.sh`.
+`/cc-tuner:run [--auto | --local-only] <spec>` implements, verifies and reviews the task, then delivers it as far as
+you allow: [Merge authorization](skills/delivery/SKILL.md#merge-authorization) says what each request covers. When
+commits are reserved for a person, it works in the checkout and hands over the diff and evidence.
 
 Implementation units have a 300-turn cap and return unfinished work to the orchestrator. Deep-review
 lenses have read-only tools and a lens limit. The orchestrator may split and reassign
 slices while preserving scope and acceptance. See `skills/run/references/placement.md`.
-Unattended execution continues only while
-every gate is green, and never waives incomplete DoR, missing RED→GREEN evidence, failed tests, stale
-review, unresolved `[eyes]`, CI that ran and did not pass, or scope beyond the spec. Where a repository
-runs no CI at all, the spec says so in advance and a pull-request comment records what stood in for it
-for that commit; what a person approves is the **mode**, once, at spec time. After merge it reconciles
-only the task lifecycle; deploy, publish and migration remain forbidden.
+Unattended execution continues only while every gate is green, and never waives a missing or failed one. Deploy,
+publish and migration remain forbidden.
 
 Run progress lives in the saved plan file (its `- [x]` ticks) and in Claude Code's task list; there
 is no state file. The task list survives `/compact` and resume unchanged. A new session (`startup` or
@@ -174,11 +154,8 @@ is no state file. The task list survives `/compact` and resume unchanged. A new 
 One thing checks rather than advises. `scripts/merge.sh [--check-only] [--ci <mode>]
 [--review none:<reason>] <pr> <squash|merge> <candidate-sha> [review-thread]` re-reads the companion's exact-candidate approval, the public verdict,
 CI and the head SHA, refuses unless they agree at that commit, and pins the head with
-`--match-head-commit`. `--ci` says which checks answer for CI: GitHub's required ones by default
-(`required` does not look at optional checks, so require an optional check on the branch or declare
-`any` where it matters), every reported one with `any`, or none where the repository runs none, which
-needs a PR comment recording the local result for the same commit. No mode lets a check it reads fail;
-a skipped check does not count either way, and at least one must pass.
+`--match-head-commit`. `--ci` takes the spec's mode; [the CI policy](skills/run/references/local-ci.md)
+defines the modes. No mode lets a check it reads fail; a skipped check does not count either way, and at least one must pass.
 A pull request with neither a plan nor a named review is refused, drafts are refused until marked ready,
 and `--unmanaged` merges a pull request with no plan and no named review, without any check, when the user asks for exactly that.
 
@@ -188,7 +165,7 @@ local security boundary.
 
 ### Heavy checks
 
-Heavy checks (full suite, e2e, builds, container starts, long whole-project type checks and lint) go through `scripts/heavy.sh`, whose
+[Heavy checks](skills/run/references/placement.md#heavy-checks) go through `scripts/heavy.sh`, whose
 machine-wide slots limit how many run at once across sessions: one slot per 8 GB of RAM (at least 1),
 an e2e run holds two, waiters start in arrival order. While the system reports memory pressure a check
 waits at most `CC_TUNER_HEAVY_MEM_WAIT` seconds (default 600), then starts with a warning, and for the
@@ -196,9 +173,7 @@ next 600 s checks skip that wait. Under the `warn` level, which a laptop in dail
 waits only while another heavy check runs. `--log <file>` keeps the whole output and prints its end. A check waits for a slot at most `CC_TUNER_HEAVY_WAIT` seconds
 (default 1800), then starts without one, also with a warning. `CC_TUNER_HEAVY_SLOTS` overrides the
 slot count, in slots of weight; set it user-wide, since sessions with different values see different
-capacities. Who runs which check, and with what weight, is in `skills/run/references/placement.md`.
-When the full suite runs is `skills/run/SKILL.md`'s Test cadence up to the first review round, then
-`skills/delivery/SKILL.md`'s Checks between rounds.
+capacities.
 
 **The barriers.** Each `peers_claim` adds its plan to the session's run record, kept until
 `peers_release` with `run: true` or a `/clear`. While it is held, the mod refuses, for the orchestrator and every subagent:
@@ -219,7 +194,7 @@ During a run, a slice-unit that no other agent overlapped is noted on a later to
 
 `/spec` records the repository's `host:` (`github`, `gitlab`, `local` for no remote, or `other`), which
 `scripts/setup/host.sh` reads from the remote URL without a network call; `/run` checks it again. On GitHub
-delivery is `merge.sh`. On GitLab and with no remote, `/run` follows a delivery route shipped with the plugin
+delivery is `merge.sh`. On GitLab and with no remote, `delivery` follows a delivery route shipped with the plugin
 (`skills/run/references/route-<host>.md`), so a candidate cannot edit its own gate; on another host the
 route is the user's own description. The repository keeps only a short key block in
 `.claude/rules/sdlc.local.md`, written by `/cc-tuner:setup install delivery-route` and checked by
