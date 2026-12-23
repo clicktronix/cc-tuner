@@ -821,6 +821,15 @@ for marker in '*' '+' '1.' '2)'; do
   check "other-marker-refused ($marker)" 'write criteria as "- [ ] ..."' "$OUT"
   check "other-marker-rc1 ($marker)"     "rc=1"                          "$OUT"
 done
+# A ticked box outside every slice hides no open work; an open one there would be lost.
+check "ticked-other-marker-outside-a-slice-is-fine" "rc=0" "$(lint check "$(plan followticked "$SLICE_ONE"'
+## Follow-ups
+* [x] noted
+')")"
+check "open-other-marker-outside-a-slice-refused" 'write criteria as "- [ ] ..."' "$(lint check "$(plan followopen "$SLICE_ONE"'
+## Follow-ups
+* [ ] still to do
+')")"
 check "list-link-is-not-a-checkbox" "rc=0" "$(lint check "$(plan link "$SLICE_ONE"'
 * [x](https://example.com) a link
 ')")"

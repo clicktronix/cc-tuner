@@ -344,8 +344,9 @@ cur != "" && $0 !~ /^[ \t]*(Owned paths|Deciding check|Delivers|Blocked[ \t]+by)
 }
 
 # A checkbox under another list marker is a near miss like the headings above: skipped, it would read a
-# slice with open boxes as done.
+# slice with open boxes as done. A ticked one outside every slice hides no open work.
 /^[ \t]*([*+]|[0-9]+[.)])[ \t]+\[[ xX]\]([ \t]|$)/ {
+  if (cur == "" && $0 ~ /\[[xX]\]/) next
   err[++e] = "line " NR ": \"" trim($0) "\" is not read as a criterion; write criteria as \"- [ ] ...\""
   next
 }
