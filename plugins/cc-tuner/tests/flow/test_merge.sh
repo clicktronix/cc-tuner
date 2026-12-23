@@ -272,6 +272,8 @@ D="$(world "$PLAN_FILES" "$(review agent-bot "$OTHER_SHA" 2026-01-01T00:00:00Z "
 OUT="$(run "$D" 42 squash "$SHA")"
 check "unreviewed-head-refused" "has not been reviewed at this commit" "$OUT"
 check "unreviewed-head-rc1"     "rc=1"                                 "$OUT"
+absent "unreviewed-head-offers-no-approve" "cc-tuner-verdict: APPROVE" "$OUT"
+check "unreviewed-head-names-the-round" "finish-review.py" "$OUT"
 
 D="$(world "$PLAN_FILES" '[]' "$GREEN_CI")"
 OUT="$(run "$D" 42 squash "$SHA")"
@@ -424,7 +426,9 @@ DISSENT="$(review agent-bot "$SHA" 2026-01-01T05:00:00Z "Hold on — I found a r
 BOTH="$(printf '%s' "$APPROVED" | jq -c --argjson extra "$DISSENT" '. + $extra')"
 D="$(world "$PLAN_FILES" "$BOTH" "$GREEN_CI")"
 OUT="$(run "$D" 42 squash "$SHA")"
-check  "later-dissent-blocks"  "has not been reviewed at this commit" "$OUT"
+check  "later-dissent-blocks"  "is not a verdict: Hold on" "$OUT"
+absent "later-dissent-not-called-unreviewed" "has not been reviewed" "$OUT"
+absent "later-dissent-offers-no-approve" "cc-tuner-verdict: APPROVE" "$OUT"
 absent "later-dissent-no-merge" "MERGED"                              "$OUT"
 
 # An empty review is not a dissent. GitHub creates one for every reply in a review thread, so
@@ -462,7 +466,8 @@ absent "stale-sha-no-merge" "MERGED"          "$OUT"
 D="$(world "$NO_PLAN_FILES" '[]' '[]')"
 OUT="$(run_without_thread "$D" --unmanaged 42 squash "$SHA")"
 check "non-cc-tuner-pr-merges"   "MERGED pr merge 42 --repo github.com/example/origin --squash" "$OUT"
-check "non-cc-tuner-says-so"     "merged as --unmanaged"       "$OUT"
+check "non-cc-tuner-says-so"     "merging 42 as --unmanaged"   "$OUT"
+absent "non-cc-tuner-does-not-claim-merged" "merged as --unmanaged" "$OUT"
 check "non-cc-tuner-rc0"         "rc=0"                        "$OUT"
 # Still pinned. The head can move between reading the PR and merging it whether or not cc-tuner has
 # an opinion about the contents, and an earlier revision dropped the pin here -- with a test that
@@ -480,7 +485,7 @@ absent "check-only-out-of-scope-no-merge" "MERGED"          "$OUT"
 # must not be misdiagnosed as a valid marker carrying a non-approval.
 D="$(world "$PLAN_FILES" "$(review agent-bot "$SHA" 2026-01-01T00:00:00Z "cc-tuner-verdict: APPROVE abc1234")" "$GREEN_CI")"
 OUT="$(run "$D" 42 squash "$SHA")"
-check  "abbreviated-sha-refused"          "has not been reviewed at this commit" "$OUT"
+check  "abbreviated-sha-refused"          "is not a verdict: cc-tuner-verdict: APPROVE abc1234" "$OUT"
 absent "abbreviated-sha-not-misdiagnosed" "is not an approval"                  "$OUT"
 
 # `gh pr view --json files` is capped at 100. The checked path instead requires `--paginate` on the

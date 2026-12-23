@@ -120,7 +120,7 @@ if [ -n "$UNMANAGED" ]; then
   [ "$HAS_PLAN" = no ] && [ -z "$REVIEW_THREAD" ] && [ -z "$REVIEW_GIVEN" ] \
     || die "--unmanaged contradicts this call: $PR carries a plan file or a review was named, so it is a cc-tuner run — drop --unmanaged"
   [ -z "$CHECK_ONLY" ] || die "--check-only has nothing to check on an --unmanaged merge"
-  printf 'cc-tuner merge: %s merged as --unmanaged, without cc-tuner checks.\n' "$PR" >&2
+  printf 'cc-tuner merge: merging %s as --unmanaged, without cc-tuner checks.\n' "$PR" >&2
   exec "$GH" pr merge "$PR" --repo "$REPOSITORY" --"$STRATEGY" --match-head-commit "$HEAD_SHA"
 fi
 if [ "$HAS_PLAN" = no ] && [ -z "$REVIEW_THREAD" ] && [ -z "$REVIEW_GIVEN" ]; then
@@ -207,12 +207,13 @@ DECISION="$(printf '%s' "$TRUSTED" | jq -r --arg sha "$HEAD_SHA" --arg mode "$RE
       | {at: (.submittedAt // ""), line: (.body | first)} ]
   + [ .comments[] | {at: (.createdAt // ""), line: (.body | first)} | select((.line | verdict) or (.line | accepted)) ] )
   | sort_by(.at) | last | (.line // "")
-  | if verdict or accepted then . else "" end')"
+  | if verdict or accepted or . == "" then . else "review: " + . end')"
 case "$DECISION" in
   "cc-tuner-verdict: APPROVE $HEAD_SHA") ;;
   "cc-tuner-accepted: $HEAD_SHA "*)
     printf 'cc-tuner merge: no approval at %s; merging on a decision recorded by %s: %s\n' "$HEAD_SHA" "$ME" "${DECISION#cc-tuner-accepted: $HEAD_SHA }" >&2 ;;
-  "") die "no cc-tuner verdict from $ME on $HEAD_SHA — the candidate has not been reviewed at this commit. Publish the verdict: $GH pr review $PR --repo $REPOSITORY --comment --body \"cc-tuner-verdict: APPROVE $HEAD_SHA\"" ;;
+  "") die "no cc-tuner verdict from $ME on $HEAD_SHA — the candidate has not been reviewed at this commit. Finish the review round, then publish its verdict with finish-review.py (delivery skill); an incomplete round has no verdict to publish" ;;
+  "review: "*) die "no cc-tuner verdict from $ME on $HEAD_SHA — the latest review at this commit is not a verdict: ${DECISION#review: }. Resolve it, then judge the candidate again" ;;
   *)  die "the latest cc-tuner verdict on $HEAD_SHA is not an approval: $DECISION (a user's decision to merge anyway is --review none:<reason> plus a later PR comment: cc-tuner-accepted: $HEAD_SHA <who, and what they accepted>)" ;;
 esac
 
