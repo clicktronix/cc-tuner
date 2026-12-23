@@ -29,7 +29,7 @@
 #             rebuilt in a same-directory temp and moved over the original (mode kept), and the result is
 #             run through `check` before success is claimed. Prints one word: written | replaced |
 #             unchanged. A malformed existing block (marker counts differ, more than one block, closing
-#             before opening) is refused with exit 3 and nothing is touched. Exit 1 on an operational
+#             before opening) or a symlinked file is refused with exit 3 and nothing is touched. Exit 1 on an operational
 #             failure, 2 on a usage error.
 # check       reads <repo-root>/.claude/rules/sdlc.local.md (CRLF tolerated) and prints ONE line,
 #             stable for callers, with the exit code beside it:
@@ -145,6 +145,7 @@ cmd_write() {
   esac
   [ -n "$file" ] || usage
   [ -f "$file" ] || fail "$file does not exist: run the SDLC rule node first" 2
+  [ ! -L "$file" ] || fail "$file is a symlink; writing would replace the link and leave its target without the block. Add the block to the target by hand, nothing was changed" 3
   if [ "$host" = other ]; then
     [ -n "$body" ] && [ -f "$body" ] && grep -q '[^[:space:]]' "$body" \
       || fail "host other needs a non-empty description file (how a candidate is opened, recorded, checked and merged); nothing was written" 2

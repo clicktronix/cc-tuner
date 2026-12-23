@@ -219,6 +219,12 @@ eq "write-into-a-missing-file-is-refused" 2 "$(rc_of bash "$ROUTE" write local "
 ERR="$(bash "$ROUTE" write local "$R/.claude/rules/nope.md" 2>&1 >/dev/null)"
 has "missing-file-refusal-names-the-node" "SDLC rule node" "$ERR"
 eq "no-file-was-created-by-a-refused-write" "sdlc.local.md" "$(ls -A "$R/.claude/rules")"
+fresh; mv "$F" "$T/shared.md"; ln -s "$T/shared.md" "$F"; cp "$T/shared.md" "$T/shared.before"
+eq "write-into-a-symlink-is-refused" 3 "$(rc_of bash "$ROUTE" write local "$F")"
+ERR="$(bash "$ROUTE" write local "$F" 2>&1 >/dev/null)"
+has "symlink-refusal-names-the-symlink" "symlink" "$ERR"
+if [ -L "$F" ]; then pass "refused-write-keeps-the-symlink"; else fail "refused-write-keeps-the-symlink"; fi
+same_file "refused-write-leaves-the-symlink-target-untouched" "$T/shared.before" "$T/shared.md"
 
 # --- the route texts: record lines are the forms merge.sh accepts, and the commands keep them literal ---
 # The routes are /run references read from the plugin (skills/run/references/route-<host>.md). Outside
