@@ -43,6 +43,8 @@ export const UNKNOWN = '\0'
 // The arguments xargs adds to a command, as a word of the step.
 export const ADDED = '$@'
 export const GLOB = /[*?[{]/
+// In a step's directory: the top of the checkout of what comes before it.
+export const TOP = '$(git rev-parse --show-toplevel)'
 // op joins a step to the one before it: `&&`, `||`, `;` or `|`, empty for the first.
 // config: git configuration the step gives itself; place: what points its git at another repository or index.
 // assumed: `dir` holds only if a `cd` the step does not wait on succeeded; outputs: the files its redirections write,
@@ -281,9 +283,9 @@ const expands = (x: string) => /^~|\$/.test(x)
 function pattern(path: string): RegExp | undefined {
   // A `..` takes back what came before it.
   const x = (expands(path) ? path.replace(/^.*\/\.\.(?=\/|$)/, '$()') : path).replace(/\/+$/, '')
-  if (!/\w/.test(x.replace(/\$\{[^}]*\}|\$\w+|\$\(\)|^~[^/]*/g, ''))) return undefined
+  if (!/\w/.test(x.replace(/\$\{[^}]*\}|\$\w+|\$\([^)]*\)|^~[^/]*/g, ''))) return undefined
   const literal = (s: string) => s.replace(/[^\w/]/g, '\\$&')
-  const token = /(\$\{[^}]*\}|\$\w+|\$\(\)|\$@|^~[^/]*)|\{([^{}]*,[^{}]*)\}|(\*|\[[^\]]*\]|\?)|([^])/g
+  const token = /(\$\{[^}]*\}|\$\w+|\$\([^)]*\)|\$@|^~[^/]*)|\{([^{}]*,[^{}]*)\}|(\*|\[[^\]]*\]|\?)|([^])/g
   return new RegExp(`^${x.replace(token, (_, any?: string, either?: string, some?: string, c?: string, i = 0) => (any ? '.*' : either ? `(?:${either.split(',').map(literal).join('|')})`
     // A glob leaves out the names that start with a dot.
     : some ? `${x[i - 1] === '/' ? '(?!\\.)' : ''}[^/]${some === '*' ? '*' : ''}` : literal(c!)))}$`)
@@ -1359,7 +1361,8 @@ export class Peers {
     const plan: Planned[] = []
     if (ev.phase !== 'start' && ev.tool === 'Bash') {
       for (const st of ev.steps ?? [{} as Partial<Step>]) {
-        const d = join(ev.cwd, st.dir === UNKNOWN ? '' : st.dir ?? '')
+        const [from, under] = (st.dir === UNKNOWN ? '' : st.dir ?? '').split(TOP) as [string, string?]
+        const d = join(under === undefined ? ev.cwd : (await this.where(join(ev.cwd, from)))?.[0] ?? ev.cwd, under === undefined ? from : `.${under}`)
         // Why the step's directory is unknown, if it is: a `cd` nobody can read, or one assumed to have worked whose
         // directory is not there.
         const lost = (st.place ?? []).length > 0 ? `git is pointed elsewhere (${listing(st.place!)})`

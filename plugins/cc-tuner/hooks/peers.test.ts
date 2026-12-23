@@ -4172,13 +4172,13 @@ test('guard: restore --staged only takes files out of the index, like reset -- <
 })
 
 // Raw commands through the adapter, in /w/r beside a worktree /home/u/wt/p; answers the reason of a stop, or undefined.
-function raw(on: On, $: { tool: { call: (e: { tool: 'Bash'; command: string }) => Promise<{ deny?: string }> } }, live = true) {
+function raw(on: On, $: { tool: { call: (e: { tool: 'Bash'; command: string }) => Promise<{ deny?: string }> } }, live = true, effect?: (m: Machine, command: string) => void) {
   const { m, session } = machine()
   const r = m.repo('/w/r')
   const p = m.worktree(r, '/home/u/wt/p', 'p')
   const peer = session('peer')
   const start = async () => { await peer.touch(p); await peer.edited(p, `${p}/f`); m.dirty(p, ' M f'); if (!live) m.end(peer.pid) }
-  engine(on, m, m.spawn())
+  engine(on, m, m.spawn(), command => effect?.(m, command))
   envMore = { HOME: '/home/u' }
   const deny = async (command: string) => (await $.tool.call({ tool: 'Bash', command })).deny
   return { m, r, p, peer, start, deny }
@@ -4246,7 +4246,7 @@ test('guard: the directory of git -C and env -C is read as that of a cd: expande
   for (const c of ['git -C ~/wt/p reset --hard', 'git -C "$HOME/wt/p" reset --hard', 'env -C ~/wt/p git reset --hard', 'WT=~/wt/p; git -C "$WT" reset --hard', 'WT=$HOME/wt; cd "${WT}/p" && git reset --hard']) {
     expect(await deny(c), c).toContain('would discard f in /home/u/wt/p')
   }
-  for (const c of ['git -C "$WT" reset --hard', 'git -C $(pwd)/../p reset --hard', 'for w in a b; do git -C "$w" clean -fd; done', 'env -C "$WT" git reset --hard', 'git -C ~/wt/* reset --hard', 'cd ~/wt/* && git reset --hard', 'W=a; for W in b c; do git -C "$W" reset --hard; done']) {
+  for (const c of ['git -C "$WT" reset --hard', 'git -C $(dirname x)/../p reset --hard', 'for w in a b; do git -C "$w" clean -fd; done', 'env -C "$WT" git reset --hard', 'git -C ~/wt/* reset --hard', 'cd ~/wt/* && git reset --hard', 'W=a; for W in b c; do git -C "$W" reset --hard; done']) {
     expect(await deny(c), c).toContain('cannot tell which checkout')
   }
   for (const c of ['git -C "$WT" status', 'git -C ~/wt/p log', 'T=$(mktemp -d); git -C "$T" init; git -C "$T" commit -m x; cd "$T"; git clean -fd']) expect(await deny(c), c).toBeUndefined()
@@ -4258,7 +4258,7 @@ test('guard: a removal reads its operands as the shell expands them, and one nob
   for (const c of ['rm -rf ~/wt/p', 'rm -rf "$HOME/wt/p"', 'rm -rf /home/u/wt/*', 'rm -rf ~/wt/{p,q}', 'rm -rf ~/w*', 'rm -rf "$ROOT/wt/p"', 'rm -rf $(dirname x)/wt/p', 'rm -rf /home/$USER/wt/p', 'P=~/wt/p; rm -rf "$P"', 'git worktree remove --force ~/wt/p', 'rm -rf "$ROOT/wt/p/"', 'git worktree remove --force "$ROOT"/wt/p']) {
     expect(await deny(c), c).toContain(`where pid ${peer.pid} on p works`)
   }
-  for (const c of ['rm -rf "$D"', 'rm -rf $(cat list)', 'git worktree remove "$D"', 'cat list | xargs rm -rf']) expect(await deny(c), c).toContain('cannot tell what')
+  for (const c of ['rm -rf "$D"', 'rm -rf $(cat list)', 'git worktree remove "$D"', 'cat list | xargs rm -rf', 'A=$(cat list) B=$(mktemp -d); rm -rf "$A"', 'git -C /w/r worktree remove --force "$PWD"']) expect(await deny(c), c).toContain('cannot tell what')
   for (const c of ['rm -rf dist/*', 'rm -rf /home/u/other/*', 'rm -rf ~/wt/q', 'rm -rf "$ROOT/dist"', 'T=$(mktemp -d); rm -rf "$T"', 'T="$(mktemp -d)" && rm -rf "$T/x"']) expect(await deny(c), c).toBeUndefined()
   // A glob reaches the files inside a directory too.
   await peer.edited(r, `${r}/src/a.ts`)
@@ -4285,4 +4285,41 @@ test('guard: a discard whose paths nobody can read reaches every foreign file: x
     expect(await deny(c), c).toContain('src/a.ts')
   }
   for (const c of ['git restore other.ts', 'git restore "$PWD/other.ts"', "git restore 'app/$id.tsx'", 'git restore --source "$REV" other.ts', 'git log | xargs git show', 'git checkout "$BRANCH"', 'git add "$F"', 'git commit -m "$MSG"']) expect(await deny(c), c).toBeUndefined()
+})
+
+test('guard: a variable is read only when its one assignment surely ran', async ($, on) => {
+  const { m, r, deny } = raw(on, $, false)
+  m.dirty(r, '?? user.txt')
+  for (const c of ['[ -d /wt/a ] && W=/wt/a; cd "$W" && git clean -fd', '[ -z "$W" ] && W=/wt/a; git -C "$W" clean -fd', 'if x\nthen\nW=/wt/a\nfi\ncd "$W" && git clean -fd', '(W=/wt/a); cd "$W" && git clean -fd', '[ x ] && T=$(mktemp -d); cd "$T" && git clean -fd']) {
+    expect(await deny(c.replaceAll('\\n', '\n')), c).toContain('cannot tell which checkout')
+  }
+})
+
+test('guard: a worktree added under a mktemp directory is this session\'s own', async ($, on) => {
+  const { deny } = raw(on, $, false, (m, command) => {
+    if (!command.includes('worktree add')) return
+    // The module runs on the real clock.
+    m.clock = Date.now()
+    m.worktree('/w/r', '/tmp/x1/wt', 'wt')
+    m.linked.set('/w/r', ['/tmp/x1/wt'])
+    m.put('/tmp/x1/wt/patch.ts', '')
+    m.dirty('/tmp/x1/wt', '?? patch.ts')
+  })
+  expect(await deny('git status')).toBeUndefined()
+  expect(await deny('T=$(mktemp -d); git worktree add "$T/wt" HEAD && cp patch.ts "$T/wt/"')).toBeUndefined()
+  expect(await deny('git worktree remove --force /tmp/x1/wt')).toBeUndefined()
+})
+
+test('guard: the directory a call starts in and the top of its checkout are read from $(pwd) and git rev-parse --show-toplevel', async ($, on) => {
+  const { m, r, p, start, deny } = raw(on, $)
+  await start()
+  m.mkdir(`${r}/sub`)
+  sessionCwd = `${r}/sub`
+  const top = '$(git rev-parse --show-toplevel)'
+  for (const c of ['git -C "$(pwd)" stash', `git -C "${top}" stash`, `cd "${top}" && git clean -fd`, `cd ${top}; git add -A && git commit -m x`, 'cd "$(pwd)" && git reset --hard', 'cd `pwd` && git clean -fd']) expect(await deny(c), c).toBeUndefined()
+  m.dirty(r, '?? user.txt')
+  for (const c of [`cd "${top}" && git clean -fd`, `git -C "${top}" clean -fd`, `cd "${top}"; git clean -fd`, `cd "${top}/sub" && git clean -fd ..`]) expect(await deny(c), c).toContain('would delete user.txt')
+  expect(await deny(`rm -rf "${top}/dist"`)).toBeUndefined()
+  sessionCwd = p
+  for (const x of ['$PWD', '${PWD}', '$(pwd)', top]) expect(await deny(`git -C /w/r -C "${x}" reset --hard`), 'the shell expands it before -C moves').toContain('cannot tell which checkout')
 })
