@@ -211,7 +211,7 @@ repository, or of repositories sharing a `product` key, are peers. Before each t
 notes (the call runs) or stops, naming what is at stake, the safe way and the ack.
 
 **What a command discards is saved first.** Git does not record who changed a file, so the guard does not guess.
-Before a step that loses uncommitted files (`reset --hard`, a `checkout`, `switch` or `restore` that overwrites
+Before a step that loses uncommitted files (`reset --hard`, `reset --merge`, a `checkout`, `switch` or `restore` that overwrites
 them, `clean`, `git rm -f`, `rm -r` in a checkout or of a linked worktree, `worktree remove --force`,
 `gh pr checkout --force`), the changed files it reaches go into a commit under `refs/cc-tuner/saved/`, shaped
 like a stash entry, and the command runs. The index, the worktree, HEAD, reflogs and the stash list stay as they
@@ -223,7 +223,7 @@ git -C <checkout> restore --source=refs/cc-tuner/saved/<id> -- <file>
 ```
 
 A removed worktree comes back with `git worktree add`, a dropped stash entry with `git stash apply`. The same
-content keeps its ref for a day; a new save deletes refs older than 14 days. List them with
+content keeps its ref for a day. A new save deletes refs older than 14 days and all but the newest 50. List them with
 `git for-each-ref refs/cc-tuner/saved`.
 
 Stops:
@@ -231,8 +231,9 @@ Stops:
 - Next to a peer that wrote in the same checkout in the last two hours: a branch switch, `rebase`, `merge`,
   `pull`, `reset --keep`, and a step that takes changed files this session did not edit.
 - What cannot be saved: ignored files that `clean -x`, `clean -X` or `stash -a` would take (the stop names them
-  and the `-e` that keeps them), more than 5000 files or 200 MB in one save (about 2.5 s and 1.5 s on a laptop),
-  or a save that failed.
+  and the `-e` that keeps them), more than 5000 files or 200 MB in one save, or a save that failed. Ignored
+  directories an install or a build brings back do not count: `node_modules`, `.venv`, `venv`, `__pycache__`,
+  `dist`, `build`, `target`, `coverage`, `.next`, `.turbo` and names that end in `cache`.
 - `rm -r` of a main checkout with uncommitted changes, since its `.git` goes too. A repository made after this
   session started is the session's own and goes without a stop.
 - A discard that recurses into submodules, which the guard does not inspect.
@@ -245,12 +246,14 @@ Stops:
 
 Notes:
 
-- A discard of files this session did not edit, and a dropped or cleared stash entry, with the saved ref.
-- A discard in a directory the guard cannot read (`cd "$DIR"`, `git -C "$DIR"`): the changed files of every
-  checkout it may mean are saved, and nothing stops. `~`, `$HOME` and `$PWD` are read.
+- A discard of files this session did not edit, and a stash entry that is dropped, cleared, or popped before a
+  discard in the same command, with the saved ref.
+- A discard in a directory the guard cannot read (`cd "$DIR"`, `git -C "$DIR"`): all changed files of
+  every checkout it may mean are saved. Only what cannot be saved in the checkout of the current directory
+  stops. `~`, `$HOME` and `$PWD` are read.
 - `git stash` that takes files this session did not edit; the stash keeps them.
-- Staging or committing never stops. A file another session's record says it edited, or one already changed when
-  this session came, is named once an hour.
+- Staging or committing never stops. A file another live session edited, or one already changed when this session
+  came, is named once an hour. A commit that names a path may name a changed file it does not take.
 - An edit of such a file; an edit where a peer writes or of a path it claimed; a branch switch where a peer's
   cwd is.
 - With a live peer: a git, `gh` or `rm -r` step whose directory or operand the guard cannot read.
@@ -291,8 +294,12 @@ file can map repositories to products, `"products": {"shop": ["~/code/shop-api",
 
 Known limits:
 
-- When `ps` or `git status` cannot be read, staging, committing and pushing run unchecked, and a step that loses
-  files stops with an ack. When the guard itself fails, the command runs and nothing is saved.
+- When `ps` cannot be read, peers are not seen: a discard is saved and runs, and only `kill` and the stop of a
+  shared resource stop, with an ack. When `git status` cannot be read, a discard stops with an ack. When the
+  guard itself fails, the command runs and nothing is saved.
+- Saves cost disk and time. They are stored compressed like any git object: 200 MB of source text took a few MB,
+  200 MB that does not compress took 200 MB, for each of up to 50 different saves, until the refs go and git
+  collects garbage. On a busy laptop 5000 small files took 5 to 9 s and 200 MB 2 to 18 s.
 - A save holds changed and untracked files. It does not hold ignored files (an `.env` in a removed checkout),
   changes inside submodules, files marked `assume-unchanged` or `skip-worktree`, a merge or rebase in progress,
   or commits that were never pushed.
@@ -306,7 +313,9 @@ Known limits:
   save.
 - An operand named by a variable or a substitution (`rm -rf "$DIR"`, `git worktree remove --force "$DIR"`) is
   not looked into, and an unread directory can be a checkout no session of the product was in.
-- A `while` loop is read as one pass; a `for` loop over `git stash drop` saves every entry.
+- A `while` loop is read as one pass. When a command moves the stash more than once, or in a `for` loop, every
+  stash entry is saved, and the note may name one that stayed.
+- `git checkout <name>` in an unread directory is taken for a branch switch, also when it names a file.
 - A discard given `submodule.recurse` or `core.worktree` for itself (`git -c`) is judged as if it were not.
 - What the user changes in a file after this session's edit is saved with a discard of that file, without a
   note.
