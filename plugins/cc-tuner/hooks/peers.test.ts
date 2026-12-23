@@ -1563,7 +1563,7 @@ test('guard: next to another session a deletion is staged and committed with a n
     if (f === '.env') m.put(`${r}/.env`, 'x')
     await call(me, r, [c], () => (f === '.env' ? m.dirty(r, 'D  .env') : deleteIn(m, r, f)))
     m.advance(5)
-    const own = await me.bash(r, then_, then(`git commit ${f} -m m`))
+    const own = await me.bash(r, then_, then('git commit -m m'))
     expect([own.decision, own.reason?.includes(`the deletion of ${f}`)], `its-own: ${c}`).toEqual(['note', true])
   }
   const undo = await me.bash(r, 'git restore src/theirs.ts')
