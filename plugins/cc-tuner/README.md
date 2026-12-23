@@ -214,8 +214,9 @@ Stops:
 
 - Next to a peer writing in the same checkout: a branch switch, `rebase`, `merge`, `pull`, `reset --keep`.
 - Losing files this session did not make, peer or not: `reset --hard`, `clean`, `restore`,
-  `checkout -- <path>`, `stash`, `rm -r` of a checkout or of a directory in one, `worktree remove`. `clean -x`, `clean -X` and `stash -a` lose ignored files too;
-  an ignored directory of more than 5000 files counts as not this session's.
+  `checkout -- <path>`, `stash`, `rm -r` of a checkout or of a directory in one, `worktree remove`. `clean -x`,
+  `clean -X` and `stash -a` lose ignored files too; an ignored directory of more than 5000 files counts as not this
+  session's. An edit of a file the user or a peer changed first does not make it this session's to discard.
 - Next to a peer in the same checkout: staging or committing such files (`add -A`, `commit -a`), unless they changed during
   this session's own Bash calls while no call of the peer ran.
 - Commit, push or PR while HEAD is not the branch this session was last on or moved to; the ack makes HEAD that branch.
@@ -243,9 +244,9 @@ a saved command interval while no peer is writing. Once a peer has written in th
 only for staging and committing, and only for a file no peer's call overlaps; a discard asks for direct
 edits. A deletion is staged and committed whoever made it: nothing is lost, and a note names the file when a
 peer writes in the checkout or the file was already changed when the session came. A discard may undo a deletion
-only when it came after the session did, no peer writes there and nothing is left on disk. In a repository or worktree met for
-the first time, the files that changed during this session's calls are its own. An editor save or a peer's background task during a build can look like the
-build's edit, including after resume. Inspect the actual diff before discarding or staging it.
+only when it came after the session did, no peer writes there and nothing is left on disk. In a repository or
+worktree met for the first time, the files that changed during this session's calls are its own. An editor save or a
+peer's background task during a build can look like the build's edit, including after resume. Inspect the actual diff before discarding or staging it.
 
 For a Bash stop, the reason names the action and its `CC_TUNER_ACK=<key>`. The acknowledgement
 lasts 30 minutes. The agent decides for a known peer; when an edit may belong to the user, preserve
@@ -253,8 +254,8 @@ it or obtain their decision before discarding it.
 
 Tools, `mcp__cc-tuner__peers_*`:
 
-- `peers_report [path]`: live peers of the repository at `path` or the cwd: branch, claims, edited paths,
-  merge conflicts with HEAD. `/spec` calls it before approval.
+- `peers_report [path]`: live peers of the repository at `path` or the cwd: branch, claims, edited paths not
+  committed yet, merge conflicts with HEAD. `/spec` calls it before approval.
 - `peers_claim <plan>`: publishes the plan's open Owned paths and reports overlaps. `/run` calls it before
   the first slice, after each tick and before integration.
 - `peers_release <key>`: gives up this session's leases of `key`. A lease also ends with its holder, or after

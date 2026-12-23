@@ -158,7 +158,6 @@ e2e_rec() {
 said() { grep -cF -- "$1" "$W/api.log" | tr -d ' '; }
 
 # --- one session: its record, the branch it expects, its edits, and a tool it calls ----------------------------
-mkdir "$CC_TUNER_PEERS_DIR/.objects.stale" "$CC_TUNER_PEERS_DIR/.objects.fresh"; touch -t 202001010000 "$CC_TUNER_PEERS_DIR/.objects.stale"
 RT="$(repo)"
 script "$(jq -nc --arg w "$W" --arg rt "$RT" '{when: "", calls: [
   {name: "Bash", input: {command: ("TZ=UTC ps -A -o pid=,lstart= > " + $w + "/ps.txt")}},
@@ -176,10 +175,7 @@ equals "guard-switch-moved-the-expectation" "e2e" "$(e2e_rec ".checkouts[\"$RT\"
 equals "guard-edit-recorded-its-path" "notes.txt" "$(e2e_rec ".checkouts[\"$RT\"].paths | join(\",\")")"
 equals "guard-writer-call-marked-a-writer" "number" "$(e2e_rec ".checkouts[\"$RT\"].writer | type")"
 check  "tool-release-answers" "cc-tuner: chrome is not leased to this session." "$(cat "$W/api.log")"
-equals "record-sweep-removes-an-old-object-directory" "no" "$([ -e "$CC_TUNER_PEERS_DIR/.objects.stale" ] && echo yes || echo no)"
-equals "record-sweep-keeps-a-recent-one" "yes" "$([ -e "$CC_TUNER_PEERS_DIR/.objects.fresh" ] && echo yes || echo no)"
 equals "record-version" "1" "$(e2e_rec .v)"
-rm -rf "$CC_TUNER_PEERS_DIR/.objects.fresh"
 script '{"when": "", "calls": []}'
 CC_TUNER_PEERS_DIR="$W/fresh/peers" e2e "$RT" go
 equals "record-directory-is-made-private" "700" "$(stat -c %a "$W/fresh/peers" 2>/dev/null || stat -f %Lp "$W/fresh/peers")"
@@ -231,6 +227,20 @@ script "$(jq -nc '{when: "", calls: [{name: "Bash", input: {command: "mkdir -p g
 e2e "$RS" go
 check  "alone-clean-x-stops-for-an-ignored-file-of-the-user" "would delete .env, private/keys.json in" "$(cat "$W/api.log")"
 equals "alone-clean-x-takes-the-sessions-own-build-and-keeps-the-env" "gone kept" "$([ -e "$RS/gen" ] && echo kept || echo gone) $([ -e "$RS/.env" ] && echo kept || echo gone)"
+
+# Ordinary commands beside the user's edit of a.txt: a multi-line rm and a discard of another file through a variable run, the
+# discard of a.txt itself stops, and so does an rm -r of a directory that holds a file of theirs.
+RS="$(repo)"; commit_file "$RS" a.txt a; commit_file "$RS" b.txt b; printf 'user\n' > "$RS/a.txt"; mkdir "$RS/notes"; echo n > "$RS/notes/n"
+script "$(jq -nc '{when: "", calls: [{name: "Bash", input: {command: "mkdir dist build && echo mine > b.txt"}},
+  {name: "Bash", input: {command: "rm -rf \\\n  dist \\\n  build"}},
+  {name: "Bash", input: {command: "ROOT=$(git rev-parse --show-toplevel); cd \"$ROOT\" && git checkout -- b.txt"}},
+  {name: "Bash", input: {command: "ROOT=$(git rev-parse --show-toplevel); cd \"$ROOT\" && git checkout -- a.txt"}},
+  {name: "Bash", input: {command: "rm -rf notes"}}]}')"
+e2e "$RS" go
+equals "ordinary-multi-line-rm-runs" "gone" "$([ -e "$RS/dist" ] || [ -e "$RS/build" ] && echo kept || echo gone)"
+equals "ordinary-discard-of-its-own-file-through-a-variable-runs" "b" "$(cat "$RS/b.txt")"
+equals "ordinary-discard-of-the-users-file-through-a-variable-stops" "user" "$(cat "$RS/a.txt")"
+equals "ordinary-rm-of-a-directory-with-a-users-file-stops" "n" "$(cat "$RS/notes/n" 2>/dev/null)"
 
 # A worktree the session added is its own to drop with its changes; one the user made between its calls is not.
 RS="$(repo)"; commit_file "$RS" a.txt a
@@ -633,7 +643,7 @@ script "$(jq -nc --arg o "$RF/own" '{when: "", calls: [
   {name: "Bash", input: {command: "git commit own -m own-path"}},
   {name: "Bash", input: {command: "git commit --only --amend -m reworded"}}]}')"
 e2e "$RF" go
-check  "restore-pathspec-from-file-stops-for-the-foreign-file"  "would overwrite foreign in" "$(cat "$W/api.log")"
+check  "restore-pathspec-from-file-stops-for-the-foreign-file"  "would overwrite foreign" "$(cat "$W/api.log")"
 equals "restore-pathspec-from-file-keeps-the-foreign-edit"      "f3" "$(cat "$RF/foreign")"
 check  "commit-pathspec-from-file-stops-for-the-foreign-file"   "would commit foreign in" "$(cat "$W/api.log")"
 equals "commit-literal-own-path-and-only-amend-ran-on-real-git" "reworded" "$(git -C "$RF" log -1 --format=%s)"

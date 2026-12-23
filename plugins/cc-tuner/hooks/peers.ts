@@ -20,7 +20,7 @@ import type { EngineInterface } from 'claude-code'
 // repo is the git common directory, so worktrees of one repository share it. expected is the branch at
 // first touch (any git step touches its checkout, a read-only one too), moved by this session's own call when HEAD changed during it (next to
 // another session only when the call held a switch-like step) or a step named the branch HEAD holds; writer the epoch of the last call the guard let through that could write
-// (marked before it runs); paths what Edit/Write changed. acks also hold the hourly notes. `seen` is the epoch of the
+// (marked before it runs); paths what Edit/Write changed and no commit took yet. acks also hold the hourly notes. `seen` is the epoch of the
 // session's last call of any tool (renewed at most once a minute); a session whose `seen` is 8 h old is idle: it blocks nothing that depends only on its being alive, and its edited paths stay protected.
 //
 // Resources are declared, not detected: `<toplevel>/.claude/cc-tuner-resources.json` (`product` and `resources`)
