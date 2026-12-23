@@ -92,7 +92,7 @@ export interface World {
   home: () => Promise<string | undefined>
   read: (path: string) => Promise<string>
   write: (path: string, text: string) => Promise<void>
-  list: (dir: string) => Promise<readonly { name: string; kind: string; size: number; mtimeMs: number }[]>
+  list: (dir: string) => Promise<readonly { name: string; kind: string; size: number; mtimeMs: number; isLink?: boolean }[]>
   stat: (path: string) => Promise<{ kind: string; realPath?: string; mtimeMs?: number; size?: number } | undefined>
   run: (argv: readonly string[], init?: { env?: Record<string, string> }) => Promise<{ exitCode: number; stdout: string; isStdoutTruncated?: boolean }>
   now: () => number
@@ -135,6 +135,7 @@ const UNREAD_TOOL = 'cc-tuner: could not read the process list; try again shortl
 const wroteSince = (them: Checkout, me: Checkout) => them.writer !== null && me.since !== undefined && them.writer >= me.since - 1
 const CTIMES = '{ if stat -f %Fc / >/dev/null; then stat -f "%Fc %N" -- "$@"; else stat -c "%.9Z %n" -- "$@"; fi; } 2>/dev/null; echo .'
 const CTIMES_MAX = 500
+const INSIDE_MAX = 5000
 // Windows of calls in order, those that overlap joined: sessions run calls side by side, and one window says the same.
 const windows = (calls: readonly [number, number][]) => {
   const out: [number, number][] = []
@@ -285,8 +286,9 @@ function pattern(path: string): RegExp | undefined {
   const x = (expands(path) ? path.replace(/^.*\/\.\.(?=\/|$)/, '$()') : path).replace(/\/+$/, '')
   if (!/\w/.test(x.replace(/\$\{[^}]*\}|\$\w+|\$\([^)]*\)|^~[^/]*/g, ''))) return undefined
   const literal = (s: string) => s.replace(/[^\w/]/g, '\\$&')
-  const token = /(\$\{[^}]*\}|\$\w+|\$\([^)]*\)|\$@|^~[^/]*)|\{([^{}]*,[^{}]*)\}|(\*|\[[^\]]*\]|\?)|([^])/g
-  return new RegExp(`^${x.replace(token, (_, any?: string, either?: string, some?: string, c?: string, i = 0) => (any ? '.*' : either ? `(?:${either.split(',').map(literal).join('|')})`
+  // Braces that hold more than a list of plain names stand for anything.
+  const token = /\{([^{}*?[$]*,[^{}*?[$]*)\}|(\$\{[^}]*\}|\$\w+|\$\([^)]*\)|\$@|^~[^/]*|\{.*(?:,|\.\.).*\})|(\*|\[[^\]]*\]|\?)|([^])/g
+  return new RegExp(`^${x.replace(token, (_, either?: string, any?: string, some?: string, c?: string, i = 0) => (any ? '.*' : either ? `(?:${either.split(',').map(literal).join('|')})`
     // A glob leaves out the names that start with a dot.
     : some ? `${x[i - 1] === '/' ? '(?!\\.)' : ''}[^/]${some === '*' ? '*' : ''}` : literal(c!)))}$`)
 }
@@ -295,7 +297,7 @@ const covers = (spec: string, f: string) =>
 // The changed files a command takes, by the first letter of their `git status` entry.
 const KINDS = {
   all: (x: string) => x !== '!', tracked: (x: string) => !'?!'.includes(x), staged: (x: string) => !' ?!'.includes(x), untracked: (x: string) => x === '?',
-  ignored: (x: string) => x === '!', loose: (x: string) => '?!'.includes(x), everything: () => true,
+  loose: (x: string) => '?!'.includes(x), everything: () => true,
 }
 type Kinds = keyof typeof KINDS
 const overlaps = (a: string, b: string) => {
@@ -338,6 +340,8 @@ const ending = (x: string) => /(?:^|[$`~][^/]*|\/\.\.)((?:\/(?!\.\.(?:\/|$))[^/$
 // A deletion in `git status`: nothing of the file is left in the index, and committing it loses nothing. Something can still
 // be on disk (a file taken out of the index only, a directory in its place).
 const deleted = ([x, y]: readonly [string, string, string]) => (x === 'D' && y === ' ') || (x === ' ' && y === 'D')
+// A `git restore` less the value of its `-s`.
+const unsourced = (a: readonly string[]) => a.filter((_, i) => !['-s', '--source'].includes(a[i - 1] ?? '')).map(x => x.replace(/^(-[a-zA-Z]*?)s.+$/, '$1'))
 // A `git clean` less its `-e` patterns, which name files it leaves.
 function cleanArgs(a: readonly string[]) {
   const out = { rest: [] as string[], kept: [] as string[] }
@@ -372,7 +376,7 @@ function discards(w: readonly string[]): boolean {
   if (name !== 'git') return false
   switch (sub) {
     // Without --worktree, --staged only takes files out of the index.
-    case 'restore': return !has(a, '--staged', 'S') || has(a, '--worktree', 'W')
+    case 'restore': return !has(unsourced(a), '--staged', 'S') || has(unsourced(a), '--worktree', 'W')
     case 'checkout': return a.includes('--') || has(a, '--force', 'f') || (!has(a, '--orphan', 'bB') && (operands(a).length > 1 || a.includes(ADDED)))
     case 'switch': return has(a, '--force', 'f') || a.includes('--discard-changes')
     case 'reset': return a.includes('--hard')
@@ -1542,6 +1546,19 @@ export class Peers {
     return found
   }
 
+  // The files under an ignored directory, or the directory's own entry when they cannot be listed or are more than
+  // INSIDE_MAX. A repository in it stands as its `.git`.
+  async inside(top: string, entry: [string, string, string]): Promise<[string, string, string][]> {
+    const [files, dirs]: [string[], string[]] = [[], [entry[2]]]
+    for (const dir of dirs) {
+      const list = await this.w.list(join(top, dir)).catch(() => undefined)
+      if (list === undefined || files.length + dirs.length + list.length > INSIDE_MAX) return [entry]
+      if (list.some(x => x.name === '.git')) files.push(`${dir}.git`)
+      else for (const x of list) x.kind === 'dir' && x.isLink !== true ? dirs.push(`${dir}${x.name}/`) : files.push(dir + x.name)
+    }
+    return files.map(f => ['!', '!', f])
+  }
+
   async pidsOf(argv: readonly string[]): Promise<number[] | undefined> {
     try {
       const r = await this.run(argv)
@@ -1789,19 +1806,20 @@ class Guard {
       const op = stashOp(a)
       if (op === 'drop' || op === 'clear') await this.stashDrop(at, label, op === 'drop' ? operands(a.slice(1))[0] ?? '0' : undefined)
       else if (op === 'push' || op === 'save') {
-        await this.lose(at, d, label, 'stash', 'stash away', has(a, '--all', 'a') ? 'everything' : has(a, '--include-untracked', 'u') ? 'all' : 'tracked', after)
+        await this.lose(at, d, label, 'stash', 'stash away', has(a, '--all', 'a') ? 'everything' : has(a, '--include-untracked', 'u') ? 'all' : 'tracked', after, undefined, f => f.endsWith('/.git'))
       }
     } else if (sub === 'clean' && discards(w)) {
       const { rest, kept } = cleanArgs(a)
       const [paths, only] = [operands(rest), has(rest, '-X', 'X')]
-      // -X takes the ignored files alone, and what -e names counts as ignored then; any other clean leaves it. Without -d
-      // an ignored directory stays.
-      const kinds = only ? (kept.length > 0 ? 'loose' : 'ignored') : has(rest, '-x', 'x') ? 'loose' : 'untracked'
-      await this.lose(at, d, label, 'clean', 'delete', kinds, paths.length > 0 ? paths : ['.'], undefined,
-        f => (!only && kept.some(p => ignores(p, f))) || (f.endsWith('/') && paths.length === 0 && !has(rest, '-d', 'd')))
+      // What -e names is left, and with -X it is taken as an ignored file is, a `!` name left. Without -d an ignored directory
+      // stays, and without a second -f a repository in one.
+      const named = (f: string, not = '') => kept.some(p => p.startsWith(not) && ignores(p.slice(not.length), f))
+      const twice = flags(rest).join('').replace(/--force/g, 'f').replace(/[^f]/g, '').length > 1
+      await this.lose(at, d, label, 'clean', 'delete', only || has(rest, '-x', 'x') ? 'loose' : 'untracked', paths.length > 0 ? paths : ['.'], undefined,
+        (f, x) => (only ? (x === '?' ? !named(f) : named(f, '!')) : named(f)) || (f.endsWith('/') && paths.length === 0 && !has(rest, '-d', 'd')) || (f.endsWith('/.git') && !twice))
     } else if (sub === 'restore' && discards(w)) {
       await this.recursing(at, label, 'restore', a)
-      await this.lose(at, d, label, 'restore', 'overwrite', 'tracked', args(operands(a.filter((_, i) => !['-s', '--source'].includes(a[i - 1] ?? '')))))
+      await this.lose(at, d, label, 'restore', 'overwrite', 'tracked', args(operands(unsourced(a))))
     } else if (sub === 'commit') {
       await this.drift(at, label)
       const { paths, all, include, only, amend } = commitArgs(a)
@@ -1934,7 +1952,8 @@ class Guard {
     if (mixed) this.beside = changed.filter(e => !deleted(e) && made.has(e[2])).map(([, , f]) => f)
     if (keeps) this.dropped = changed.filter(e => deleted(e) && !owns(mine, e[2]) && (mixed || !came.has(e[2])) && (!named || away(e[2]))).map(([, , f]) => f)
     // Judged by the entry, not the name: a file taken out of the index and written anew is listed as both.
-    return e => !owns(mine, e[2]) && !(deleted(e) ? (keeps && (!named || away(e[2]))) || (!mixed && came.has(e[2]) && away(e[2])) || made.has(e[2]) : made.has(e[2]))
+    // An ignored directory still listed as one is too large to look into.
+    return e => (e[0] === '!' && e[2].endsWith('/')) || (!owns(mine, e[2]) && !(deleted(e) ? (keeps && (!named || away(e[2]))) || (!mixed && came.has(e[2]) && away(e[2])) || made.has(e[2]) : made.has(e[2])))
   }
 
   // A note that only matters next to a peer: a session alone in its product gets none.
@@ -1942,24 +1961,24 @@ class Guard {
     if (at === undefined || (await this.peers(at)).length > 0) this.note(text)
   }
 
-  // Whether a path holds an expansion the shell alone can make, and is not the name of a file.
-  private async hidden(paths: readonly string[], d: string): Promise<boolean> {
-    for (const x of paths) if (expands(x) && !await this.p.exists(join(d, x))) return true
-    return false
-  }
-
   // The changed files of a checkout this session did not edit, within the paths a command reaches.
   // `into` is a commit about to be checked out over the tree: the untracked files its tree holds are overwritten too;
   // `spared` tells a file the command leaves.
-  private async foreign(at: Where, kinds: Kinds, specs: readonly string[] | undefined, d: string, into?: string, keeps = false, named = false, spared = (_: string) => false): Promise<string[] | undefined> {
+  private async foreign(at: Where, kinds: Kinds, specs: readonly string[] | undefined, d: string, into?: string, keeps = false, named = false, spared = (_f: string, _x: string) => false): Promise<string[] | undefined> {
     const top = at[0]
-    const reach = specs === undefined || specs.some(unresolved) || (!keeps && await this.hidden(specs, d)) ? undefined : await Promise.all(specs.map(async x => relpath(await this.p.real(join(d, x)), top)))
-    const changed = await this.p.status(at, this.staged.get(top) ?? [], undefined, KINDS[kinds]('!'))
-    if (changed === undefined) return undefined
+    const status = await this.p.status(at, this.staged.get(top) ?? [], undefined, KINDS[kinds]('!'))
+    if (status === undefined) return undefined
+    let reach: string[] | undefined = []
+    for (const x of specs ?? [':/']) {
+      const f = relpath(await this.p.real(join(d, x)), top)
+      // An expansion the shell alone can make reaches every file, unless a file has that name.
+      if (unresolved(x) || (!keeps && expands(x) && !status.some(e => e[2] === f) && !await this.p.exists(join(d, x)))) { reach = undefined; break }
+      reach.push(f)
+    }
+    const takes = ([x, , f]: readonly [string, string, string]) => (reach === undefined || reach.some(r => covers(r, f))) && KINDS[kinds](x) && !spared(f, x)
+    const changed = (await Promise.all(status.map(e => (e[0] === '!' && e[2].endsWith('/') && takes(e) ? this.p.inside(top, e) : [e])))).flat()
     const theirs = await this.others(at, changed, keeps, named)
-    const reached = changed
-      .filter(e => reach === undefined || reach.some(x => covers(x, e[2])))
-      .filter(([x, , f]) => KINDS[kinds](x) && !spared(f))
+    const reached = changed.filter(takes)
     const lost = [...new Set(reached.filter(theirs).map(([, , f]) => f))]
     this.beside = this.beside.filter(f => reached.some(e => e[2] === f && !deleted(e)))
     this.dropped = this.dropped.filter(f => reached.some(e => e[2] === f && deleted(e)))
@@ -1994,7 +2013,7 @@ class Guard {
   // A step that stages or commits keeps every file, so with no live peer it runs and the files it takes that this
   // session did not make are a note; one that discards them stops whoever is around. Next to a peer, files that changed
   // during this session's own calls alone are staged and committed with a note, once an hour for the same files.
-  private async lose(at: Where, d: string, label: string, action: string, verb: string, kinds: Kinds, specs?: readonly string[], into?: string, spared?: (f: string) => boolean) {
+  private async lose(at: Where, d: string, label: string, action: string, verb: string, kinds: Kinds, specs?: readonly string[], into?: string, spared?: (f: string, x: string) => boolean) {
     const top = at[0]
     const keeps = verb === 'commit' || verb === 'stage'
     if (!keeps) this.configured(top, label)
@@ -2079,7 +2098,7 @@ class Guard {
 
   private async remove(at: Where | undefined, d: string, label: string, paths: readonly string[]) {
     const reached = await Promise.all(paths.map(p => this.reached(p, d)))
-    if (reached.includes(undefined) && await this.near(at)) {
+    if (at !== undefined && reached.includes(undefined) && (await this.peers(at)).length > 0) {
       this.stop('unresolved', `${this.here?.[0] ?? ''}|${label}|${paths.join(' ')}`, `cannot tell what \`${label}\` removes: a variable, a substitution or xargs names it.`, 'Name the directory literally.', false)
     }
     for (const path of new Set(reached.flatMap(x => x ?? []))) {

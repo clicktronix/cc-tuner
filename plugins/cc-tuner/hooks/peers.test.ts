@@ -4223,7 +4223,7 @@ test('guard: clean -x and -X and stash -a see ignored files; the output of this 
   const r = m.repo('/w/r')
   const me = session('me')
   await me.touch(r)
-  await call(me, r, ['make'], () => { m.dirTimes.set(`${r}/dist`, m.clock); m.dirty(r, '!! dist/') })
+  await call(me, r, ['make'], () => { m.put(`${r}/dist/a/x.js`, ''); m.dirty(r, '!! dist/') })
   for (const c of ['git clean -fdx', 'git clean -fdX', 'git stash -a']) expect((await me.before(r, c)).decision, `own output: ${c}`).toBe('allow')
   m.dirty(r, '!! .env', '!! node_modules/')
   for (const c of ['git clean -fdx', 'git clean -fdX', 'git stash -a', 'git stash push --all', 'git clean -fdx -e node_modules']) {
@@ -4255,7 +4255,7 @@ test('guard: the directory of git -C and env -C is read as that of a cd: expande
 test('guard: a removal reads its operands as the shell expands them, and one nobody can read stops next to a live peer', async ($, on) => {
   const { start, deny, m, r, peer } = raw(on, $)
   await start()
-  for (const c of ['rm -rf ~/wt/p', 'rm -rf "$HOME/wt/p"', 'rm -rf /home/u/wt/*', 'rm -rf ~/wt/{p,q}', 'rm -rf ~/w*', 'rm -rf "$ROOT/wt/p"', 'rm -rf $(dirname x)/wt/p', 'rm -rf /home/$USER/wt/p', 'P=~/wt/p; rm -rf "$P"', 'git worktree remove --force ~/wt/p', 'rm -rf "$ROOT/wt/p/"', 'git worktree remove --force "$ROOT"/wt/p']) {
+  for (const c of ['rm -rf ~/wt/p', 'rm -rf "$HOME/wt/p"', 'rm -rf /home/u/wt/*', 'rm -rf ~/wt/{p,q}', 'rm -rf ~/w*', 'rm -rf "$ROOT/wt/p"', 'rm -rf $(dirname x)/wt/p', 'rm -rf /home/$USER/wt/p', 'P=~/wt/p; rm -rf "$P"', 'rm -rf ~/wt/{p*,q}', 'rm -rf ~/wt/{a,{p,q}}', 'rm -rf ~/wt/{o..q}', 'git worktree remove --force ~/wt/p', 'rm -rf "$ROOT/wt/p/"', 'git worktree remove --force "$ROOT"/wt/p']) {
     expect(await deny(c), c).toContain(`where pid ${peer.pid} on p works`)
   }
   for (const c of ['rm -rf "$D"', 'rm -rf $(cat list)', 'git worktree remove "$D"', 'cat list | xargs rm -rf', 'A=$(cat list) B=$(mktemp -d); rm -rf "$A"', 'git -C /w/r worktree remove --force "$PWD"']) expect(await deny(c), c).toContain('cannot tell what')
@@ -4310,6 +4310,43 @@ test('guard: a worktree added under a mktemp directory is this session\'s own', 
   expect(await deny('git worktree remove --force /tmp/x1/wt')).toBeUndefined()
 })
 
+test('guard: an ignored directory is judged by the files under it; a repository in it stays, unless the clean is forced twice', async () => {
+  const { m, session } = machine()
+  const r = m.repo('/w/r')
+  const me = session('me')
+  m.put(`${r}/private/keys.json`, '')
+  m.advance(5)
+  await me.touch(r)
+  m.dirty(r, '!! private/')
+  await call(me, r, ['touch private/x'], () => { m.put(`${r}/private/x`, ''); m.dirTimes.set(`${r}/private`, m.clock) })
+  await me.edited(r, `${r}/private/note.md`)
+  for (const c of ['git clean -fdx', 'git clean -fdX', 'git stash -a']) expect((await me.before(r, c)).reason, c).toContain('private/keys.json')
+  expect((await me.before(r, 'git clean -fx')).decision, 'without -d the directory stays').toBe('allow')
+  m.status.set(r, ['!! .worktrees/'])
+  m.advance(5)
+  m.worktree(r, `${r}/.worktrees/p`, 'p')
+  m.put(`${r}/.worktrees/p/user.txt`, '')
+  m.advance(5)
+  for (const c of ['git clean -fdx', 'git stash -a']) expect((await me.before(r, c)).decision, c).toBe('allow')
+  for (const c of ['git clean -ffdx', 'git clean -f -f -d -x']) expect((await me.before(r, c)).decision, c).toBe('stop')
+  // Too many files to look at: not taken for this session's.
+  m.status.set(r, ['!! big/'])
+  await call(me, r, ['make'], () => { for (let i = 0; i <= 5000; i++) m.put(`${r}/big/${i}`, ''); m.dirTimes.set(`${r}/big`, m.clock) })
+  expect((await me.before(r, 'git clean -fdx')).reason).toContain('big/')
+})
+
+test('guard: clean -X with -e takes the ignored files and the names -e adds, and leaves what a ! pattern names', async () => {
+  const { m, session } = machine()
+  const r = m.repo('/w/r')
+  const me = session('me')
+  await me.touch(r)
+  m.dirty(r, '!! .env', '?? new.txt')
+  const run = (c: string) => me.before(r, c)
+  expect((await run('git clean -fdX -e !.env')).decision).toBe('allow')
+  expect((await run('git clean -fdX -e new.txt')).reason).toContain('new.txt')
+  expect((await run('git clean -fdX -e other.txt')).reason).not.toContain('new.txt')
+})
+
 test('guard: the directory a call starts in and the top of its checkout are read from $(pwd) and git rev-parse --show-toplevel', async ($, on) => {
   const { m, r, p, start, deny } = raw(on, $)
   await start()
@@ -4322,4 +4359,27 @@ test('guard: the directory a call starts in and the top of its checkout are read
   expect(await deny(`rm -rf "${top}/dist"`)).toBeUndefined()
   sessionCwd = p
   for (const x of ['$PWD', '${PWD}', '$(pwd)', top]) expect(await deny(`git -C /w/r -C "${x}" reset --hard`), 'the shell expands it before -C moves').toContain('cannot tell which checkout')
+})
+
+test('guard: a file whose name holds a $ is one file, also when it was deleted', async ($, on) => {
+  const { m, r, deny } = raw(on, $, false)
+  m.dirty(r, ' D app/$id.tsx', ' M src/a.ts')
+  expect(await deny("git restore 'app/$id.tsx'") ?? '').not.toContain('src/a.ts')
+})
+
+test('guard: from no repository a removal nobody can read runs, whoever else is live on the machine', async ($, on) => {
+  const { start, deny } = raw(on, $)
+  await start()
+  sessionCwd = '/scratch'
+  expect(await deny('for d in build dist; do rm -rf "$d"; done')).toBeUndefined()
+  expect(await deny('rm -rf ~/wt/p'), 'a named checkout still stops').toContain('works')
+})
+
+test('guard: the value of restore -s is no flag', async () => {
+  const { m, r, peer, ready, decide } = world()
+  await ready
+  m.end(peer.pid)
+  m.dirty(r, ' M g.txt')
+  for (const c of ['git restore -sRELEASE_1 g.txt', 'git restore -qsRELEASE_1 g.txt', 'git restore -s STAGE g.txt']) expect((await decide(r, c)).decision, c).toBe('stop')
+  expect((await decide(r, 'git restore -S -sRELEASE_W g.txt')).decision).toBe('allow')
 })

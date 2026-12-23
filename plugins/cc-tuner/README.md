@@ -215,14 +215,16 @@ Stops:
 - Next to a peer writing in the same checkout: a branch switch, `rebase`, `merge`, `pull`, `reset --keep`.
 - Losing files this session did not make, peer or not: `reset --hard`, `clean`, `restore`,
   `checkout -- <path>`, `stash`, `rm -r` or `worktree remove` of their checkout, `rm -r` of a directory
-  with another session's uncommitted files. `clean -x`, `clean -X` and `stash -a` lose ignored files too.
+  with another session's uncommitted files. `clean -x`, `clean -X` and `stash -a` lose ignored files too;
+  an ignored directory of more than 5000 files counts as not this session's.
 - With a live peer: staging or committing such files (`add -A`, `commit -a`), unless they changed during
   this session's own Bash calls while no call of the peer ran.
 - Commit, push or PR while HEAD is not the branch this session was last on; the ack makes HEAD that branch.
 - A peer's branch or worktree deleted, its branch force-pushed, its process killed, a stash entry not this
   session's dropped.
 - A step that loses work in a directory the guard cannot read (`cd "$DIR"` or `git -C "$DIR"`). The guard reads `~`,
-  `$HOME`, `$PWD` and a variable the same command assigns once.
+  `$HOME`, `$PWD`, `$(pwd)`, `$(git rev-parse --show-toplevel)`, and a variable the same command assigns once, in a
+  command of its own that nothing gates.
 - With a live peer: `rm -r` or `worktree remove` of an operand the guard cannot read (`"$DIR"`, from `xargs`).
 - Bash stopping a shared resource another session uses: the agent can acknowledge that specific stop.
 - `TaskStop` for a shared task in use, or a tool leased exclusively to another session: wait for the
