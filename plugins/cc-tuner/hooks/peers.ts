@@ -1237,7 +1237,8 @@ export class Peers {
             : st.assumed && !(await this.isDir(d)) ? `the directory of its \`cd\` or \`-C\` (${d}) does not exist` : undefined
         const [writes, sw] = [!readOnly(st), switches(st)]
         // A git step is recorded in its checkout though it only reads, so the first touch fixes the branch it started on.
-        const known = lost === undefined && (writes || sw || basename(st.words?.[0] ?? '') === 'git')
+        // Where the directory is not there yet, the step runs in what this call makes, or not at all.
+        const known = lost === undefined && (ev.phase === 'after' || d === norm(ev.cwd) || await this.isDir(d)) && (writes || sw || basename(st.words?.[0] ?? '') === 'git')
         plan.push({ st, writes, switch: sw, lost: writes ? lost : undefined, at: known ? (d === norm(ev.cwd) ? here : await this.where(d)) : undefined, d })
       }
     }

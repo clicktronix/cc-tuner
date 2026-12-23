@@ -4183,3 +4183,16 @@ test('guard: a path with brackets, a glob or braces reaches what it names, not t
   m.dirty(r, ` M ${page}`, ' M src/b.txt')
   for (const [c, f] of [[`git checkout -- '${page}'`, page], ['git restore "app/[id]"', page], ['git checkout -- src/*.txt', 'src/b.txt'], ['git checkout -- "*.txt"', 'src/b.txt'], ['git checkout -- src/{b,c}.txt', 'src/b.txt'], ['git restore src/{a..c}.txt', 'src/b.txt'], ['git restore "s*"', 'src/b.txt'], ['rm -rf "app/[id]"', page]] as const) expect(await deny(c), c).toContain(f)
 })
+
+test('guard: a step in a directory its own call makes is not judged in the checkout around it', async ($, on) => {
+  const { m, r, start, deny } = raw(on, $)
+  await start()
+  const peer = new Session(m, m.spawn(), 'here')
+  await peer.touch(r)
+  m.dirty(r, ' M user.txt')
+  for (const c of ['git worktree add .wt/f -b f && cd .wt/f && git reset --hard origin/main', 'git worktree add .wt/f -b f && git -C .wt/f reset --hard', 'git worktree add .wt/f && cd .wt/f && git switch -c feat', 'git clone -q x dist/c && cd dist/c && git checkout -f other', 'mkdir n && cd n && git init && git add -A && git commit -m x']) expect(await deny(c), c).toBeUndefined()
+  // Not joined by &&, the step runs in the cwd when the cd fails.
+  expect(await deny('git worktree add .wt/f -b f\ncd .wt/f\ngit reset --hard')).toContain('user.txt')
+  m.mkdir(`${r}/sub`)
+  expect(await deny('cd sub && git reset --hard')).toContain('user.txt')
+})
