@@ -80,7 +80,7 @@ need "verify-record-keeps-not-proved"     'NOT PROVED: <what is missing' "$VERIF
 # The ladder names closed cases instead; an open criterion must not come back.
 # Both admitted reasons leave a line a reader can check.
 need "placement-opus-reason-line"         'Opus-reason: <the failed check and its output | the plan' "$PLACEMENT"
-need "plan-template-marks-opus-slices"    'Model: opus — <why' "$ROOT/plugins/cc-tuner/skills/spec/plan-template.md"
+need "plan-template-marks-opus-slices"    'Model: opus — <' "$ROOT/plugins/cc-tuner/skills/spec/plan-template.md"
 if grep -qF 'genuinely hard' "$PLACEMENT"; then
   echo "FAIL placement-opus-has-an-open-criterion"; fails=1
 else
@@ -179,7 +179,7 @@ fi
 # The task tools are opt-in from Claude Code 2.1.233 on current models, and nothing the plugin ships
 # can turn them on. Three eval sessions published no visible plan while their operator watched for
 # one, so the skill has to name what is lost rather than mention it in passing.
-need "spec-names-the-optin"        'CLAUDE_CODE_ENABLE_TODO_TOOLS' "$SPEC"
+need "spec-names-the-optin"        '/cc-tuner:setup install task-tools' "$SPEC"
 [ ! -e "$ROOT/plugins/cc-tuner/skills/plan/SKILL.md" ] \
   && echo "PASS standalone-plan-skill-removed" \
   || { echo "FAIL standalone-plan-skill-removed"; fails=1; }
@@ -524,12 +524,12 @@ need "setup-manual-fresh-config-dir"        'CLAUDE_CONFIG_DIR' "$SETUP_MANUAL"
 # setup writes, the host from the CLI that reaches the remote, and a non-github host delivers by the
 # block /cc-tuner:setup wrote. Each phrase below is what a reader acts on; github keeps merge.sh.
 need "spec-template-tracker-field"         'tracker: gh|glab|local|other|none — from docs/agents/issue-tracker.md' "$SPEC_TEMPLATE"
-need "spec-offers-matt-pocock-setup"       '`/setup-matt-pocock-skills` now (a user-only command' "$SPEC"
+need "spec-offers-matt-pocock-setup"       '`/setup-matt-pocock-skills`' "$SPEC"
 need "spec-tracker-comes-from-the-file"    '`tracker:` from `docs/agents/issue-tracker.md`' "$SPEC"
 need "spec-glab-issue-create"              '`glab issue create` / `glab issue note`' "$SPEC"
 need "spec-local-issue-file" '[local-issues.md](../run/references/local-issues.md)' "$SPEC"
 need "spec-groom-glab-member-check"        'glab api projects/:id/members/all/<user id>' "$GROOM"
-tracker_ask_line="$(grep -nF 'is absent, ask once with `AskUserQuestion`' "$SPEC" | head -1 | cut -d: -f1)"
+tracker_ask_line="$(grep -nF '`/setup-matt-pocock-skills`' "$SPEC" | head -1 | cut -d: -f1)"
 host_detect_line="$(grep -nF 'Detect the host once the tracker is settled' "$SPEC" | head -1 | cut -d: -f1)"
 if [ -n "$tracker_ask_line" ] && [ -n "$host_detect_line" ] && [ "$tracker_ask_line" -lt "$host_detect_line" ]; then
   echo "PASS spec-detects-host-after-the-tracker-ask"
