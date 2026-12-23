@@ -101,9 +101,7 @@ actual packet coverage and size before dispatch. Seven lenses run; with shards, 
 lenses run per shard and Specification, Architecture and Blind spots each cover the whole candidate.
 Blind spots asks what the user and the spec did not consider (unwalked scenarios, business-logic
 holes, simpler alternatives); its findings are questions for the owner, never blockers. Architecture,
-Security and Blind spots run on Opus, the rest on Sonnet unless
-[placement](skills/run/references/placement.md#agent-selection) puts the packet on Opus; a sensitive surface
-alone does not. Past 19 lenses (four shards) the user is asked whether to run them all, cut to the limit, or
+Security and Blind spots run on Opus, the rest on Sonnet unless the packet needs Opus. Past 19 lenses (four shards) the user is asked whether to run them all, cut to the limit, or
 re-shard; under `--auto` it re-shards, then cuts. The
 [deep-review procedure](skills/deep-review/SKILL.md) owns the accepted partition and the line printed
 before dispatch — lens count by model and effort.
@@ -291,7 +289,8 @@ Known limits:
 
 **mattpocock-skills** is required by `/spec` and `/run`: grilling, domain modelling, module design,
 prototypes, PR bodies, hard-bug diagnosis and ordinary review. **cc-codex-triage** is optional: it
-supplies `review: codex` with a logged-in Codex CLI and the required-review interface (0.14+).
+supplies `review: codex` with a logged-in Codex CLI and a cc-codex-triage whose usage line has
+`--integration`, `--closing`, `check` and `renew --by … --rounds`.
 `scripts/setup/companion.sh` selects the spec value. An unavailable CLI or a recorded opt-out
 gives `none:<reason>`. With usable Codex and a missing, disabled or incompatible bridge, resolve
 setup or explicitly decline before approving the spec. The approved mode governs delivery.

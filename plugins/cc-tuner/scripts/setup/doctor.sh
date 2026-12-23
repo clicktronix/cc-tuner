@@ -120,7 +120,7 @@ else warn "$PY_WHY — need 3.9+ for /cc-tuner:spec (it stops before approval), 
 # What is at stake is the visible task list and its edges.
 case "${CLAUDE_CODE_ENABLE_TODO_TOOLS:-}" in
   1|true|TRUE|yes) ok "CLAUDE_CODE_ENABLE_TODO_TOOLS is set (variable only; the tools are not probed)" ;;
-  *) warn "CLAUDE_CODE_ENABLE_TODO_TOOLS is not set — /cc-tuner:spec may publish no visible task list; set {\"env\": {\"CLAUDE_CODE_ENABLE_TODO_TOOLS\": \"1\"}} in $CONFIG_DIR/settings.json (the session's tool list shows whether TaskCreate is present)" ;;
+  *) warn "CLAUDE_CODE_ENABLE_TODO_TOOLS is not set — /cc-tuner:spec may publish no visible task list; /cc-tuner:setup install task-tools sets it in $CONFIG_DIR/settings.json" ;;
 esac
 
 # --- 1c. nested delegation ---------------------------------------------------------------------
@@ -135,7 +135,7 @@ esac
 case "${CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH:-}" in
   1) ok "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1 — only the orchestrator can spawn; units and lenses cannot" ;;
   2) ok "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=2 — units may run their own lookups; nothing below them can spawn" ;;
-  "") warn "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH is not set — subagents may nest to depth 3 by default, so a unit told not to delegate can still spawn agents; set {\"env\": {\"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH\": \"1\"}} (orchestrator only) or \"2\" (units may run lookups) in $CONFIG_DIR/settings.json" ;;
+  "") warn "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH is not set — subagents may nest to depth 3 by default, so a unit told not to delegate can still spawn agents; /cc-tuner:setup install task-tools sets it in $CONFIG_DIR/settings.json" ;;
   *) warn "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=${CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH} — a third layer of agents is possible; /cc-tuner:run expects 1 or 2" ;;
 esac
 

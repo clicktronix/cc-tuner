@@ -55,7 +55,7 @@ For a disabled or absent companion, `bash "$C" hint <id> "$ROOT"` prints the one
 
 - `/plugin enable <id>` — disabled here.
 - `/plugin install <id>` — absent; its marketplace is configured from the expected repository.
-- `/plugin marketplace add <source> && /plugin install <id>` — absent; no marketplace of that name.
+- `/plugin marketplace add <source>`, then `/plugin install <id>` on its own line — absent; no marketplace of that name.
 - exit 3 and `CONFLICT: marketplace <name> is configured from <repo>, expected <source> — remove it or
   install by hand` on stderr — another repository holds the marketplace name. Stop for that plugin: show
   both sources and offer nothing for it.
