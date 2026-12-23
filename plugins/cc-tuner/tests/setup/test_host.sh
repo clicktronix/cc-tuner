@@ -30,6 +30,8 @@ case "\$3" in
   github.com)   echo "hostname \${GITHUB_SSH_HOST:-github.com}" ;;
   github-work)  echo "hostname github.com" ;;
   gitlab-work)  echo "hostname gitlab.com" ;;
+  gitlab.com)   echo "hostname \${GITLAB_SSH_HOST:-gitlab.com}" ;;
+  git.corp.example) echo "hostname \${CORP_SSH_HOST:-git.corp.example}" ;;
   ghe-alias)    echo "hostname ghe.corp.example" ;;
   *)            echo "hostname \$3" ;;
 esac
@@ -207,6 +209,35 @@ GITHUB_SSH_HOST=ssh.github.com run_host --delivery "$REPO"
 want "delivery-accepts-github-alternate-ssh" github url origin "$(printf 'github.com\tacme/app')"
 GITHUB_SSH_HOST=gitlab.com run_host --delivery "$REPO"
 if [ "$RC" -eq 15 ]; then echo "PASS delivery-rejects-known-ssh-host-redirect"; else echo "FAIL delivery-rejects-known-ssh-host-redirect ($RC: $OUT)"; fails=1; fi
+
+# GitHub's and GitLab's alternate SSH endpoints are the same forge in both modes.
+mkrepo alt-github origin ssh://git@ssh.github.com:443/acme/app.git
+run_host "$REPO"; want "setup-alternate-github-ssh-is-github" github url origin github.com
+run_host --delivery "$REPO"
+want "delivery-alternate-github-ssh-is-github" github url origin "$(printf 'github.com\tacme/app')"
+mkrepo alt-gitlab origin git@gitlab.com:acme/app.git
+GITLAB_SSH_HOST=altssh.gitlab.com run_host "$REPO"; want "setup-alternate-gitlab-ssh-is-gitlab" gitlab url origin gitlab.com
+GITLAB_SSH_HOST=altssh.gitlab.com run_host --delivery "$REPO"
+want "delivery-alternate-gitlab-ssh-is-gitlab" gitlab url origin "$(printf 'gitlab.com\tacme/app')"
+# A known host whose ssh config names an unknown address stays the known host in delivery.
+GITLAB_SSH_HOST=203.0.113.7 run_host --delivery "$REPO"
+want "delivery-keeps-known-host-behind-an-address" gitlab url origin "$(printf 'gitlab.com\tacme/app')"
+mkrepo corp-ssh origin git@git.corp.example:acme/app.git
+CORP_SSH_HOST=203.0.113.8 run_host --delivery "$REPO"
+want "delivery-keeps-logged-in-host-behind-an-address" gitlab config origin "$(printf 'git.corp.example\tacme/app')"
+
+# A host that is neither GitHub nor GitLab: the same repository over two protocols is one destination.
+mkrepo other-protocols origin https://codeberg.example/acme/app.git
+git -C "$REPO" remote set-url --push origin git@codeberg.example:acme/app.git
+run_host --delivery "$REPO"
+want "delivery-other-host-same-repository-over-two-protocols" other none origin "$(printf 'codeberg.example\t')"
+git -C "$REPO" remote set-url --push origin git@codeberg.example:acme/other.git
+run_host --delivery "$REPO"
+if [ "$RC" -eq 15 ]; then echo "PASS delivery-other-host-rejects-different-repository"; else echo "FAIL delivery-other-host-rejects-different-repository ($RC: $OUT)"; fails=1; fi
+mkrepo other-paths origin /srv/git/a.git
+git -C "$REPO" remote set-url --push origin /srv/git/b.git
+run_host --delivery "$REPO"
+case "$OUT" in *"cannot be compared"*) echo "PASS delivery-other-without-host-says-it-cannot-compare" ;; *) echo "FAIL delivery-other-without-host-says-it-cannot-compare ($RC: $OUT)"; fails=1 ;; esac
 
 # --- where it runs from, and what it is not ------------------------------------------------------
 mkrepo sub origin https://github.com/acme/app.git; mkdir -p "$REPO/a/b"
