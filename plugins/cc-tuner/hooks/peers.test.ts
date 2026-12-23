@@ -1607,7 +1607,7 @@ test('guard: what a call wrote stays its own after hundreds of later calls, and 
   expect((await me.bash(r, 'git reset --hard')).decision, 'between-its-calls-stays-foreign').toBe('stop')
 })
 
-test('guard: a worktree this session added is its own from its birth, however much changed there; one that only appeared during its call is not', async () => {
+test('guard: in a checkout met for the first time, what changed during this session\'s calls is its own, however much and whoever made the checkout', async () => {
   const { m, session } = machine()
   const r = m.repo('/w/r')
   const me = session('me')
@@ -1623,31 +1623,13 @@ test('guard: a worktree this session added is its own from its birth, however mu
   await me.bash('/w/trial', 'git status')
   expect((await me.bash('/w/trial', 'git reset --hard')).decision, 'its-own-trial-once-it-works-there').toBe('allow')
   m.advance(5)
-  await call(me, r, ['git worktree add $WT'], () => add('/w/variable'))
+  await call(me, r, ['sh setup.sh'], () => { add('/w/variable'); changeIn(m, '/w/variable', 'a.ts') })
   m.advance(5)
-  await call(me, '/w/variable', ['make gen'], () => changeIn(m, '/w/variable', 'a.ts'))
-  m.advance(5)
-  expect(await drop('/w/variable'), 'an-unread-name-and-worked-in-since').toBe('allow')
-  for (const [c, top] of [['git worktree add "$ROOT"/trees/a', '/w/trees/a'], ['git worktree add ~/trees/b -b b', '/w/trees/b'], ['git worktree add /trees/c', '/w/tmp.1/trees/c'],
-    ['git worktree add $ROOT/../wt-d', '/w/wt-d'], ['git worktree add ~/trees/e/', '/w/trees/e']] as const) {
-    await call(me, r, [c.replaceAll('"', '')], () => { add(top); changeIn(m, top, 'a.ts') })
-    m.advance(5)
-    expect(await drop(top), `named-by-its-end: ${c}`).toBe('allow')
-  }
+  expect(await drop('/w/variable'), 'made-by-its-script').toBe('allow')
   m.advance(5)
   changeIn(m, '/w/variable', 'users.ts')
   m.advance(5)
   expect(await drop('/w/variable'), 'a-file-written-there-between-its-calls').toBe('stop')
-
-  await call(me, r, ['make test'], () => { add('/w/users'); changeIn(m, '/w/users', 'a.ts') })
-  m.advance(5)
-  expect(await drop('/w/users'), 'made-by-the-user-during-its-call').toBe('stop')
-  await call(me, r, ['git worktree add /w/mine'], () => { add('/w/mine'); add('/w/hotfix'); changeIn(m, '/w/hotfix', 'a.ts') })
-  m.advance(5)
-  expect(await drop('/w/hotfix'), 'made-by-the-user-during-its-own-add').toBe('stop')
-  await call(me, r, ['git worktree add $WT', then('make test', ';')], () => { add('/w/two'); changeIn(m, '/w/two', 'a.ts') })
-  m.advance(5)
-  expect(await drop('/w/two'), 'an-unread-name-proves-nothing').toBe('stop')
 
   for (const [c, label] of [['git worktree add /w/old', 'named'], ['git worktree add $WT', 'unread']] as const) {
     const q = m.repo(`/w/${label}`)
@@ -1663,12 +1645,10 @@ test('guard: a worktree this session added is its own from its birth, however mu
   }
 
   const peer = session('peer')
-  const mine = await me.before(r, 'make slow')
   await call(peer, r, ['git worktree add /w/theirs'], () => { add('/w/theirs'); changeIn(m, '/w/theirs', 'b.ts') })
-  m.advance(1)
-  await me.after(r, ['make slow'], mine.seen)
+  m.advance(5)
   m.end(peer.pid)
-  expect(await drop('/w/theirs'), 'made-by-another-session-during-its-call').toBe('stop')
+  expect(await drop('/w/theirs'), 'made-by-another-session').toBe('stop')
   await call(me, r, ['git worktree add /w/shared'], () => add('/w/shared'))
   const next = session('next')
   m.advance(5)
@@ -4133,4 +4113,26 @@ test('guard: staging or committing a foreign file stops only next to a peer awak
   expect((await me.bash(r, 'git add -A')).decision, 'a peer here').toBe('stop')
   m.advance(9 * 3600)
   expect((await me.bash(r, 'git add -A')).decision, 'idle for 9 h').toBe('note')
+})
+
+test('guard: a repository made by a call from outside every repository is this session\'s; one it only finds is not', async () => {
+  const { m, session } = machine()
+  m.mkdir('/scratch')
+  const me = session('me')
+  const init = async (c: string, dir: string) => {
+    const v = await me.before('/scratch', c)
+    m.repo(`/scratch/${dir}`)
+    changeIn(m, `/scratch/${dir}`, 'b')
+    m.advance(0.0002)
+    await me.after('/scratch', [c], v.seen)
+    m.advance(5)
+  }
+  await init('git init t', 't')
+  expect((await me.bash('/scratch', 'rm -rf /scratch/t')).decision, 'its-own').toBe('allow')
+  expect((await me.bash('/scratch/t', 'git clean -fd')).decision, 'its-own-from-inside').toBe('allow')
+  m.advance(5)
+  m.repo('/scratch/user')
+  changeIn(m, '/scratch/user', 'u')
+  m.advance(5)
+  expect((await me.bash('/scratch', 'rm -rf /scratch/user')).decision, 'found').toBe('stop')
 })

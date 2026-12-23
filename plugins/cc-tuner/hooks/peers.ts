@@ -148,6 +148,8 @@ const windows = (calls: readonly [number, number][]) => {
 // by the millisecond it falls in.
 const within = (calls: readonly [number, number][], t: number | undefined) => t !== undefined && calls.some(([s, e]) => Math.floor(t) >= s && Math.floor(t) <= e)
 const CALL = '\u0000call'
+// The start of a call the guard only timed: one outside every repository.
+const TIMED = '\u0000timed'
 const STASH = '\u0000stash:'
 const IDLE = 8 * 3600
 const PS_TTL = 60
@@ -292,11 +294,6 @@ function kills(w: readonly string[]): boolean {
   return (name === 'kill' || name === 'pkill' || name === 'killall') && !probes(name, w.slice(1))
 }
 
-// Whether a step is this command, whatever path names its program.
-const stepIs = (step: Partial<Step>, ...head: string[]) => basename(step.words?.[0] ?? '') === head[0] && head.slice(1).every((x, i) => step.words?.[i + 1] === x)
-// What a path ends with, whatever the shell or a `..` makes of its start: `$ROOT/wt/a`, `~/wt/a/` and `$(pwd)/../wt/a` (a
-// substitution stands as `$()` in the word) end with `/wt/a`.
-const ending = (x: string) => /(?:^|[$`~][^/]*|\/\.\.)((?:\/(?!\.\.(?:\/|$))[^/$`~]+)+)\/*$/.exec(x)?.[1]
 // A deletion in `git status`: nothing of the file is left in the index, and committing it loses nothing. Something can still
 // be on disk (a file taken out of the index only, a directory in its place).
 const deleted = ([x, y]: readonly [string, string, string]) => (x === 'D' && y === ' ') || (x === ' ' && y === 'D')
@@ -842,17 +839,22 @@ export class Peers {
     return [name, r]
   }
 
-  // A checkout's first touch also notes what was already changed there: those files are not this session's. So does the
-  // first touch after the session was gone, for the files that changed outside its own calls. From then on only a
-  // session that writes after that moment makes the checkout mixed.
+  // A checkout as this session first meets it: the files changed there outside its own calls are not its own. From then on
+  // only a session that writes after that moment makes the checkout mixed.
+  async first(r: Rec, at: Where): Promise<Checkout> {
+    const co: Checkout = { repo: at[1], expected: await this.branch(at[0]), writer: null, paths: [] }
+    const found = await this.strangers(at, co, r.calls ?? [])
+    return { ...co, ...(found && found.length <= FOUND_MAX && { since: this.now(), found }) }
+  }
+
+  // The first touch after the session was gone looks at the checkout again: what changed meanwhile is not its own.
   private async touch(r: Rec, at: Where): Promise<Checkout> {
     r.seen = this.now()
-    const [top, common] = at
+    const top = at[0]
     const co = r.checkouts[top]
     if (co === undefined) {
-      const expected = await this.branch(top)
-      const found = (await this.status(at, []))?.map(([, , f]) => f)
-      r.checkouts[top] ??= { repo: common, expected, writer: null, paths: [], ...(found && found.length <= FOUND_MAX && { since: this.now(), found }) }
+      const met = await this.first(r, at)
+      r.checkouts[top] ??= met
     } else if (co.away) {
       delete co.away
       const strangers = co.found === undefined ? undefined : await this.strangers(at, co, r.calls ?? [])
@@ -871,24 +873,6 @@ export class Peers {
     const still = (f: string) => changed.some(([, , e]) => covers(e, f))
     co.paths = co.paths.filter(still)
     if (co.found !== undefined) co.found = co.found.filter(still)
-  }
-
-  // A worktree a `git worktree add` of this call made holds nothing the session found there: it is recorded from its
-  // birth. Its `.git` is a file, written once, during the call, and the step names it, whole or by its end where the
-  // shell expands the rest. A name that is all expansion proves nothing: that worktree is judged from its first touch.
-  private async born(r: Rec, plan: readonly Planned[], here: Where | undefined, call: [number, number]) {
-    const adds = plan.filter(p => stepIs(p.st, 'git', 'worktree', 'add')).flatMap(p => { const at = p.at ?? here; return at === undefined ? [] : [{ ...p, at }] })
-    for (const common of new Set(adds.map(p => p.at[1]))) {
-      const steps = adds.filter(p => p.at[1] === common)
-      const list = await this.git(steps[0]!.at[0], 'worktree', 'list', '--porcelain').catch(() => undefined) ?? ''
-      const tops = list.split('\n').filter(l => l.startsWith('worktree ')).map(l => l.slice(9)).filter(t => join(t, '.git') !== common)
-      const times = await this.ctimes(tops.map(t => join(t, '.git')))
-      const made = tops.filter(t => within([call], times.get(join(t, '.git'))))
-      const args = steps.flatMap(p => operands(p.st.words!.slice(3)).map(x => [p.d, x] as const))
-      const names = await Promise.all(args.map(([d, x]) => this.real(join(d, x))))
-      const ends = args.flatMap(([, x]) => ending(x) ?? [])
-      for (const t of made.filter(t => names.includes(t) || ends.some(e => t.endsWith(e)))) r.checkouts[t] = { repo: common, expected: await this.branch(t), writer: null, paths: [], since: Math.floor(call[0] / 1000), found: [] }
-    }
   }
 
   // The changed files of a checkout the session neither edited nor changed during one of `calls`.
@@ -1236,6 +1220,9 @@ export class Peers {
   }
 
   // --- the guard ----------------------------------------------------------------------------------------
+  // The windows of this session's calls outside every repository, until there is a record to keep them in.
+  private timed: [number, number][] = []
+
   // One event: update this session's record and answer allow, note or stop. `before` decides and, for an allowed or
   // noted call, marks the writer, so a long call counts while it runs; a stopped one marks none. `after` records the
   // paths an edit changed and moves the expected branch, only for a call the engine let run.
@@ -1265,7 +1252,11 @@ export class Peers {
     // checkout), a removal, whose roots come from the records, and a destructive step in a directory nobody could tell. Nothing
     // that needs the cwd's checkout does.
     const bare = here === undefined && !plan.some(p => p.at !== undefined)
-    if ((bare && !(ev.phase === 'before' ? await this.finds(plan) : ev.seen?.[CALL] !== undefined)) || (sid === null && ev.phase === 'start')) return { decision: 'allow', line: '' }
+    if ((bare && !(ev.phase === 'before' ? await this.finds(plan) : ev.seen?.[CALL] !== undefined)) || (sid === null && ev.phase === 'start')) {
+      // What the call makes there can be a repository the next one steps into.
+      if (ev.phase === 'after' && ev.ok !== false && ev.seen?.[TIMED] !== undefined) this.timed.push([Number(ev.seen[TIMED]), ended])
+      return { decision: 'allow', line: '', ...(ev.phase === 'before' && plan.some(p => p.writes) && { seen: { [TIMED]: String(ended) } }) }
+    }
     // Peers or this session unknown: nothing is checked, and the call runs. Only a step that loses work, or stops a
     // process or a shared resource, stops, and the ack passes it for 30 minutes like any other: with no record to keep
     // it in, it is kept by this load. The ack covers the guarded steps, each with its directory, its own git
@@ -1295,12 +1286,12 @@ export class Peers {
         if (own !== undefined && own[1].session_id !== sid) await this.follow(recs, own, sid)
       }
       const [name, r] = await this.session(recs, pid, sid)
-      // The window of a call that ended is kept, and the worktrees it added are recorded, before any checkout is touched.
-      const opened = Number(ev.seen?.[CALL])
+      // The window of a call that ended is kept before any checkout is touched.
+      const opened = Number(ev.seen?.[CALL] ?? ev.seen?.[TIMED])
+      r.calls = windows([...(r.calls ?? []), ...this.timed.splice(0)])
       if (ev.phase === 'after' && ev.tool === 'Bash' && r.open?.includes(opened)) r.open.splice(r.open.indexOf(opened), 1)
       if (ev.phase === 'after' && ev.tool === 'Bash' && ev.ok !== false && Number.isFinite(opened)) {
         r.calls = windows([...(r.calls ?? []), [opened, ended]])
-        await this.born(r, plan, here, [opened, ended])
       }
       const co = here === undefined ? undefined : await this.touch(r, here)
       for (const { at } of plan) if (at !== undefined) await this.touch(r, at)
@@ -1819,12 +1810,13 @@ class Guard {
     const top = at[0]
     this.beside = []
     this.dropped = []
-    const co = this.r.checkouts[top]
-    const found = co?.found
+    const [met, others] = [this.r.checkouts[top], [...this.recs].filter(([n]) => n !== this.name).map(([, r]) => r)]
+    const co = met ?? await this.p.first(this.r, at)
+    const found = co.found
     // A step that discards loses what was in the file before this session or next to it, whoever edited it last.
-    const edited = [...this.recs].filter(([n]) => n !== this.name).flatMap(([, r]) => r.checkouts[top]?.paths ?? [])
+    const edited = others.flatMap(r => r.checkouts[top]?.paths ?? [])
     const mine = keeps ? this.own(top) : this.own(top).filter(f => found?.includes(f) !== true && !edited.includes(f))
-    const mixed = co?.mixed === true
+    const mixed = co.mixed === true || (met === undefined && others.some(r => (r.checkouts[top]?.writer ?? null) !== null))
     const calls = mixed && !keeps ? [] : this.r.calls ?? []
     const taken = mixed ? this.running(top) : () => false
     const open = changed.filter(([, , f]) => !owns(mine, f) && found !== undefined && !owns(found, f))
