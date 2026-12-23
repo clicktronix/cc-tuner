@@ -36,35 +36,29 @@ if [ "$MODE" = "pattern" ]; then
   exit 0
 fi
 
-# NOT docs/plans. `/cc-tuner:spec` writes specs to <root>/PLANS/ -- or whichever case the repository
-# already tracks, since on macOS's case-insensitive APFS `docs/PLANS` and `docs/plans` are one
-# directory and on Linux they are two. Either way specs and plans would share a folder and, with
-# matching dates and slugs, could collide as files. git stores literal paths, so the
-# two spellings also disagree about what exists. A distinct directory removes the whole class.
-# The root follows the spec's own convention: wiki/ when the repo uses it, docs/ otherwise.
+# Plans live in <root>/task-plans/, apart from the specs in <root>/PLANS: sharing a folder would let
+# a spec and a plan with the same date and slug collide. `resolve` reads both roots; `create` writes
+# where `spec-dir` points.
 
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not a git repository"
 cd "$ROOT" || die "cannot enter $ROOT"
-PLANS_ROOT="docs"
-if [ "$MODE" = resolve ] && [ "$LOCAL_ONLY" -eq 0 ]; then
-  REV="$(git rev-parse --verify HEAD 2>/dev/null)" || die "cannot read HEAD"
-  [ "$(git cat-file -t "$REV:wiki" 2>/dev/null)" = tree ] && PLANS_ROOT="wiki"
-else
-  [ -d wiki ] && PLANS_ROOT="wiki"
-fi
-DIR="$PLANS_ROOT/task-plans"
 
-if [ "$MODE" = "spec-dir" ]; then
-  # The docs pointer (`docs: <path>` in sdlc.local.md) names the documentation root. Only docs/ and wiki/
-  # can hold specs, since merge.sh and the plan grammar know those two; any other pointer keeps the guess.
+# The root is wiki/ when git tracks files under it, docs/ otherwise. The docs pointer (`docs: <path>`
+# in sdlc.local.md) overrides that; only docs/ and wiki/ can hold specs, since merge.sh and the plan
+# grammar know those two, so any other pointer keeps the guess.
+plans_root() { # sets PLANS_ROOT
+  PLANS_ROOT=docs
+  if git ls-files -- wiki 2>/dev/null | grep -q /; then PLANS_ROOT=wiki; fi
   POINTER="$(bash "$SELF_DIR/setup/docs-pointer.sh" .)" || die "cannot read the docs pointer"
   case "${POINTER%%/*}" in docs|wiki) PLANS_ROOT="${POINTER%%/*}" ;; esac
-  # <root>/PLANS, in whatever case the repository already tracks. The root is wiki/ when it exists,
-  # docs/ otherwise (PLANS_ROOT, the same rule as DIR above). Only a directory named exactly "plans" in some
-  # case counts: a substring pathspec such as 'docs/*lans*' crosses `/` and matched
-  # docs/task-plans/<file>, so a repository with plans and no specs put its specs where merge.sh
-  # looks for plans. Tracked entries decide first (git is case-sensitive, a laptop is not), then the
-  # working tree, then the default spelling.
+}
+
+if [ "$MODE" = "spec-dir" ]; then
+  plans_root
+  # <root>/PLANS, in whatever case the repository already tracks. Only a directory named exactly
+  # "plans" in some case counts: a substring pathspec such as 'docs/*lans*' crosses `/` and matches
+  # docs/task-plans/<file>. Tracked entries decide first (git is case-sensitive, a laptop is not),
+  # then the working tree, then the default spelling.
   name="$(git ls-files -- "$PLANS_ROOT" 2>/dev/null \
     | awk -F/ 'NF >= 3 && tolower($2) == "plans" { print $2; exit }')"
   if [ -z "$name" ] && [ -d "$PLANS_ROOT" ]; then
@@ -86,31 +80,29 @@ SLUG="$(printf '%s' "$BRANCH" \
   | sed -e 's/[^a-z0-9]/-/g' -e 's/--*/-/g' -e 's/^-//' -e 's/-$//')"
 [ -n "$SLUG" ] || die "branch '$BRANCH' has no usable slug"
 
-# The date prefix is matched by shape, not by wildcard. `<dir>/*-main.md` would also match
-# `2026-08-13-rewrite-main.md`; anchoring `????-??-??-` to the front cannot.
-PATTERN="$DIR/????-??-??-$SLUG.md"
+# The date prefix is matched by shape, not by wildcard: `*-main.md` would also match another
+# branch's `2026-08-13-rewrite-main.md`.
+NAME="????-??-??-$SLUG.md"
+LOOKED="{docs,wiki}/task-plans/$NAME"
 
 committed_plans() {
   set -o pipefail
-  git ls-tree -z "$REV" -- "$DIR/" | while IFS= read -r -d '' entry; do
+  git ls-tree -z "$REV" -- docs/task-plans/ wiki/task-plans/ | while IFS= read -r -d '' entry; do
     path="${entry#*$'\t'}"
     case "$entry" in
       '100644 blob '*|'100755 blob '*) ;;
       *) continue ;;
     esac
-    case "$path" in $PATTERN) printf '%s\n' "$path" ;; esac
+    case "$path" in docs/task-plans/$NAME|wiki/task-plans/$NAME) printf '%s\n' "$path" ;; esac
   done
 }
 
 case "$MODE" in
   create)
-    # A second plan for one branch is the ambiguity `resolve` refuses. Failing here, where the fix is
-    # obvious, beats writing the file and failing later in a hook with no context.
-    existing="$(git ls-files -- "$PATTERN" 2>/dev/null)"
-    # Untracked files count too. `git ls-files` sees only what is committed, so an earlier revision
-    # happily returned a path that already had a file on it, and the caller's Write overwrote a plan
-    # that was merely not committed yet.
-    for f in $PATTERN; do
+    # A second plan for one branch is the ambiguity `resolve` refuses; failing here is cheaper than
+    # failing later in a hook. Untracked files count too: the caller's Write would overwrite them.
+    existing="$(git ls-files -- "docs/task-plans/$NAME" "wiki/task-plans/$NAME" 2>/dev/null)"
+    for f in docs/task-plans/$NAME wiki/task-plans/$NAME; do
       [ -e "$f" ] || continue
       case "$existing" in *"$f"*) ;; *) existing="${existing:+$existing
 }$f (untracked)" ;; esac
@@ -121,37 +113,32 @@ case "$MODE" in
       printf 'edit it, or remove it first.\n' >&2
       exit 1
     fi
-    CANDIDATE="$DIR/$(date -u +%Y-%m-%d)-$SLUG.md"
-    [ ! -e "$CANDIDATE" ] || {
-      printf 'plan-path: %s already exists on disk\n' "$CANDIDATE" >&2
-      exit 1
-    }
-    # Create the directory, because `create` exists to hand back a path the caller can write. It did
-    # not until 2026-08-21, and in a repository with no plan directory yet the caller's first Write
-    # failed with "no such file or directory" -- observed in a live run, which recovered by making the
-    # directory itself. Every caller would have to, so the one that knows the path does it.
+    plans_root
+    DIR="$PLANS_ROOT/task-plans"
+    # Create the directory, so the caller can write the path at once.
     mkdir -p "$DIR" || die "cannot create $DIR"
-    printf '%s\n' "$CANDIDATE"
+    printf '%s/%s-%s.md\n' "$DIR" "$(date -u +%Y-%m-%d)" "$SLUG"
     ;;
   resolve)
     found=""
     if [ "$LOCAL_ONLY" -eq 1 ]; then
-      for path in "$DIR"/????-??-??-"$SLUG".md; do
+      for path in docs/task-plans/$NAME wiki/task-plans/$NAME; do
         [ -f "$path" ] && [ ! -L "$path" ] || continue
         found="${found:+$found
 }$path"
       done
       missing="no local plan"
     else
-      # ls-tree takes a literal directory pathspec. Match the canonical basename ourselves
-      # and read NUL records so unrelated filenames cannot be quoted or mistaken for plans.
+      REV="$(git rev-parse --verify HEAD 2>/dev/null)" || die "cannot read HEAD"
+      # ls-tree takes literal directory pathspecs. Match the canonical basename ourselves and read
+      # NUL records so unrelated filenames cannot be quoted or mistaken for plans.
       found="$(committed_plans)" || die "cannot list plans in HEAD"
       missing="no committed plan"
     fi
     n="$(printf '%s' "$found" | grep -c . )"
     case "$n" in
       1) printf '%s\n' "$found" ;;
-      0) die "$missing for branch '$BRANCH' (looked for $PATTERN)" ;;
+      0) die "$missing for branch '$BRANCH' (looked for $LOOKED)" ;;
       *)
         printf 'plan-path: %s plans claim branch %s:\n' "$n" "$BRANCH" >&2
         printf '%s\n' "$found" | sed 's/^/  /' >&2
