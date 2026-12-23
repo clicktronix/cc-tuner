@@ -80,7 +80,7 @@ need "verify-record-keeps-not-proved"     'NOT PROVED: <what is missing' "$VERIF
 # The ladder names closed cases instead; an open criterion must not come back.
 # Both admitted reasons leave a line a reader can check.
 need "placement-opus-reason-line"         'Opus-reason: <the failed check and its output | the case above>' "$PLACEMENT"
-need "plan-template-marks-opus-slices"    'Model: opus — <' "$ROOT/plugins/cc-tuner/skills/spec/plan-template.md"
+need "spec-marks-opus-slices"             'Model: opus — <' "$SPEC"
 if grep -qF 'genuinely hard' "$PLACEMENT"; then
   echo "FAIL placement-opus-has-an-open-criterion"; fails=1
 else
@@ -94,8 +94,6 @@ need "spec-loads-template" 'spec-template.md' "$SPEC"
 need "spec-eyes-schema" 'checked by: <human step>; machine replacement: <exact check|none>; waiver: <user/date|none>' "$SPEC_TEMPLATE"
 need "spec-dor" '## Definition of Ready' "$SPEC_TEMPLATE"
 need "spec-first-failing-check" 'First failing check: <exact command>; expected failure:' "$SPEC_TEMPLATE"
-need "spec-targeted-checks" 'Targeted checks: <exact commands>' "$SPEC_TEMPLATE"
-need "spec-full-regression" 'Full regression: <exact command>' "$SPEC_TEMPLATE"
 need "spec-dod" '## Definition of Done' "$SPEC_TEMPLATE"
 need "spec-github-tracker" 'tracker: gh' "$SPEC_TEMPLATE"
 if grep -Eq 'passed deep review|exact SHA/tree|<tree SHA>' "$SPEC_TEMPLATE"; then

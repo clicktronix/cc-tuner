@@ -3,12 +3,7 @@
 **Spec:** <replace with the repository-relative spec path>
 **Branch:** <replace with the task branch>
 
-Replace both headers and every slice below. `Owned paths: <REPLACE_ME>` is required: fill it using
-the grammar from `plan-lint.sh --help`, then run `plan-lint.sh check`.
-Use `Owned paths: .` by itself when a filename cannot be represented as a literal entry, such as
-`a,b.md` at the repository root. The slice claims the entire repository and runs on its own.
-When `/run`'s placement reference (Agent selection) puts a slice's work on Opus, add the line
-`Model: opus — <case>` under `Delivers:`.
+Replace both headers and every slice below. `plan-lint.sh --help` gives the grammar.
 
 ## Slice 1 — <what this slice makes work>
 Blocked by: none
