@@ -39,14 +39,6 @@ class Machine {
   failing = new Map<string, number>()
   trees = new Map<string, string[]>()
   configs = new Map<string, string>()
-  // Files whose change is only CR at line ends, per repository: `git diff --ignore-cr-at-eol` leaves them out.
-  crOnly = new Map<string, string[]>()
-  // `key\nvalue` entries `git config --get-regexp ^core\.` gives per repository.
-  core = new Map<string, string[]>()
-  // What `git var` reports for an attribute file, by variable.
-  attrPaths = new Map<string, string>()
-  // The default user attribute file the shell builds from XDG_CONFIG_HOME or HOME.
-  xdg = '/home/u/.config/git/attributes'
   // The commands whose output is cut off, and symbolic links (path -> target).
   truncate = new Set<string>()
   links = new Map<string, string>()
@@ -148,12 +140,9 @@ class Machine {
         this.ran.push([...argv])
         this.envs[argv[0]!] = init?.env
         this.calls.push([[...argv], init?.env])
-        const strip = (xs: readonly string[]) => xs.filter((x, i) => x !== '-c' && xs[i - 1] !== '-c' && !x.startsWith('--attr-source=') && x !== '--literal-pathspecs')
-        // status runs isolated: a shell that names the checkout fourth, two attribute files after it, then git's arguments.
-        const isolated = argv[0] === '/bin/sh' && argv[2]?.includes('--work-tree="$w"')
-        const bare = isolated ? ['git', '-C', argv[7]!, ...strip(argv.slice(10))] : argv[0] === 'git' ? strip(argv) : argv
-        const name = bare[0] === 'git' ? `git ${bare[3]}` : bare[0] === '/bin/sh' && bare[2]?.includes('merge-tree') ? 'merge-tree'
-          : bare[0] === 'ps' && bare.includes('-A') ? 'ps -A' : bare[0]!
+        const strip = (xs: readonly string[]) => xs.filter((x, i) => x !== '-c' && xs[i - 1] !== '-c' && x !== '--literal-pathspecs')
+        const bare = argv[0] === 'git' ? strip(argv) : argv
+        const name = bare[0] === 'git' ? `git ${bare[3]}` : bare[0] === 'ps' && bare.includes('-A') ? 'ps -A' : bare[0]!
         const failing = this.failing.get(name)
         const out = { exitCode: 0, ...this.answer(pid, bare), ...(failing !== undefined && { exitCode: failing }) }
         // Output cut off loses its end, as the engine's limit does.
@@ -175,14 +164,6 @@ class Machine {
     if (cmd === 'git' && a[2] === 'status') {
       const spec = a.includes('--') ? a.slice(a.indexOf('--') + 1) : undefined
       return { stdout: (this.status.get(a[1]!) ?? []).filter(e => a.includes('--ignored=matching') || !e.startsWith('!!')).filter(e => spec === undefined || spec.includes(e.slice(3))).map(e => `${e}\0`).join('') }
-    }
-    if (cmd === 'git' && a[2] === 'diff') {
-      const asked = a.slice(a.indexOf('--') + 1)
-      return { stdout: asked.filter(f => !(this.crOnly.get(a[1]!) ?? []).includes(f)).map(f => `${f}\0`).join('') }
-    }
-    if (cmd === 'git' && a[2] === 'config' && a.includes('--get-regexp')) {
-      const entries = this.core.get(a[1]!) ?? []
-      return entries.length === 0 ? { exitCode: 1, stdout: '' } : { stdout: entries.map(e => `${e}\0`).join('') }
     }
     if (cmd === 'git' && a[2] === 'config') {
       const v = this.configs.get(`${a[1]}|${a[a.length - 1]}`)
@@ -217,9 +198,8 @@ class Machine {
       else if (a[1].includes('rm -rf')) this.drop(lock)
       return { stdout: '' }
     }
-    if (cmd === '/bin/sh' && a[1]?.includes('XDG_CONFIG_HOME')) return { stdout: `${this.xdg}\n` }
-    if (cmd === '/bin/sh' && a[1]?.includes('merge-tree')) {
-      const out = this.merges.get(`${a[5]}-${a[6]}`)
+    if (cmd === 'git' && a[2] === 'merge-tree') {
+      const out = this.merges.get(a.slice(-2).join('-'))
       const tree = 'a'.repeat(40)
       // '!error' stands for git failing with exit 1 and no tree, as an object-format mismatch does.
       if (out === '!error') return { exitCode: 1, stdout: '' }
@@ -235,8 +215,6 @@ class Machine {
       return { stdout: [...this.procs].filter(([, x]) => (mode === 'x' ? x.name === pat : x.args.includes(pat))).map(([p]) => p).join('\n') }
     }
     if (cmd === 'lsof') return { stdout: `${this.ports.get(Number(a[a.length - 1]!.slice(1))) ?? ''}\n` }
-    // `git var GIT_ATTR_GLOBAL` / `GIT_ATTR_SYSTEM`: the paths git 2.42 reports.
-    if (cmd === 'git' && a[2] === 'var') return { stdout: `${this.attrPaths.get(a[3]!) ?? (a[3] === 'GIT_ATTR_GLOBAL' ? '/home/u/.config/git/attributes' : '/etc/gitattributes')}\n` }
     return { exitCode: 127, stdout: '' }
   }
 }
@@ -1227,7 +1205,7 @@ test('report: claims, edited paths, and merge-tree conflicts of same-repository 
   expect(out).toContain('edited: lib/x.ts')
   expect(out).toContain('conflicts with HEAD: f.txt')
   expect(out.split('\n').filter(l => l.includes('conflicts with HEAD')).length).toBe(1)
-  expect(m.ran.filter(a => a[2]?.includes('merge-tree')).map(a => a[7])).toEqual([`sha-${wa}`, `sha-${wb}`])
+  expect(m.ran.filter(a => a.includes('merge-tree')).map(a => a.at(-1))).toEqual([`sha-${wa}`, `sha-${wb}`])
   expect(m.files.has(`${DIR}/merge/v3/sha-${ra}-sha-${wa}`), 'report-caches-per-sha-pair').toBe(true)
   m.put(`${DIR}/merge/v3/sha-${ra}-sha-${wa}`, '["cached.txt"]')
   expect(await sr.report(ra)).toContain('conflicts with HEAD: cached.txt')
@@ -2073,177 +2051,6 @@ test('guard: a destructive command given git configuration of its own stops, sin
   for (const c of destructive) expect((await decide(r, c)).decision, `config-none-${c}`).toBe('allow')
 })
 
-const INERT = ['core.attributesFile=/dev/null', 'core.fsmonitor=false', 'core.untrackedCache=false', '--literal-pathspecs']
-const isolatedStatus = (a: readonly string[]) => a[0] === '/bin/sh' && a[2]?.includes('--work-tree="$w"') === true
-
-test('inspection: status runs in a git directory of its own with no config, hook or include; other reads are inert in the checkout', async () => {
-  const { m, r, peer, me, ready, decide } = world()
-  await ready
-  m.dirty(r, ' M f')
-  m.end(peer.pid)
-  m.put(`${r}/.git/info/attributes`, 'f filter=evil')
-  m.ran.length = 0
-  m.reads.length = 0
-  expect((await decide(r, 'git reset --hard')).reason).toContain('would discard f')
-  const status = m.ran.find(isolatedStatus)!
-  expect(status, 'status-runs-isolated').toBeDefined()
-  for (const part of ['GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1', 'init -q --bare --template=', '--object-format="$f"', 'objects/info/alternates',
-    'GIT_INDEX_FILE="$g/index"', '--git-dir="$d" --work-tree="$w"', 'unset GIT_DIR', 'for x in exclude attributes']) expect(status[2], `isolated-${part}`).toContain(part)
-  expect(status.slice(4, 8), 'isolated-gets-the-common-dir-git-dir-and-checkout').toEqual([DIR, `${r}/.git`, `${r}/.git`, r])
-  for (const x of INERT.filter(x => !x.startsWith('core.attributesFile'))) expect(status, `isolated-${x}`).toContain(x)
-  expect(status[2], 'isolated-reads-the-copied-user-and-system-attributes').toContain('core.attributesFile="$d/attrs"')
-  expect(status, 'isolated-not-the-null-attributes-file').not.toContain('core.attributesFile=/dev/null')
-  expect(m.reads.includes(`${r}/.git/info/attributes`), 'info-attributes-is-never-read-by-the-guard').toBe(false)
-  // Discovering the user's and system's attribute files asks git as it reads them, so that call alone lacks the null file.
-  const discovery = (a: readonly string[]) => a.includes('var') || a.includes('core.attributesFile')
-  for (const argv of m.ran.filter(a => a[0] === 'git')) for (const x of INERT) if (!(discovery(argv) && x.startsWith('core.attributesFile'))) expect(argv, `inert-git-${argv[argv.indexOf('-C') + 2]}-${x}`).toContain(x)
-  expect(m.ran.some(a => a.some(x => x.startsWith('--attr-source'))), 'no-attr-source-needed').toBe(false)
-  const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_ATTR_NOSYSTEM: '1', GIT_ALLOW_PROTOCOL: 'cc-tuner-none', GIT_NO_LAZY_FETCH: '1' }
-  for (const [argv, env] of m.calls.filter(([a]) => (a[0] === 'git' && !discovery(a)) || isolatedStatus(a))) expect(env, `inert-git-env-${argv.slice(-2).join(' ')}`).toEqual(GIT_ENV)
-  for (const [, env] of m.calls.filter(([a]) => a[0] === 'git' && discovery(a))) expect(env, 'discovery-runs-no-transport').toMatchObject({ GIT_ALLOW_PROTOCOL: 'cc-tuner-none', GIT_NO_LAZY_FETCH: '1' })
-  const peer2 = m.spawn(), wt = m.worktree(r, '/w/wt', 'feat')
-  await new Session(m, peer2, 'p2').touch(wt)
-  m.shas.set(wt, 'sha-other')
-  m.ran.length = 0
-  await me.report(r)
-  const merge = m.ran.find(a => a[2]?.includes('merge-tree'))!
-  for (const x of INERT) expect(merge, `inert-merge-tree-${x}`).toContain(x)
-  expect(merge[2], 'inert-merge-tree-runs-in-a-bare-repository-of-its-own').toContain('init -q --bare')
-  expect(merge[2], 'inert-merge-tree-takes-the-object-format').toContain('--object-format=')
-  expect(merge[2], 'inert-merge-tree-reads-no-user-or-system-config').toContain('GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1')
-  expect(merge[2], 'inert-merge-tree-names-come-raw').toContain('--name-only -z')
-  expect(merge, 'inert-merge-tree-not-in-the-checkout').not.toContain('-C')
-})
-
-test('inspection: the isolated status takes the core settings that shape it, and nothing else', async () => {
-  const { m, r, peer, ready, decide } = world()
-  await ready
-  m.dirty(r, ' M f')
-  m.end(peer.pid)
-  m.core.set(r, ['core.autocrlf\ninput', 'core.excludesfile\n~/ignore', 'core.hookspath\n/evil', 'core.fsmonitor\n/evil', 'core.ignorecase\ntrue'])
-  m.ran.length = 0
-  await decide(r, 'git reset --hard')
-  const pairs = (a => a.filter((x, i) => a[i - 1] === '-c'))(m.ran.find(isolatedStatus)!)
-  for (const x of ['core.autocrlf=input', 'core.excludesfile=/home/u/ignore', 'core.ignorecase=true']) expect(pairs, `core-copied-${x}`).toContain(x)
-  expect(pairs.some(x => x.startsWith('core.hookspath') || x === 'core.fsmonitor=/evil'), 'core-nothing-that-runs-anything').toBe(false)
-})
-
-test('inspection: core settings and attribute files are read again for every status, however recent the last one', async () => {
-  const { m, r, peer, ready } = world()
-  await ready
-  m.dirty(r, ' M f')
-  m.end(peer.pid)
-  const s = new Session(m, m.spawn(m.spawn(1, 'claude'), 'bash'), 'same')
-  m.core.set(r, ['core.excludesfile\n/old-ignore'])
-  m.configs.set(`${r}|core.attributesFile`, '/old-attributes')
-  await s.bash(r, 'git status')
-  m.core.set(r, ['core.excludesfile\n/new-ignore'])
-  m.configs.set(`${r}|core.attributesFile`, '/new-attributes')
-  m.ran.length = 0
-  await s.bash(r, 'git reset --hard')
-  const status = m.ran.find(isolatedStatus)!
-  expect(status, 'excludes-file-read-again').toContain('core.excludesfile=/new-ignore')
-  expect(status[8], 'attributes-file-read-again').toBe('/new-attributes')
-})
-
-test('inspection: a branch that moves while status is read leaves the tree unread', async () => {
-  const { m, r, peer, ready, decide } = world()
-  await ready
-  m.dirty(r, ' M f')
-  m.end(peer.pid)
-  m.onRun = argv => { if (isolatedStatus(argv)) { m.head(r, 'side'); m.onRun = undefined } }
-  expect((await decide(r, 'git reset --hard')).reason, 'branch-moved-during-status-is-unread').toContain('could not read git status')
-})
-
-test('inspection: a branch round trip while core settings are read leaves the tree unread', async () => {
-  const { m, r, peer, ready, decide } = world()
-  await ready
-  m.dirty(r, ' M f')
-  m.end(peer.pid)
-  const fresh = new Session(m, m.spawn(m.spawn(1, 'claude'), 'bash'), 'fresh')
-  await fresh.bash(r, 'git status')
-  m.advance(61)
-  m.onRun = argv => { if (argv.includes('--get-regexp')) { m.head(r, 'side'); m.head(r, 'main'); m.onRun = undefined } }
-  expect((await fresh.bash(r, 'git reset --hard')).reason, 'round-trip-is-unread').toContain('could not read git status')
-})
-
-test('inspection: in a reftable repository HEAD is read through git, so a switch during status leaves the tree unread', async () => {
-  const { m, r, peer, ready, decide } = world()
-  await ready
-  m.dirty(r, ' M f')
-  m.end(peer.pid)
-  m.put(`${r}/.git/HEAD`, 'ref: refs/heads/.invalid\n')
-  m.symbolic.set(r, 'refs/heads/main')
-  m.put(`${r}/.git/reftable/tables.list`, 'x')
-  m.onRun = argv => { if (isolatedStatus(argv)) { m.symbolic.set(r, 'refs/heads/side'); m.put(`${r}/.git/reftable/tables.list`, 'y'); m.onRun = undefined } }
-  expect((await decide(r, 'git reset --hard')).reason, 'reftable-switch-is-unread').toContain('could not read git status')
-})
-
-test('inspection: a linked worktree on reftable is watched through its own table list', async () => {
-  const { m, r, peer, ready } = world()
-  await ready
-  m.end(peer.pid)
-  const wt = m.worktree(r, '/w/wt', 'wt-main')
-  const gd = `${r}/.git/worktrees/wt`
-  m.put(`${gd}/HEAD`, 'ref: refs/heads/.invalid\n')
-  m.symbolic.set(wt, 'refs/heads/wt-main')
-  m.put(`${gd}/reftable/tables.list`, 'x')
-  m.dirty(wt, ' M f')
-  const fresh = new Session(m, m.spawn(m.spawn(1, 'claude'), 'bash'), 'fresh')
-  await fresh.bash(wt, 'git status')
-  m.advance(61)
-  m.onRun = argv => { if (argv.includes('--get-regexp')) { m.put(`${gd}/reftable/tables.list`, 'side'); m.put(`${gd}/reftable/tables.list`, 'back'); m.onRun = undefined } }
-  expect((await fresh.bash(wt, 'git reset --hard')).reason, 'worktree-reftable-round-trip-is-unread').toContain('could not read git status')
-})
-
-test('inspection: attribute files come from git var as git resolves them; a failure or a cut-off answer leaves the tree unread', async () => {
-  const { m, r, peer, ready, decide } = world()
-  await ready
-  m.dirty(r, ' M f')
-  m.end(peer.pid)
-  const fresh = () => new Session(m, m.spawn(m.spawn(1, 'claude'), 'bash'), `s${m.clock}`)
-  m.configs.set(`${r}|core.attributesFile`, '.git/custom attributes ')
-  m.ran.length = 0
-  await fresh().bash(r, 'git reset --hard')
-  const status = m.ran.find(isolatedStatus)!
-  expect(status[8], 'a-relative-path-is-the-checkouts-and-a-trailing-space-stays').toBe(`${r}/.git/custom attributes `)
-  expect(status[2], 'copied-files-are-kept-apart-by-a-newline').toContain('{ cat "$x" && echo; }')
-  m.configs.set(`${r}|core.attributesFile`, 'link/../attributes')
-  m.ran.length = 0
-  await fresh().bash(r, 'git reset --hard')
-  expect(m.ran.find(isolatedStatus)![8], 'the-written-path-is-joined-literally').toBe(`${r}/link/../attributes`)
-  m.configs.delete(`${r}|core.attributesFile`)
-  m.ran.length = 0
-  await fresh().bash(r, 'git reset --hard')
-  expect(m.ran.find(isolatedStatus)![8], 'unset-means-the-xdg-default').toBe('/home/u/.config/git/attributes')
-  m.xdg = 'relative-xdg/git/attributes'
-  m.ran.length = 0
-  await fresh().bash(r, 'git reset --hard')
-  expect(m.ran.find(isolatedStatus)![8], 'a-relative-default-is-the-checkouts').toBe(`${r}/relative-xdg/git/attributes`)
-  const xdgScript = m.ran.find(x => x[0] === '/bin/sh' && x[2]?.includes('XDG_CONFIG_HOME'))![2]!
-  expect(xdgScript, 'the-default-is-printed-byte-for-byte').toContain("printf '%s")
-  expect(xdgScript, 'not-through-echo').not.toContain('echo ')
-  m.xdg = '/home/u/.config/git/attributes'
-  m.failing.set('git var', 128)
-  const v = await fresh().bash(r, 'git reset --hard')
-  expect(v.reason, 'a-failed-git-var-is-unread').toContain('could not read git status')
-  expect(v.reason, 'and-names-the-git-it-needs').toContain('git 2.42 or newer')
-  m.failing.delete('git var')
-  m.truncate.add('git var')
-  expect((await fresh().bash(r, 'git reset --hard')).reason, 'a-cut-off-git-var-is-unread').toContain('could not read git status')
-})
-
-test('inspection: config that cannot be read leaves status unread, and it is not run', async () => {
-  const { m, r, peer, ready, decide } = world()
-  await ready
-  m.dirty(r, ' M f')
-  m.end(peer.pid)
-  m.failing.set('git config', 2)
-  m.ran.length = 0
-  expect((await decide(r, 'git reset --hard --no-recurse-submodules')).reason, 'config-unreadable-is-unread').toContain('could not read git status')
-  expect(m.ran.some(isolatedStatus), 'config-unreadable-runs-no-status').toBe(false)
-})
-
 test('inspection: output the engine cut off is no answer: status, a tree and merge-tree read as unread, and nothing incomplete is cached', async () => {
   const { m, r, peer, me, ready, decide } = world()
   await ready
@@ -2260,9 +2067,9 @@ test('inspection: output the engine cut off is no answer: status, a tree and mer
   const peer2 = m.spawn(), wt = m.worktree(r, '/w/wt', 'feat')
   await new Session(m, peer2, 'p2').touch(wt)
   m.shas.set(wt, 'sha-other')
-  m.truncate.add('merge-tree')
+  m.truncate.add('git merge-tree')
   expect(await me.report(r), 'truncated-merge-tree-is-not-computed').toContain('conflicts with HEAD: not computed')
-  m.truncate.delete('merge-tree')
+  m.truncate.delete('git merge-tree')
   m.merges.set(`sha-${r}-sha-other`, 'f.txt')
   expect(await me.report(r), 'a-cut-off-merge-tree-was-not-cached').toContain('conflicts with HEAD: f.txt')
 })
@@ -2366,29 +2173,6 @@ test('inspection: a process list that cannot be read stops a kill and a shared s
   m.failing.set('/bin/sh', 1)
   const other = new Session(m, m.spawn(m.spawn(1, 'claude'), 'bash'), 'other')
   expect((await other.bash(r, 'git reset --hard')).reason, 'a-failed-parent-pid-read-is-unread').toContain('could not read the process list')
-})
-
-test('inspection: a git too old for the guard is never run unchecked; the guard says so and treats the tree as unread', async () => {
-  const { m, r, peer, me, ready, decide } = world()
-  await ready
-  m.dirty(r, ' M f')
-  m.end(peer.pid)
-  m.failing.set('git status', 129)
-  const { decision, reason } = await decide(r, 'git reset --hard')
-  expect(decision).toBe('stop')
-  expect(reason, 'inert-old-git-says-so').toContain('the guard needs git 2.42 or newer')
-  expect(reason, 'inert-old-git-is-unread').toContain('could not read git status')
-  expect(reason, 'a-discard-is-what-may-lose-files').toContain('may discard files this session did not make')
-  expect(reason!.match(/cc-tuner:/g), 'one-prefix-per-reason').toHaveLength(1)
-  for (const c of ['git commit -am m', 'git add -A', 'git add f', then('git commit -m m')] as const) {
-    const kept = await (typeof c === 'string' ? decide(r, c) : decide(r, 'git add f', c))
-    expect(kept.decision, `inert-old-git-lets-a-commit-run: ${typeof c === 'string' ? c : 'add then commit'}`).toBe('allow')
-    if (c !== 'git add f') expect(kept.inactive, 'inert-old-git-says-the-guard-is-inactive-there').toContain('git 2.42 or newer')
-  }
-  const runs = m.ran.length
-  await decide(r, 'git commit -am m')
-  await me.check({ tool: 'Edit', cwd: r, path: `${r}/new.txt` })
-  expect(m.ran.slice(runs).filter(a => a[0] !== 'ps').map(a => a.slice(0, 4).join(' ').slice(0, 60)), 'inert-old-git-is-not-asked-again').toEqual([])
 })
 
 test('guard: reset --hard, checkout -f and switch -f stop for an untracked foreign file the destination tree holds', async () => {
@@ -2920,13 +2704,12 @@ test('a decision spawns only the processes it needs: ps once a minute, git statu
   await ready
   m.ran.length = 0
   for (const c of ['ls', 'npm test', 'git switch x', 'git commit -m m']) await decide(r, c)
-  const label = (a: readonly string[]) => (isolatedStatus(a) ? 'isolated status' : a[0] === '/bin/sh' ? 'xdg' : a.includes('--get-regexp') ? 'core' : a.includes('var') ? 'system attributes' : a.includes('--get') ? 'user attributes' : a.join(' '))
-  expect(m.ran.map(label), 'settings are read fresh right before the status they shape').toEqual(['core', 'user attributes', 'xdg', 'system attributes', 'isolated status'])
+  expect(m.ran.map(a => a.find(x => x === 'status')), 'one status, for the commit').toEqual(['status'])
   m.advance(61)
   await decide(r, 'npm test')
-  expect(m.ran.slice(5).map(a => a[0]), 'its own start time is read once').toEqual([])
+  expect(m.ran.slice(1).map(a => a[0]), 'its own start time is read once').toEqual([])
   await decide(r, 'git switch x')
-  expect(m.ran.slice(5).map(a => a[0]), 'a peer\'s start time is read again after a minute').toEqual(['ps'])
+  expect(m.ran.slice(1).map(a => a[0]), 'a peer\'s start time is read again after a minute').toEqual(['ps'])
 })
 
 // --- resources: a shared one is not stopped under a live peer, an exclusive one is used by one session at a time ----
@@ -3601,7 +3384,6 @@ test('guard: a git status that did not run is not a clean tree', async () => {
     const v = await decide(r, c)
     expect(v.decision, `guard-unreadable-status-stops: ${c}`).toBe('stop')
     expect(v.reason).toContain('could not read git status')
-    expect(v.reason, 'no-old-git-is-blamed-without-evidence').not.toContain('2.42')
   }
   // A step that keeps every file runs: the guard says it is inactive there, and register.ts tells the agent once a session.
   for (const c of ['git commit -m m', 'git add -A', 'git commit -am m']) {
@@ -3638,13 +3420,10 @@ test('resource: a fresh machine has the record directory made before the first l
   expect(m.ran.filter(a => a[2]?.includes('umask 077')).length, 'record-dir-made-private-once').toBe(1)
 })
 
-test('record: ps reads in UTC and the C locale; the sweep removes old object directories', async () => {
-  const { m, r, ready, decide } = world()
+test('record: ps reads in UTC and the C locale', async () => {
+  const { m, ready } = world()
   await ready
   expect(m.envs.ps).toEqual({ LC_ALL: 'C', TZ: 'UTC' })
-  m.advance(3601)
-  await decide(r, 'git status')
-  expect(m.ran.some(a => a[2]?.includes('.objects.') && a[2].includes('-mmin +60')), 'record-sweep-removes-old-object-dirs').toBe(true)
 })
 
 test('the module needs a place for records: no HOME and no CC_TUNER_PEERS_DIR leaves no record and says so', async ($, on) => {
@@ -3835,29 +3614,6 @@ test('record: a reftable HEAD is read through git', async () => {
 })
 
 // --- second review on 3b0bbc9 ------------------------------------------------------------------------------
-test('inspection: status runs from the top of the checkout, whatever directory the engine runs in', async () => {
-  const { m, r, peer, ready, decide } = world()
-  await ready
-  m.dirty(r, ' M f')
-  m.end(peer.pid)
-  m.ran.length = 0
-  await decide(r, 'git reset --hard')
-  expect(m.ran.find(isolatedStatus)![2], 'status-cds-to-the-work-tree').toContain('cd "$w" &&')
-})
-
-test('inspection: system attributes that git was told to skip leave the status readable', async () => {
-  const { m, r, peer, ready, decide } = world()
-  await ready
-  m.dirty(r, ' M f')
-  m.end(peer.pid)
-  m.failing.set('git var', 1)
-  m.ran.length = 0
-  const v = await decide(r, 'git reset --hard')
-  expect(v.reason ?? '', 'no-system-attributes-is-read').not.toContain('could not read git status')
-  expect(v.reason ?? '', 'no-system-attributes-is-no-old-git').not.toContain('git 2.42')
-  expect(m.ran.find(isolatedStatus)![9], 'no-system-file-is-copied').toBe('')
-})
-
 test('resource: a holder that cannot be read gives back what the call took', async () => {
   const { m, session } = machine()
   const r = m.repo('/w/r')
@@ -3987,26 +3743,6 @@ test('guard: a step after a cd it does not wait on is decided in that directory 
   expect(missing.reason).toContain('the directory of its `cd` or `-C` (/w/r/nowhere) does not exist')
   expect((await me.bash(r, assumed('nowhere', 'git commit -m m'))).decision, 'a commit there runs').toBe('allow')
   expect((await me.bash(r, at('out', 'rm -rf tmp', '&&'))).decision, 'a cd the step waits on needs no directory yet (mkdir -p out && cd out && …)').toBe('allow')
-})
-
-test('the module says once a session that the guard is inactive where git is too old to read the checkout, and the commit runs', async ($, on) => {
-  const { m } = machine()
-  m.repo('/w/r')
-  m.dirty('/w/r', ' M f')
-  const ran = engine(on, m, m.spawn())
-  m.failing.set('git status', 129)
-  const first = await $.tool.call({ tool: 'Bash', command: 'git commit -am work' })
-  expect(first.deny, 'old-git-lets-a-commit-run').toBeUndefined()
-  expect(first.context?.join(' '), 'old-git-is-said').toContain('cc-tuner: the peers guard is inactive (could not read git status in /w/r (the guard needs git 2.42 or newer))')
-  for (const command of ['git add -A', 'git add f && git commit -m again']) {
-    const next = await $.tool.call({ tool: 'Bash', command })
-    expect([next.deny, next.context], `said-once-a-session: ${command}`).toEqual([undefined, undefined])
-  }
-  const discard = (await $.tool.call({ tool: 'Bash', command: 'git checkout -- f' })).deny
-  expect(discard, 'old-git-still-stops-a-discard').toContain('may overwrite files this session did not make')
-  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${ackOf(discard)} git checkout -- f` })).deny).toBeUndefined()
-  expect((await $.tool.call({ tool: 'Bash', command: 'git stash' })).deny, 'one-ack-per-unread-checkout').toBeUndefined()
-  expect(ran.length).toBe(5)
 })
 
 test('the module lets a commit run when the process list cannot be read, says so once, and keeps the ack of a discard', async ($, on) => {

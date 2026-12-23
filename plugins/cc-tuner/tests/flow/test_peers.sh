@@ -264,31 +264,13 @@ equals "ident-plain-git-sees-the-change" " M f" "$(git -C "$RI" status --porcela
 one 'git reset --hard'
 e2e "$RI" go
 check  "ident-the-guard-reads-info-attributes-too" "would discard f in" "$(cat "$W/api.log")"
-# The user's attribute file counts too: a macro there (`[attr]noident -ident`) turns ident off for a file that names it.
-# The edit keeps the size, so only the attribute (not a size change) tells git the file differs.
-# Committed under ident (the blob holds the collapsed $Id$), then the user's macro turns ident off for f.
-RM="$(repo)"; printf 'f ident noident\n' > "$RM/.gitattributes"; printf '$Id: original $\n' > "$RM/f"; ( cd "$RM" && git add . && git commit -q -m ident )
-printf '[attr]noident -ident\n' > "$W/user-attributes"; git -C "$RM" config core.attributesFile "$W/user-attributes"
-printf '$Id: foreignx $\n' > "$RM/f"
-equals "user-attributes-plain-git-sees-the-change" " M f" "$(git -C "$RM" status --porcelain)"
-one 'git reset --hard'
+# A file its clean filter calls unchanged is clean for the guard too, though its size and time moved.
+RM="$(repo)"; git -C "$RM" config filter.up.clean 'tr a-z A-Z'; printf 'f filter=up\n' > "$RM/.gitattributes"; printf 'one\n' > "$RM/f"; ( cd "$RM" && git add . && git commit -q -m filtered )
+printf 'One\n' > "$RM/f"; touch -t 203001010000 "$RM/f"
+equals "filter-plain-git-sees-a-clean-tree" "" "$(git -C "$RM" status --porcelain)"
+one "git reset -q --hard && touch $W/filter.ran"
 e2e "$RM" go
-check  "user-attributes-the-guard-reads-them-too" "would discard f in" "$(cat "$W/api.log")"
-# The path is git's to resolve: config-link/.. walks back out of the link's target, not out of the checkout.
-RL="$(repo)"; printf 'f ident noident\n' > "$RL/.gitattributes"; printf '$Id: original $\n' > "$RL/f"; ( cd "$RL" && git add . && git commit -q -m ident )
-mkdir -p "$W/linked/inner"; printf '[attr]noident -ident\n' > "$W/linked/attributes"; ln -s "$W/linked/inner" "$RL/config-link"
-printf 'config-link\n' >> "$RL/.git/info/exclude"; git -C "$RL" config core.attributesFile 'config-link/../attributes'
-printf '$Id: foreignx $\n' > "$RL/f"
-equals "linked-attributes-plain-git-sees-the-change" " M f" "$(git -C "$RL" status --porcelain)"
-one 'git reset --hard'
-e2e "$RL" go
-check  "linked-attributes-the-guard-resolves-them-as-git-does" "would discard f in" "$(cat "$W/api.log")"
-# A replacement ref swaps HEAD's tree for git; the isolated status has none, so the guard leaves such a tree unread.
-RP="$(repo)"; commit_file "$RP" f a; H0=$(git -C "$RP" rev-parse HEAD); commit_file "$RP" f b; git -C "$RP" replace HEAD "$H0"
-equals "replace-plain-git-sees-the-staged-change" "M  f" "$(git -C "$RP" status --porcelain)"
-one 'git reset --hard'
-e2e "$RP" go
-check  "replace-the-guard-leaves-the-tree-unread" "could not read git status" "$(cat "$W/api.log")"
+equals "filter-a-file-the-filter-calls-clean-is-clean" "yes" "$([ -e "$W/filter.ran" ] && echo yes || echo no)"
 RS2="$(flow_workdir)/sha256"; mkdir -p "$RS2"; RS2="$(cd "$RS2" && pwd -P)"
 git -C "$RS2" init -q --object-format=sha256 -b main; commit_file "$RS2" tracked.txt a
 printf 'b\n' > "$RS2/tracked.txt"
@@ -297,21 +279,14 @@ e2e "$RS2" go
 check  "sha256-status-is-read" "would discard tracked.txt in" "$(cat "$W/api.log")"
 
 # A partial clone fetches a missing tree through its remote on demand, and the remote can be a program: the guard's git runs
-# no transport. The remote appends a marker naming who ran it; a plain `git status` is the control that it runs (claude's own
-# git status in the session runs it too, as `by=plain`).
+# no transport, so a missing object is unread.
 SRC="$(repo)"; git -C "$SRC" config uploadpack.allowFilter true; MLZ="$W/lazy.marker"
 git clone -q --no-checkout --filter=tree:0 "file://$SRC" "$W/partial" 2>/dev/null; RL2="$(cd "$W/partial" && pwd -P)"
-git -C "$RL2" config remote.origin.url "ext::sh -c echo% by=\${GIT_ATTR_NOSYSTEM:-plain}% >>% $MLZ"
+git -C "$RL2" config remote.origin.url "ext::sh -c echo% by=\${GIT_ALLOW_PROTOCOL:-plain}% >>% $MLZ"
 git -C "$RL2" config protocol.ext.allow always
-git -C "$RL2" status >/dev/null 2>&1
-equals "lazy-fetch-control-a-plain-status-runs-the-remote" "yes" "$(grep -qs '^by=plain$' "$MLZ" && echo yes || echo no)"
-rm -f "$MLZ"
-GIT_ALLOW_PROTOCOL=cc-tuner-none GIT_NO_LAZY_FETCH=1 GIT_ATTR_NOSYSTEM=1 git -C "$RL2" status --porcelain >/dev/null 2>&1
-equals "lazy-fetch-the-guards-git-fails-the-read" "yes" "$([ $? -ne 0 ] && echo yes || echo no)"
-equals "lazy-fetch-the-guards-git-runs-no-remote" "no" "$([ -e "$MLZ" ] && echo yes || echo no)"
 one 'git reset --hard'
 e2e "$RL2" go
-equals "lazy-fetch-the-guard-in-a-session-runs-no-remote" "no" "$(grep -qs '^by=1$' "$MLZ" && echo yes || echo no)"
+equals "lazy-fetch-the-guard-in-a-session-runs-no-remote" "no" "$(grep -qs 'by=cc-tuner-none' "$MLZ" && echo yes || echo no)"
 check  "lazy-fetch-a-missing-object-is-unread" "could not read git status" "$(cat "$W/api.log")"
 
 # --- next to peers: the start line, stops, the ack, a note, report and claim, and a tool from a subagent ---------
@@ -329,8 +304,6 @@ peer; PO=$SP; fixture po "$PO" "$WO" null
 peer; PX=$SP; fixture px "$PX" "$RB" null "Mon Jan  1 00:00:00 2001"
 peer; PD=$SP; fixture pd "$PD" "$RB" null; kill "$PD"; until [ -z "$(lstart "$PD")" ]; do sleep 0.05; done
 KEY="$(python3 -c 'import sys, zlib; print("%08x" % zlib.crc32(("switch|" + sys.argv[1]).encode()))' "$RB")"
-objects() { find "$1/.git/objects" -type f | wc -l | tr -d ' '; }
-BEFORE="$(objects "$RB")"
 script '{"when": "SUBAGENT-REPORT", "calls": [{"name": "mcp__cc-tuner__peers_report", "input": {}}]}' \
   "$(jq -nc --arg k "$KEY" --arg c "$PBC" --arg b "$RB/b.txt" '{when: "", calls: [
     {name: "Bash", input: {command: "git clean -fd"}},
@@ -365,8 +338,6 @@ check  "report-conflict-names-the-file"        "conflicts with HEAD: f.txt" "$LO
 check  "report-conflict-names-come-raw"        "f.txt, пример.txt" "$(jq -r '.. | strings' "$W/api.log")"
 equals "liveness-pid-reuse-on-real-ps"         "0" "$(said "pid $PX  ")"
 equals "record-dead-pid-is-not-live"           "0" "$(said "pid $PD  ")"
-equals "report-object-store-unchanged"         "$BEFORE" "$(objects "$RB")"
-equals "report-leaves-no-temporary-objects"    "0" "$(ls -a "$CC_TUNER_PEERS_DIR" | grep -c '^\.objects\.')"
 check  "claim-prints-the-overlap"              "overlap with your claims: lib/ ~ lib/x.ts" "$LOG"
 equals "claim-publishes-open-owned-paths"      "lib/,docs/My File.md,docs/отчёт.md" "$(e2e_rec ".claims[\"$RB/docs/p.md\"].paths | join(\",\")")"
 equals "tool-report-from-a-subagent" "true" "$(jq -s --arg p "pid $PB  z  $RB" 'map(select((.[0] | tostring | contains("SUBAGENT-REPORT")) and (tostring | contains($p)))) | length > 0' "$W/api.log")"
@@ -499,87 +470,6 @@ equals "resource-lease-takeover-holder-stays" "$PT" "$(jq -r .pid "$LOCK/holder.
 kill "$PT"; until [ -z "$(lstart "$PT")" ]; do sleep 0.05; done
 rm -rf "$LOCK" "$LOCK.lock"
 
-# --- inspection is inert: the guard's own git reads run nothing the repository, an included file or ~/.gitconfig configures ---
-# A clean filter runs while `git status` hashes a changed file, a merge driver while merge-tree merges two commits, and a
-# submodule's own filter while status goes into it. A filter appends `by=<GIT_ATTR_NOSYSTEM>` to its marker file: the guard's
-# own git reads set GIT_ATTR_NOSYSTEM=1 (GIT_ENV), a plain `git status` does not. The session's host runs a plain `git status`
-# of its own at start (Claude Code on Linux: `status --short --ignore-submodules=dirty` for its gitStatus context, which runs
-# the repository's clean filters), so a marker file alone cannot tell whose git ran the filter: `ran` is the control's
-# question (did any git run it), `guard_ran` the guard's (did a git of the guard's run it).
-RI="$(repo)"; MK="$W/inert"; mkdir -p "$MK" "$W/home"
-printf '%s\n' 'f filter=evil' 'f merge=evil' 'g filter=plain' 'h filter=glob' 'i filter=inc' > "$RI/.gitattributes"
-commit_file "$RI" g one; commit_file "$RI" f one; commit_file "$RI" h one; commit_file "$RI" i one; ( cd "$RI" && git add .gitattributes && git commit -q -m attrs )
-git init -q -b main "$W/subsrc"; commit_file "$W/subsrc" x one
-printf '%s\n' 'x filter=sf' > "$W/subsrc/.gitattributes"; ( cd "$W/subsrc" && git add .gitattributes && git commit -q -m attrs )
-[ -n "$(git -C "$W/subsrc" rev-parse -q --verify HEAD)" ] || echo "FAIL diag subsrc has no commit: $(git -C "$W/subsrc" log --oneline 2>&1 | head -n 3)"
-git -C "$RI" -c protocol.file.allow=always submodule add -q "$W/subsrc" sm > "$W/sm.err" 2>&1 || sed "s/^/FAIL diag submodule add: /" "$W/sm.err"; ( cd "$RI" && git commit -q -m sm )
-git -C "$RI" switch -q -c side; commit_file "$RI" f side
-git -C "$RI" switch -q main; commit_file "$RI" f mine
-git -C "$RI" worktree add -q "$W/wi" side; WI="$(cd "$W/wi" && pwd -P)"
-peer; PI=$SP; fixture pi "$PI" "$WI" null
-git -C "$RI" config filter.evil.process "echo by=\${GIT_ATTR_NOSYSTEM:-plain} >> '$MK/process'; cat"
-git -C "$RI" config filter.plain.clean "echo by=\${GIT_ATTR_NOSYSTEM:-plain} >> '$MK/clean'; cat"
-git -C "$RI" config filter.plain.required true
-git -C "$RI" config merge.evil.driver "touch '$MK/merge'"
-printf '[filter "inc"]\n\tclean = echo by=${GIT_ATTR_NOSYSTEM:-plain} >> %s; cat\n' "$MK/include" > "$W/inc.cfg"; git -C "$RI" config include.path "$W/inc.cfg"
-printf '[filter "glob"]\n\tclean = echo by=${GIT_ATTR_NOSYSTEM:-plain} >> %s; cat\n' "$MK/global" > "$W/home/.gitconfig"
-git -C "$RI/sm" config filter.sf.clean "echo by=\${GIT_ATTR_NOSYSTEM:-plain} >> '$MK/sub'; cat"
-# The same size as the committed text, so git hashes the file rather than trusting the size.
-printf 'mind\n' > "$RI/f"; printf 'two\n' > "$RI/g"; printf 'two\n' > "$RI/h"; printf 'two\n' > "$RI/i"; printf 'two\n' > "$RI/sm/x"
-ran() { [ -e "$MK/$1" ] && echo yes || echo no; }
-guard_ran() { grep -qs '^by=1$' "$MK/$1" && echo yes || echo no; }
-HOME="$W/home" git -C "$RI" status >/dev/null 2>&1; git -C "$RI" merge-tree --write-tree main side >/dev/null 2>&1
-for m in process clean include global sub merge; do equals "inert-control-a-plain-status-runs-the-$m-filter" "yes" "$(ran $m)"; done
-[ "$(ran sub)" = yes ] || { echo "FAIL diag sub: $(git -C "$RI" submodule status 2>&1) | $(git -C "$RI/sm" config --get filter.sf.clean 2>&1) | $(git -C "$RI" status --porcelain 2>&1 | tr "\n" " ")"; }
-rm -f "$MK"/*
-script "$(jq -nc '{when: "", calls: [{name: "mcp__cc-tuner__peers_report", input: {}}, {name: "Bash", input: {command: "git reset --hard"}}]}')"
-HOME="$W/home" e2e "$RI" go
-check  "inert-the-guard-still-sees-the-changed-file"  "would discard f, g, h" "$(cat "$W/api.log")"
-check  "inert-the-report-still-sees-the-conflict"     "conflicts with HEAD: f" "$(cat "$W/api.log")"
-equals "inert-status-runs-no-clean-filter"            "no" "$(guard_ran clean)"
-equals "inert-status-runs-no-filter-process"          "no" "$(guard_ran process)"
-equals "inert-status-runs-no-filter-of-an-included-file" "no" "$(guard_ran include)"
-equals "inert-status-runs-no-filter-of-the-global-config" "no" "$(guard_ran global)"
-equals "inert-status-runs-no-filter-of-a-submodule"   "no" "$(guard_ran sub)"
-equals "inert-merge-tree-runs-no-merge-driver"        "no" "$(ran merge)"
-
-# `merge.default` names the driver for a file whose attributes name none, so an attribute-free merge-tree runs it too. The
-# driver only creates a marker file and fails, so the merge conflicts; a plain merge-tree is the control that it runs.
-RD="$(repo)"; MD="$W/default-driver"; mkdir -p "$MD"
-commit_file "$RD" f one; git -C "$RD" switch -q -c side; commit_file "$RD" f side
-git -C "$RD" switch -q main; commit_file "$RD" f mine
-git -C "$RD" worktree add -q "$W/wd" side; WD="$(cd "$W/wd" && pwd -P)"
-peer; PDF=$SP; fixture pdf "$PDF" "$WD" null
-git -C "$RD" config merge.default markerdriver
-git -C "$RD" config merge.markerdriver.driver "touch '$MD/default'; false"
-git -C "$RD" merge-tree --write-tree main side >/dev/null 2>&1
-equals "inert-default-driver-control-a-plain-merge-tree-runs-it" "yes" "$([ -e "$MD/default" ] && echo yes || echo no)"
-rm -f "$MD/default"
-script "$(jq -nc '{when: "", calls: [{name: "mcp__cc-tuner__peers_report", input: {}}]}')"
-e2e "$RD" go
-check  "inert-default-driver-the-report-still-sees-the-conflict" "conflicts with HEAD: f" "$(cat "$W/api.log")"
-equals "inert-merge-tree-runs-no-merge-default-driver" "no" "$([ -e "$MD/default" ] && echo yes || echo no)"
-
-# `merge.default=text` is not a way to neutralise a driver: a repository that defines `merge.text.driver` makes `text` a
-# driver too. merge-tree therefore runs in a temporary bare repository that reads none of the real one's configuration,
-# attributes or hooks and borrows its objects; the real object store keeps exactly the files it had.
-RT="$(repo)"; MT="$W/text-driver"; mkdir -p "$MT"
-commit_file "$RT" f one; git -C "$RT" switch -q -c side; commit_file "$RT" f side
-git -C "$RT" switch -q main; commit_file "$RT" f mine
-git -C "$RT" worktree add -q "$W/wt" side; WT="$(cd "$W/wt" && pwd -P)"
-peer; PTD=$SP; fixture ptd "$PTD" "$WT" null
-git -C "$RT" config merge.default text
-git -C "$RT" config merge.text.driver "touch '$MT/text'; false"
-git -C "$RT" merge-tree --write-tree main side >/dev/null 2>&1
-equals "inert-text-driver-control-a-plain-merge-tree-runs-it" "yes" "$([ -e "$MT/text" ] && echo yes || echo no)"
-rm -f "$MT/text"
-OBJ="$(cd "$RT/.git/objects" && find . -type f | sort | shasum)"
-script "$(jq -nc '{when: "", calls: [{name: "mcp__cc-tuner__peers_report", input: {}}]}')"
-e2e "$RT" go
-check  "inert-text-driver-the-report-still-sees-the-conflict" "conflicts with HEAD: f" "$(cat "$W/api.log")"
-equals "inert-merge-tree-runs-no-text-driver" "no" "$([ -e "$MT/text" ] && echo yes || echo no)"
-equals "inert-merge-tree-leaves-the-object-store-unchanged" "$OBJ" "$(cd "$RT/.git/objects" && find . -type f | sort | shasum)"
-
 # Git configuration given to one command (`-c`, GIT_CONFIG_COUNT/KEY_n/VALUE_n, GIT_CONFIG_PARAMETERS) is no repository
 # setting the guard reads: `-c submodule.recurse=true reset --hard` also resets submodules, whose edits status never shows.
 # Such a destructive command stops; a plain `git reset --hard` still runs. The submodule holds a modified tracked file.
@@ -629,28 +519,6 @@ e2e "$W/nonrepo" go
 diag_rm rmabs
 check  "remove-from-a-non-repository-cwd-stops" "would delete foreign.txt in $RX/r" "$(cat "$W/api.log")"
 equals "remove-from-a-non-repository-cwd-keeps-the-foreign-file" "precious" "$(cat "$RX/r/foreign.txt")"
-
-# `.git/info/attributes` names a filter defined in .git/config, which only creates a marker file; a plain `git status` is the
-# control that it runs. The guard silences every driver config defines, an included file's too.
-RA="$(repo)"; MA="$W/info-attrs"; mkdir -p "$MA"
-commit_file "$RA" k one
-git -C "$RA" config filter.infomarker.clean "echo by=\${GIT_ATTR_NOSYSTEM:-plain} >> '$MA/clean'; cat"
-mkdir -p "$RA/.git/info"; printf '%s\n' 'k filter=infomarker' >> "$RA/.git/info/attributes"
-printf 'two\n' > "$RA/k"
-git -C "$RA" status >/dev/null 2>&1
-equals "info-attributes-control-a-plain-status-runs-the-filter" "yes" "$([ -e "$MA/clean" ] && echo yes || echo no)"
-rm -f "$MA/clean"
-script "$(jq -nc '{when: "", calls: [{name: "Bash", input: {command: "git reset --hard"}}]}')"
-e2e "$RA" go
-check  "info-attributes-the-guard-still-sees-the-changed-file" "would discard k" "$(cat "$W/api.log")"
-equals "info-attributes-the-guard-runs-no-clean-filter" "no" "$(grep -qs '^by=1$' "$MA/clean" && echo yes || echo no)"
-rm -f "$MA/clean"
-git -C "$RA" config --unset filter.infomarker.clean
-printf '[filter "infomarker"]\n\tclean = echo by=${GIT_ATTR_NOSYSTEM:-plain} >> %s/clean; cat\n' "$MA" > "$W/included.gitconfig"
-git -C "$RA" config include.path "$W/included.gitconfig"
-e2e "$RA" go
-check  "info-attributes-an-included-driver-is-silenced-too" "would discard k" "$(cat "$W/api.log")"
-equals "info-attributes-an-included-driver-runs-no-filter" "no" "$(grep -qs '^by=1$' "$MA/clean" && echo yes || echo no)"
 
 # --- an untracked file the destination tree holds is lost to reset --hard, checkout -f and switch -f -----------------
 # Each command runs in a session that did not write u.txt; the file is the user's, untracked, and a branch holds a file of that name.

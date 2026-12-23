@@ -284,7 +284,7 @@ file can map repositories to products, `"products": {"shop": ["~/code/shop-api",
 
 Known limits:
 
-- With git older than 2.42, replacement refs (`git replace`) or no readable `ps`, nothing is checked: staging,
+- When `ps` or `git status` cannot be read, nothing is checked: staging,
   committing and pushing run with the inactive note, and a step that loses files stops with an ack.
 - Liveness is cached for a minute; a session idle for 8 h blocks only through its uncommitted files. Past 500
   files already changed at a first touch, only edited files are a session's own.

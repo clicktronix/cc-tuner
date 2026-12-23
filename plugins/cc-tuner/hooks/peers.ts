@@ -35,8 +35,8 @@ import type { EngineInterface } from 'claude-code'
 //
 // A process runs only for what a decision needs: `ps` (start times kept for a minute), `git status`
 // before a command that could lose or commit files (and, limited to one path, before the first edit of it in an
-// hour), and the reads `peers_report` and `kill` need. `git status` and merge-tree run in a git directory of their own with no
-// config, so inspecting runs no filter or merge driver of the repository's, the user's or a submodule's; submodules are ignored.
+// hour), and the reads `peers_report` and `kill` need. `git status` is the checkout's own, so a file its filters call clean is
+// clean; submodules are ignored.
 
 // A step's directory when a `cd` could not be read: the checkout it acts on is not known.
 export const UNKNOWN = '\0'
@@ -176,35 +176,7 @@ const TAKE = 'd="$1"; ' + LOCKED +
 const RENEW = 'd="$1"; ' + LOCKED + HELD + ' && printf %s "$3" > "$d/holder.json" || exit 1'
 const RELEASE = 'd="$1"; ' + LOCKED + HELD + ' && rm -rf "$d" || exit 1'
 const CHECK = 'd="$1"; ' + LOCKED + HELD + ' || exit 1'
-const SWEEP = 'cd "$1" || exit 0; shift; rm -f -- "$@"; find merge -type f -mmin +1440 -exec rm -f {} + 2>/dev/null; ' +
-  'find . -maxdepth 1 -name ".objects.*" -mmin +60 -exec rm -rf {} + 2>/dev/null; exit 0'
-// merge-tree in a bare repository of its own. `$1` is the record directory (the temporary repository is `.objects.*`
-// there, which SWEEP removes once it is an hour old), `$2` the real repository's common directory.
-const ISOLATED_MERGE = 'unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_NAMESPACE GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS ' +
-  'GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES; export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1; ' +
-  'd=$(mktemp -d "$1/.objects.XXXXXX") || exit 2; o="$2"; m="$3"; n="$4"; shift 4; ' +
-  'f=$(git "$@" --git-dir="$o" rev-parse --show-object-format) || f=sha1; ' +
-  'git init -q --bare --template= --object-format="$f" "$d" && echo "$o/objects" > "$d/objects/info/alternates" && ' +
-  'git "$@" --git-dir="$d" merge-tree --write-tree --name-only -z "$m" "$n"; rc=$?; rm -rf "$d"; exit $rc'
-// status of a checkout from a bare repository of its own: the objects borrowed through alternates, HEAD pinned to the
-// checkout's commit, its index read (never written: GIT_OPTIONAL_LOCKS=0), info/exclude, info/attributes and the user's and
-// system's attribute files copied (no driver exists there for a filter they name), and no config but the core
-// settings the caller passes. No filter driver, hook or include exists there. `$1` is the record directory, `$2` the common
-// directory, `$3` the checkout's git directory, `$4` the checkout, `$5` and `$6` the global and system attribute files (or
-// empty); the rest goes to git.
-const ISOLATED_STATUS = 'unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_NAMESPACE GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS ' +
-  'GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES; export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1; ' +
-  'r="$1"; o="$2"; g="$3"; w="$4"; ga="$5"; sa="$6"; shift 6; ' +
-  'rp() { f="$1"; h="${2:-}"; }; rp $(git --git-dir="$g" rev-parse --show-object-format HEAD 2>/dev/null); [ -n "$f" ] || exit 2; case "$h" in *[!0-9a-f]*) h= ;; esac; ' +
-  // A replacement ref swaps HEAD's tree for git, and the isolated directory has none: such a tree is left unread.
-  'x=$(git --git-dir="$o" for-each-ref --count=1 refs/replace/) && [ -z "$x" ] || exit 2; ' +
-  'd=$(mktemp -d "$r/.objects.XXXXXX") || exit 2; ' +
-  '{ git init -q --bare --template= --object-format="$f" "$d" && echo "$o/objects" > "$d/objects/info/alternates" && ' +
-  '{ [ -z "$h" ] || echo "$h" > "$d/HEAD"; } && mkdir -p "$d/info" && for x in exclude attributes; do [ ! -f "$o/info/$x" ] || cat "$o/info/$x" > "$d/info/$x" || exit 2; done && ' +
-  ': > "$d/attrs" && for x in "$sa" "$ga"; do [ -z "$x" ] || [ ! -f "$x" ] || { cat "$x" && echo; } >> "$d/attrs" || exit 2; done && ' +
-  'cd "$w" && GIT_INDEX_FILE="$g/index" git --git-dir="$d" --work-tree="$w" -c core.attributesFile="$d/attrs" "$@"; }; rc=$?; rm -rf "$d"; exit $rc'
-// The core settings that shape what status reports, copied into the isolated directory; none of them runs anything.
-const CORE = /^core\.(ignorecase|precomposeunicode|filemode|symlinks|autocrlf|eol|safecrlf|excludesfile|quotepath|trustctime|checkstat)$/
+const SWEEP = 'cd "$1" || exit 0; shift; rm -f -- "$@"; find merge -type f -mmin +1440 -exec rm -f {} + 2>/dev/null; exit 0'
 const PS_ENV = { LC_ALL: 'C', TZ: 'UTC' }
 const EDITS = new Set(['Edit', 'Write', 'NotebookEdit'])
 const READ_ONLY = new Set(['ls', 'cat', 'grep', 'rg', 'find'])
@@ -218,21 +190,13 @@ const VALUED = new Set(['-t', '--subject', '-b', '--body', '-F', '--body-file', 
 const INERT_CONFIG = /^(advice|color|user|author|committer|gpg|commit|tag|pager|credential|http|log|format|pretty|column|i18n|help|trace2|gc|maintenance)\.|^core\.(pager|editor|quotepath|abbrev|commentchar|askpass|sshcommand)$/i
 const SIGNAL = /^-(\d+|[A-Z][A-Z0-9]{2,})$/
 const NULL_SIGNAL = /^0+$/
-// Inspection is inert. A clean, smudge or process filter runs only when config defines the driver an attribute names, and
-// the repository's config (an include, a conditional include, a branch switch away) is not under the guard's control, so
-// `status` runs in a git directory of its own that has no such config: see ISOLATED_STATUS. They read the real
-// attributes there, so line endings are git's. The one command a config can start by itself in other reads is
-// core.fsmonitor. A merge driver is the one thing config can select without attributes (`merge.default`, a driver named
-// `text`), so merge-tree never runs in the repository: see ISOLATED_MERGE.
-// No transport either: a partial clone fetches missing objects on demand through its remote, and a remote can be a
-// program (`ext::`, a remote helper). GIT_ALLOW_PROTOCOL naming no real protocol forbids every one over any config, and
-// GIT_NO_LAZY_FETCH (git 2.44) stops the fetch itself; a missing object then fails the read, which is unread.
-const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_ATTR_NOSYSTEM: '1', GIT_ALLOW_PROTOCOL: 'cc-tuner-none', GIT_NO_LAZY_FETCH: '1' }
+// The guard's reads take no lock, start no fsmonitor and no transport: a partial clone fetches missing objects on demand through
+// its remote, which can be a program (`ext::`). GIT_NO_LAZY_FETCH is git 2.44; the protocol of no name stops an older one.
+const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_ALLOW_PROTOCOL: 'cc-tuner-none', GIT_NO_LAZY_FETCH: '1' }
 // A path the guard passes is a name, never pathspec magic (`:(literal)f` is a file of that name).
-const INERT = ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-c', 'core.attributesFile=/dev/null', '--literal-pathspecs']
+const INERT = ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '--literal-pathspecs']
 // A command whose output the engine cut off answered nothing complete: it counts as failed.
 const TRUNCATED = 124
-const USAGE = 129
 const LSTART = /^\s*(\d+)\s+(\d+)\s+(\w{3} \w{3} [ \d]\d \d\d:\d\d:\d\d \d{4})\s+(.*)$/
 
 // --- paths ------------------------------------------------------------------------------------------
@@ -696,51 +660,6 @@ export class Peers {
   }
 
   // The branch HEAD names, read from the file; a reftable repository keeps a placeholder there, so git is asked.
-  // What HEAD names and when it last changed, so a branch round trip reads as a change: the HEAD file's text and time, and
-  // in a reftable repository, whose HEAD file is a placeholder, the ref git resolves and the table list's time.
-  private async head(top: string): Promise<string> {
-    const gd = await this.gitdir(top)
-    if (gd === undefined) return ''
-    const [raw, st] = [((await this.w.read(`${gd}/HEAD`).catch(() => undefined)) ?? '').trim(), await this.w.stat(`${gd}/HEAD`)]
-    if (raw !== 'ref: refs/heads/.invalid') return `${raw}\0${st?.mtimeMs ?? ''}`
-    // A linked worktree keeps its HEAD in a reftable of its own, beside the common one.
-    const common = (await this.where(top))?.[1] ?? gd
-    const [own, shared] = [await this.w.stat(`${gd}/reftable/tables.list`), await this.w.stat(`${common}/reftable/tables.list`)]
-    return `${(await this.git(top, 'symbolic-ref', '-q', 'HEAD')) ?? (await this.git(top, 'rev-parse', '-q', '--verify', 'HEAD')) ?? ''}\0${own?.mtimeMs ?? ''}\0${shared?.mtimeMs ?? ''}`
-  }
-
-  // The user's and the system's attribute files as git reads them, asked without the guard's own
-  // core.attributesFile=/dev/null or GIT_ATTR_NOSYSTEM. The user's is core.attributesFile as written (git var would collapse
-  // `link/..` before the link is followed), else ${XDG_CONFIG_HOME:-$HOME/.config}/git/attributes, built literally; a relative
-  // path is the checkout's. The system's comes from `git var GIT_ATTR_SYSTEM` (2.42; exit 1 when GIT_ATTR_NOSYSTEM turns it
-  // off). undefined when git cannot say, which leaves the tree unread: an older git, a failure, output cut off.
-  private async attributeFiles(top: string): Promise<[string, string] | undefined> {
-    const env = { GIT_OPTIONAL_LOCKS: '0', GIT_ALLOW_PROTOCOL: GIT_ENV.GIT_ALLOW_PROTOCOL, GIT_NO_LAZY_FETCH: '1' }
-    const ask = (...args: string[]) => this.run(['git', '-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '--literal-pathspecs', '-C', top, ...args], { env }).catch(() => undefined)
-    // Only the line terminator goes: a file name may end in a space.
-    const line = (out: string) => out.replace(/\n$/, '')
-    const set = await ask('config', '--type=path', '--get', 'core.attributesFile')
-    if (set === undefined || (set.exitCode !== 0 && set.exitCode !== 1)) return undefined
-    let path: string
-    if (set.exitCode === 0) path = line(set.stdout)
-    else {
-      // printf, not echo: a backslash in the path is a byte of it.
-      const d = await this.run(['/bin/sh', '-c', `printf '%s\\n' "\${XDG_CONFIG_HOME:-\$HOME/.config}/git/attributes"`]).catch(() => undefined)
-      if (d === undefined || d.exitCode !== 0) return undefined
-      path = line(d.stdout)
-    }
-    // Joined literally: git resolves a relative path in the checkout, and `link/..` through the link.
-    const user = path === '' || path.startsWith('/') ? path : `${top}/${path}`
-    const system = await ask('var', 'GIT_ATTR_SYSTEM')
-    if (system?.exitCode === 1) return [user, '']
-    if (system === undefined || system.exitCode !== 0) {
-      if (system !== undefined && system.exitCode !== TRUNCATED) this.tooOld = true
-      return undefined
-    }
-    return [user, line(system.stdout)]
-  }
-
-
   // `fallback` stands for a HEAD that could not be read; a detached one is ''.
   async branch(top: string, fallback = ''): Promise<string> {
     const gd = await this.gitdir(top)
@@ -838,51 +757,13 @@ export class Peers {
     return [...repo.resources.map(r => [r, false] as [Resource, boolean]), ...machine.resources.map(r => [r, true] as [Resource, boolean])]
   }
 
-  // Whether an inspection met a git too old for it (`git var GIT_ATTR_GLOBAL` needs 2.42): said once by the stop that follows.
-  tooOld = false
-
   // Every command runs through here: output the engine cut off is no answer.
   private async run(argv: readonly string[], init?: { env?: Record<string, string> }) {
     const r = await this.w.run(argv, init)
     return r.isStdoutTruncated ? { ...r, exitCode: TRUNCATED } : r
   }
 
-  // The core settings of the checkout as `-c` pairs (the user's included, a leading ~ of a path expanded) and its attribute
-  // files, undefined when config could not be read. Read for every status: they decide what a destructive step would lose.
-  private async core(top: string): Promise<{ args: string[]; files: [string, string] } | undefined> {
-    const r = await this.run(['git', ...INERT, '-C', top, 'config', '-z', '--get-regexp', '^core\\.'], { env: GIT_ENV }).catch(() => undefined)
-    if (r === undefined || (r.exitCode !== 0 && r.exitCode !== 1)) return undefined
-    const home = await this.w.home()
-    const out: string[] = []
-    for (const e of r.stdout.split('\0').filter(Boolean)) {
-      const nl = e.indexOf('\n')
-      const [k, v] = nl < 0 ? [e, 'true'] : [e.slice(0, nl), e.slice(nl + 1)]
-      if (!CORE.test(k)) continue
-      out.push('-c', `${k}=${k === 'core.excludesfile' && v.startsWith('~/') && home ? `${home}${v.slice(1)}` : v}`)
-    }
-    const files = await this.attributeFiles(top)
-    if (files === undefined) return undefined
-    return { args: out, files }
-  }
-
-  // status runs isolated (see ISOLATED_STATUS); every other read runs in the checkout, where none can start a filter.
-  private async read(top: string, ...args: string[]) {
-    let r: { exitCode: number; stdout: string }
-    if (args[0] === 'status') {
-      // Core settings can depend on the branch (includeIf.onbranch): they are read for the HEAD the checkout has, and a HEAD
-      // that changed at all (a round trip included) while they were read or used leaves the tree unread.
-      const head = await this.head(top)
-      const [common, gd, core] = [(await this.where(top))?.[1], await this.gitdir(top), await this.core(top)]
-      if (common === undefined || gd === undefined || core === undefined || (await this.head(top)) !== head) return { exitCode: 1, stdout: '' }
-      const inert = INERT.filter((x, i) => x !== 'core.attributesFile=/dev/null' && INERT[i + 1] !== 'core.attributesFile=/dev/null')
-      r = await this.run(['/bin/sh', '-c', ISOLATED_STATUS, 'sh', await this.dir(), common, gd, top, ...core.files, ...inert, ...core.args, ...args], { env: GIT_ENV })
-      if (r.exitCode === 0 && (await this.head(top)) !== head) return { exitCode: 1, stdout: '' }
-    } else {
-      r = await this.run(['git', ...INERT, '-C', top, ...args], { env: GIT_ENV })
-    }
-    if (r.exitCode === USAGE) this.tooOld = true
-    return r
-  }
+  private read(top: string, ...args: string[]) { return this.run(['git', ...INERT, '-C', top, ...args], { env: GIT_ENV }) }
 
   async git(top: string, ...args: string[]): Promise<string | undefined> {
     const r = await this.read(top, ...args)
@@ -932,7 +813,7 @@ export class Peers {
     await this.forget(recs, old)
   }
 
-  // Removes records, and sweeps the directory's old merge results and object directories with them.
+  // Removes records, and sweeps the directory's old merge results with them.
   private async forget(recs: Map<string, Rec>, names: string[]) {
     for (const n of names) recs.delete(n)
     await this.run(['/bin/sh', '-c', SWEEP, 'sh', await this.dir(), ...names])
@@ -1029,17 +910,13 @@ export class Peers {
     return found.filter(([r]) => live.has(r))
   }
 
-  // merge-tree of the two commits in a temporary bare repository that borrows the repository's objects through
-  // `objects/info/alternates`: it has no configuration, attributes or hooks of the real one (so no merge driver any
-  // key of it names, `merge.default` included, can run), the user's and the system's config are not read, and the
-  // result objects land in it alone. Cached per SHA pair.
-  private async conflicts(common: string, mine: string, theirs: string): Promise<string[] | undefined> {
+  // What merge-tree of the two commits conflicts in, cached per SHA pair.
+  private async conflicts(top: string, mine: string, theirs: string): Promise<string[] | undefined> {
     const cache = `${await this.dir()}/merge/v3/${mine}-${theirs}`
     try {
       return JSON.parse(await this.w.read(cache)) as string[]
     } catch { /* not cached yet */ }
-    const r = await this.run(['/bin/sh', '-c', ISOLATED_MERGE, 'sh', await this.dir(), common, mine, theirs, ...INERT], { env: GIT_ENV })
-    if (r.exitCode === USAGE) this.tooOld = true
+    const r = await this.read(top, 'merge-tree', '--write-tree', '--name-only', '-z', mine, theirs)
     if (r.exitCode !== 0 && r.exitCode !== 1) return undefined
     // NUL-separated: the tree, the conflicted names, an empty field, then messages. Names come raw, never quoted.
     const fields = r.stdout.split('\0')
@@ -1085,7 +962,7 @@ export class Peers {
         if (co.repo !== here[1]) continue
         const sha = mineSha === undefined ? undefined : await this.git(top, 'rev-parse', 'HEAD')
         if (mineSha !== undefined && sha !== undefined && sha !== mineSha) {
-          const names = await this.conflicts(here[1], mineSha, sha)
+          const names = await this.conflicts(here[0], mineSha, sha)
           if (names === undefined) lines.push('  conflicts with HEAD: not computed (merge-tree failed)')
           else if (names.length > 0) lines.push(`  conflicts with HEAD: ${names.join(', ')}`)
         }
@@ -1529,10 +1406,8 @@ export class Peers {
   }
 
   // The changed files as [index, worktree, path], or undefined when git did not answer: that is not a clean tree.
-  // A git found too old for the inspection stays so for this load: it is not asked again before every edit and commit.
   // Ignored files (`!!`) are listed only on request, a directory an ignore rule names as one entry.
   async status([top]: Where, staged: readonly string[], path?: string, ignored = false): Promise<[string, string, string][] | undefined> {
-    if (this.tooOld) return undefined
     const spec = path === undefined ? [] : ['--', path]
     const r = await this.read(top, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=all', ...(ignored ? ['--ignored=matching'] : []), ...spec).catch(() => undefined)
     if (r === undefined || r.exitCode !== 0) return undefined
@@ -1993,9 +1868,9 @@ class Guard {
     return [...lost, ...loose.filter(f => tree.has(f) || dirs.has(f) || above(f))]
   }
 
-  // A checkout whose status could not be read (a git older than 2.42 is one cause): whose the changed files are is
+  // A checkout whose status could not be read: whose the changed files are is
   // unknown. A step that would lose them stops, with one ack per checkout.
-  private unreadable(top: string) { return `could not read git status in ${top}${this.p.tooOld ? ' (the guard needs git 2.42 or newer)' : ''}` }
+  private unreadable(top: string) { return `could not read git status in ${top}` }
   private unread(top: string, label: string, verb: string) {
     this.stop('unread', top, `${this.unreadable(top)}, so \`${label}\` may ${verb} files this session did not make.`, '', false)
   }
