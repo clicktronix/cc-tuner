@@ -1919,6 +1919,7 @@ class Guard {
     // The last recursion flag wins; an attached value turns it off only when it is a false word.
     const last = flags(a).filter(x => /^--(no-)?recurse-submodules(=|$)/.test(x)).pop()
     const off = last !== undefined && (last.startsWith('--no-') || /=(no|off|false|0)$/i.test(last))
+    if (!await this.p.exists(`${at[0]}/.gitmodules`)) return
     if (off || (last === undefined && (await this.p.recurses(at[0])) === false)) return
     this.stop(action, `${at[0]}|submodules`, `\`${label}\` reaches the submodules of ${at[0]}, which the guard does not inspect.`,
       'Add --no-recurse-submodules, or check them yourself.', false)

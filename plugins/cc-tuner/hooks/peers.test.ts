@@ -1981,6 +1981,8 @@ test('guard: a destructive command that recurses into submodules stops, since th
   const { m, r, peer, ready, decide } = world()
   await ready
   m.end(peer.pid)
+  for (const c of ['git reset --hard --recurse-submodules', 'git restore --recurse-submodules .']) expect((await decide(r, c)).decision, `no submodules: ${c}`).toBe('allow')
+  m.put(`${r}/.gitmodules`, '')
   for (const c of ['git reset --hard --recurse-submodules', 'git reset --hard --recurse-submodules HEAD~1', 'git restore --recurse-submodules g.txt', 'git restore --recurse-submodules .',
     'git checkout -f --recurse-submodules x', 'git switch -f --recurse-submodules x', 'git switch --discard-changes --recurse-submodules x', 'git checkout --recurse-submodules -- g.txt']) {
     const v = await decide(r, c)
@@ -2120,6 +2122,7 @@ test('inspection: recursion config that cannot be read is treated as recursion',
   const { m, r, peer, ready, decide } = world()
   await ready
   m.end(peer.pid)
+  m.put(`${r}/.gitmodules`, '')
   m.failing.set('git config', 2)
   const v = await decide(r, 'git reset --hard')
   expect(v.reason, 'unknown-recursion-stops').toContain('reaches the submodules')
