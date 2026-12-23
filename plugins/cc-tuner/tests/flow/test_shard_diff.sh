@@ -228,4 +228,23 @@ OUT="$(cd "$R" && bash "$FLOW_PLUGIN/scripts/review-diff.sh" base HEAD)"; rc=$?
 equals "packet-ignores-external-presentation-rc" "0" "$rc"
 check "packet-ignores-external-presentation-content" '+line 1' "$OUT"
 
+# A large rename is one change, whatever the diff size: git skips rename detection above its limit on a
+# diff this large, but finds the renames in every smaller packet, so the coverage check refused.
+R="$(flow_repo)"
+( cd "$R" && mkdir src && i=1 && while [ "$i" -le 1100 ]; do awk -v n="$i" 'BEGIN{for(k=1;k<=20;k++)print "line " n " " k}' > "src/f$i.js"; i=$((i + 1)); done \
+  && git add -A && git commit -q -m js && git tag base \
+  && i=1 && while [ "$i" -le 1100 ]; do git mv "src/f$i.js" "src/f$i.ts"; printf 'ts\n' >> "src/f$i.ts"; i=$((i + 1)); done \
+  && git add -A && git commit -q -m ts )
+out="$(cd "$R" && bash "$SHARD" base HEAD --files 600 2>"$R/err")"; rc=$?
+equals "large-rename-shards-rc" "0" "$rc"
+check  "large-rename-is-one-change-each" "SIZE	1100	1100" "$out"
+check  "large-rename-shards" "MODE	sharded" "$out"
+
+# From a subdirectory the paths are still the repository's, so the packets read the same diff.
+R="$(repo_with 300 'src/d%d/f.txt')"
+out="$(cd "$R/src" && bash "$SHARD" base HEAD 2>"$R/err")"; rc=$?
+equals "subdirectory-run-rc" "0" "$rc"
+check  "subdirectory-run-shards" "MODE	sharded" "$out"
+equals "subdirectory-run-matches-root" "$(shard "$R")" "$out"
+
 exit $fails
