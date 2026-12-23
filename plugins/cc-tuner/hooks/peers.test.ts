@@ -1271,13 +1271,14 @@ test('guard: a known read-only form is no writer; any other form, a redirection 
   const rg = m.repo('/w/rg')
   const g = session('g1')
   await g.bash(rg, 'git status')
-  for (const form of ['git status', 'git log --oneline', 'git diff', 'git show HEAD', 'ls -la', 'cat x', 'grep -r a .', 'rg a', 'find . -name x', 'head -5', 'wc -l a', 'sort a', 'uniq -c', 'sed -n 1,5p a', 'echo hi', 'git rev-parse HEAD', 'git ls-files', 'git branch --show-current', 'gh pr view 1']) {
+  for (const form of ['git status', 'git log --oneline', 'git diff', 'git show HEAD', 'ls -la', 'cat x', 'grep -r a .', 'rg a', 'find . -name x', 'head -5', 'wc -l a', 'sort a', 'uniq -c', 'sed -n 1,5p a', 'echo hi', 'git rev-parse HEAD', 'git ls-files', 'git branch --show-current', 'gh pr view 1',
+    'git fetch', 'git branch -a', 'git branch -d x', 'git worktree list', 'git remote -v', 'git stash list', 'git merge-base main HEAD', 'git grep x', 'git tag', 'test -f a', '[ -f a ]', 'which rg', 'date', 'stat a', 'diff a b', 'node --version', 'sed -n /a/p a', 'awk 1 a', 'gh api repos/x', 'for f in a b', 'done']) {
     m.edit('g1', r => { r.checkouts[rg]!.writer = null })
     await g.bash(rg, form)
     expect(writerOf(m, 'g1', rg), form).toBeNull()
   }
   for (const steps of [['npm test'], ['git commit -m m'], ['find . -delete'], ['find . -exec rm {} ;'], ['rg --pre cmd a'], ['git diff --output=f'],
-    ['git'], ['git --git-dir=x log'], ['sed -i s/a/b/ f'], ['sed -n 1p -i f'], ['sort a -o a'], ['uniq a b'], ['git branch y'], ['gh pr merge 1'], ['headless x'], [writes('cat x')], ['git status', then('npm test')]] as (string | Partial<Step>)[][]) {
+    ['git'], ['git --git-dir=x log'], ['sed -i s/a/b/ f'], ['sed -n 1p -i f'], ['sort a -o a'], ['uniq a b'], ['sed -n /a/w/f -i'], ['awk {print>"f"} a'], ['git branch -m y'], ['git worktree add w'], ['git stash'], ['git stash pop'], ['git tagx'], ['gh pr merge 1'], ['headless x'], [writes('cat x')], ['git status', then('npm test')]] as (string | Partial<Step>)[][]) {
     m.edit('g1', r => { r.checkouts[rg]!.writer = null })
     await g.bash(rg, ...steps)
     expect(typeof writerOf(m, 'g1', rg), JSON.stringify(steps)).toBe('number')
@@ -1895,7 +1896,7 @@ test('guard: a stopped call marks no writer; an allowed writer call does', async
   await ready
   expect((await decide(r, 'git switch x')).decision).toBe('stop')
   expect(writerOf(m, 'me', r)).toBeNull()
-  expect((await decide(r, 'git branch y')).decision).toBe('allow')
+  expect((await decide(r, 'npm test')).decision).toBe('allow')
   expect(typeof writerOf(m, 'me', r)).toBe('number')
 })
 
