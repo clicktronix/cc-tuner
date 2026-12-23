@@ -59,7 +59,7 @@ export function heavyDenial(command: string, steps: readonly Step[], list: strin
     : `Run the plan's focused check instead: \`${targetTest}\`.`
   return `cc-tuner: \`${heavyCommand}\` is a heavy check (${HEAVY_LIST}), and this session is running a plan, where a heavy check runs ` +
     `once per candidate through the machine's slots. ${focused} When the heavy check is due, put ` +
-    `\`bash ${heavySh} --weight <1, or 2 for an e2e suite> --label "<repo>: <what>" --\` right before \`${heavyCommand}\` in your command, ` +
+    `\`bash ${heavySh} --weight <1, or 2 for an e2e suite> --label "<repo>: <what>" --log <file> --\` right before \`${heavyCommand}\` in your command, ` +
     `keeping its cd and environment. If it must run as written now, rerun it prefixed CC_TUNER_ACK=${key}.`
 }
 

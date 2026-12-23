@@ -128,7 +128,8 @@ case "$WEIGHT" in ''|*[!0-9]*|0) die "weight must be a positive integer, got '$W
 [ -n "$LABEL" ] || LABEL="$*"
 # The wrapper becomes the command, so every way of starting it below keeps the log.
 if [ -n "$LOG" ]; then
-  : > "$LOG" || die "cannot write the log $LOG"
+  # Opened, not emptied: the last run's output stays readable while this one waits for its slot.
+  : >> "$LOG" || die "cannot write the log $LOG"
   set -- bash -c 'log="$1"; shift; "$@" > "$log" 2>&1; rc=$?
     keep=5; [ "$rc" -eq 0 ] || keep=40
     tail -n "$keep" "$log"
@@ -397,7 +398,7 @@ def memory_allows_start():
     if level == "normal":
         return True
     if level == "warn" and not another_check_runs():
-        sys.stderr.write("heavy.sh: started under memory pressure (%s, %s); no other heavy check is running to wait for: %s\n"
+        sys.stderr.write("heavy.sh: memory pressure %s (%s), and no other heavy check to wait for; starting: %s\n"
                          % (level, detail, label))
         return True
     left = deficit_left()

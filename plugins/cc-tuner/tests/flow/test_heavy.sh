@@ -10,7 +10,7 @@ HEAVY="$FLOW_PLUGIN/scripts/heavy.sh"
 # This file is shared with codex-tuner (plugins/codex-tuner/scripts/heavy.sh in the codex-tuner
 # repository): both plugins lock the same slot directory, so both copies must run one protocol.
 # Change them together, byte for byte, and update this pin and codex-tuner's in the same change.
-HEAVY_SHA256=b8701ec6703c6b7182429379ce9acc5f22b9a2acee6d53d1be9c07e5dab10568
+HEAVY_SHA256=bc38fec89607d50b6ca29508b86515e4608c8726a07de1cfbee1c25b2a0a8f6f
 equals "helper-matches-codex-tuner" "$HEAVY_SHA256" \
   "$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$HEAVY")"
 W="$(flow_workdir)"
@@ -333,7 +333,7 @@ rm -f "$W/slots/memory-deficit"
 # Under warn it waits only for another heavy check: alone it starts at once, and says why.
 OUT="$(CC_TUNER_HEAVY_PRESSURE=warn CC_TUNER_HEAVY_MEM_WAIT=60 bash "$HEAVY" -- echo alone-ran 2>&1)"
 check "warn-alone-starts" "alone-ran" "$OUT"
-check "warn-alone-says-so" "heavy.sh: started under memory pressure (warn" "$OUT"
+check "warn-alone-says-so" "heavy.sh: memory pressure warn (" "$OUT"
 absent "warn-alone-does-not-wait" "waiting" "$OUT"
 OUT="$(CC_TUNER_HEAVY_PRESSURE=warn CC_TUNER_HEAVY_MEM_WAIT=60 bash "$HEAVY" --weight 2 -- echo both-ran 2>&1)"
 absent "warn-holding-every-slot-does-not-wait-for-itself" "waiting" "$OUT"
@@ -483,9 +483,19 @@ check "log-prints-the-end" "broke" "$OUT"
 absent "log-spares-the-start" "line 3
 " "$OUT"
 check "log-names-the-file" "heavy.sh: exit 7; all 101 lines are in $W/full.log" "$OUT"
+equals "log-prints-forty-lines-of-a-failure" "40" "$(printf '%s\n' "$OUT" | grep -cE '^(line [0-9]+|broke)$')"
 equals "log-holds-everything" "101" "$(wc -l < "$W/full.log" | tr -d ' ')"
 OUT="$(CC_TUNER_HEAVY_HELD=slot-1 bash "$HEAVY" --log "$W/inner.log" -- echo nested 2>&1)"
 check "log-works-inside-a-slot" "lines are in $W/inner.log" "$OUT"
+OUT="$(bash "$HEAVY" --log "$W/passed.log" -- sh -c 'i=0; while [ $i -lt 100 ]; do echo "line $i"; i=$((i+1)); done' 2>&1)"
+equals "log-prints-five-lines-of-a-success" "5" "$(printf '%s\n' "$OUT" | grep -cE '^line [0-9]+$')"
+bash "$HEAVY" --slots 1 -- sh -c "touch '$W/holding'; while [ ! -f '$W/release' ]; do sleep 0.1; done" >/dev/null 2>&1 &
+n=0; until [ -f "$W/holding" ] || [ "$n" -ge 100 ]; do sleep 0.1; n=$((n + 1)); done
+bash "$HEAVY" --slots 1 --log "$W/full.log" -- true >/dev/null 2>"$W/queued.err" &
+n=0; until grep -q "waiting for one of" "$W/queued.err" 2>/dev/null || [ "$n" -ge 100 ]; do sleep 0.1; n=$((n + 1)); done
+equals "log-keeps-the-last-run-while-the-next-one-waits" "101" "$(wc -l < "$W/full.log" | tr -d ' ')"
+touch "$W/release"; wait
+equals "log-is-new-once-the-check-starts" "0" "$(wc -l < "$W/full.log" | tr -d ' ')"
 check "log-unwritable-refused" "cannot write the log" "$(bash "$HEAVY" --log "$W/no/such/dir/x.log" -- true 2>&1)"
 
 check "no-command-refused" "no command" "$(bash "$HEAVY" -- 2>&1)"
