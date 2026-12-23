@@ -123,8 +123,12 @@ else
   done
   [ "$#" -gt 0 ] || die "no command given after --"
 fi
-case "$SLOTS" in *[!0-9]*|0) die "slots must be a positive integer, got '$SLOTS'" ;; esac
-case "$WEIGHT" in ''|*[!0-9]*|0) die "weight must be a positive integer, got '$WEIGHT'" ;; esac
+positive_int() { # positive_int <name> <value>
+  case "$2" in ''|*[!0-9]*) die "$1 must be a positive integer, got '$2'" ;; esac
+  [ "$((10#$2))" -ge 1 ] || die "$1 must be a positive integer, got '$2'"
+}
+[ -z "$SLOTS" ] || { positive_int slots "$SLOTS"; SLOTS=$((10#$SLOTS)); }
+positive_int weight "$WEIGHT"; WEIGHT=$((10#$WEIGHT))
 [ -n "$LABEL" ] || LABEL="$*"
 # The wrapper becomes the command, so every way of starting it below keeps the log.
 if [ -n "$LOG" ]; then

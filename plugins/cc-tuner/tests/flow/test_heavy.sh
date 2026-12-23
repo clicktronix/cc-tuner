@@ -10,7 +10,7 @@ HEAVY="$FLOW_PLUGIN/scripts/heavy.sh"
 # This file is shared with codex-tuner (plugins/codex-tuner/scripts/heavy.sh in the codex-tuner
 # repository): both plugins lock the same slot directory, so both copies must run one protocol.
 # Change them together, byte for byte, and update this pin and codex-tuner's in the same change.
-HEAVY_SHA256=73306984adec48e0c7f1d2c8be903d80898d182af4fc288454265b9bf711f539
+HEAVY_SHA256=e9a9e955758472d52a2111c723eab7fb1d6ff290d2d2140d40d8c23e00492f28
 equals "helper-matches-codex-tuner" "$HEAVY_SHA256" \
   "$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$HEAVY")"
 W="$(flow_workdir)"
@@ -585,5 +585,16 @@ for var in CC_TUNER_HEAVY_POLL CC_TUNER_HEAVY_WAIT CC_TUNER_HEAVY_MEM_WAIT CC_TU
 done
 OUT="$(CC_TUNER_HEAVY_POLL=.5 CC_TUNER_HEAVY_WAIT=1.5 bash "$HEAVY" -- echo ran 2>&1; printf 'rc=%s' "$?")"
 check "fractional-settings-still-run" "rc=0" "$OUT"
+
+# A count of zeros is zero, however many digits it has: it would run with no capacity at all.
+for flag in --slots --weight; do
+  for bad in 0 00 000; do
+    OUT="$(bash "$HEAVY" $flag $bad -- echo ran 2>&1; printf 'rc=%s' "$?")"
+    check  "zero-$flag-$bad-refused" "must be a positive integer" "$OUT"
+    check  "zero-$flag-$bad-rc64"    "rc=64"                      "$OUT"
+    absent "zero-$flag-$bad-no-run"  "ran"                        "$OUT"
+  done
+done
+check "leading-zero-count-still-runs" "rc=0" "$(bash "$HEAVY" --slots 02 --weight 01 -- true 2>&1; printf 'rc=%s' "$?")"
 
 exit $fails
