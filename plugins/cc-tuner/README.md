@@ -283,6 +283,9 @@ Known limits:
 
 - When `ps` or `git status` cannot be read, nothing is checked: staging,
   committing and pushing run with the inactive note, and a step that loses files stops with an ack.
+- Removing a checkout does not look at its ignored files (an `.env`) or its unpushed commits.
+- A directory or an operand named by a variable or a substitution can be a checkout no session of the product was in; a
+  loss there is not seen.
 - Liveness is cached for a minute; a session idle for 8 h blocks only through its uncommitted files. Past 500
   files already changed at a first touch, only edited files are a session's own.
 

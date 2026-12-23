@@ -2658,10 +2658,13 @@ test('guard: a peer idle for 8 h blocks nothing that depends only on its livenes
   expect(await decisions(), 'a call wakes it').toEqual(Array(7).fill('stop'))
 })
 
-test('guard: a git command with an option first is a note', async () => {
-  const { r, ready, decide } = world()
-  await ready
-  expect((await decide(r, 'git --git-dir=x reset --hard')).decision).toBe('note')
+test('guard: an option before the git command hides nothing, and git with no command says nothing', async ($, on) => {
+  const { m, r, start, deny } = raw(on, $)
+  await start()
+  m.dirty(r, ' M a')
+  for (const c of ['git -p reset --hard', 'git --literal-pathspecs restore a', 'git --bare checkout -- a']) expect(await deny(c), c).toContain('a in /w/r')
+  const { context } = await $.tool.call({ tool: 'Bash', command: 'git --version' })
+  expect(context).toBeUndefined()
 })
 
 test('ack: the printed key passes that action on that target for 30 min, and nothing else', async () => {

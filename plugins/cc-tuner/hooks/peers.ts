@@ -1651,9 +1651,7 @@ class Guard {
     const listed = a.some(x => x === '--pathspec-from-file' || x.startsWith('--pathspec-from-file='))
     const after = listed ? undefined : a.includes('--') ? a.slice(a.indexOf('--') + 1) : undefined
     const args = (x: readonly string[]) => (listed ? undefined : x)
-    if (sub.startsWith('-')) {
-      await this.unsure(at, `could not read \`${label}\`; peers_report shows who works in ${top}.`)
-    } else if (sub === 'switch' || sub === 'checkout') {
+    if (sub === 'switch' || sub === 'checkout') {
       // What a checkout overwrites: the paths after `--`, or its operands past a tree. `git checkout main --` names none: a switch.
       const ops = operands(a)
       const paths = sub === 'switch' || has(a, '--orphan', 'bB') ? [] : after ?? (ops[0] === ADDED || (d === UNKNOWN && ops.length > 1) || await this.p.isPath(top, d, ops[0]) ? ops : ops.slice(1))

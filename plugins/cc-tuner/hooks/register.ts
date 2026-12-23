@@ -471,7 +471,6 @@ const XARGS_VALUED = new Set(['-n', '-I', '-J', '-L', '-P', '-d', '-E', '-s', '-
 const LAUNCHERS = new Map<string, { valued: string[]; lead: number }>([
   ['timeout', { valued: ['-s', '-k'], lead: 1 }], ['nice', { valued: ['-n'], lead: 0 }], ['nohup', { valued: [], lead: 0 }],
 ])
-const GIT_QUIET = new Set(['--no-pager', '--no-optional-locks', '-P'])
 // Configuration a command is given for itself: its `-c` pairs, `--config-env` pairs and GIT_CONFIG* assignments. They
 // stay on the step as data, because they can change what git reaches (`submodule.recurse`) and the guard reads none.
 const GIT_CONFIG_ENV = /^GIT_CONFIG\w*=/
@@ -541,16 +540,14 @@ function unwrap(simple: Simple, home = ''): Step[] {
         ...(place.length > 0 ? { place: [...place, ...step.place ?? []], dir: UNKNOWN } : {}),
       }))
     } else if (name === 'git') {
-      const rest: string[] = []
       let k = 0
       for (; k < args.length && args[k]!.startsWith('-'); k++) {
         if (args[k] === '-C') into(args[++k])
         else if (args[k] === '-c' || args[k] === '--config-env') config.push(args[++k] ?? '')
         else if (args[k]!.startsWith('--config-env=')) config.push(args[k]!.slice('--config-env='.length))
         else if (GIT_PLACE.has(args[k]!.split('=')[0]!)) place.push(args[k]!.includes('=') ? args[k]! : `${args[k]}=${args[++k] ?? ''}`)
-        else if (!GIT_QUIET.has(args[k]!)) rest.push(args[k]!)
       }
-      words = ['git', ...rest, ...args.slice(k)]
+      words = ['git', ...args.slice(k)]
       break
     } else break
     words = words.slice(peel(words))
