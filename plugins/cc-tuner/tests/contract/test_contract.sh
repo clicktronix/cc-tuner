@@ -680,6 +680,7 @@ need "run-invokes-the-delivery-stage" '`cc-tuner:delivery`' "$RUN"
 need "run-invokes-delivery-on-every-host" 'verified, whatever the host' "$RUN"
 need "run-ends-on-three-records" 'when its SHA has three records' "$RUN"
 need "delivery-states-its-plugin-root" '**Plugin root: `${CLAUDE_PLUGIN_ROOT}`.**' "$DELIVERY"
+need "verify-states-its-plugin-root" '**Plugin root: `${CLAUDE_PLUGIN_ROOT}`.**' "$VERIFY"
 for route in "$ROUTE_GITLAB" "$ROUTE_LOCAL" "$SHARED_TASK"; do
   need "route-uses-shared-authorization ($(basename "$route"))" '**Merge authorization**' "$route"
 done

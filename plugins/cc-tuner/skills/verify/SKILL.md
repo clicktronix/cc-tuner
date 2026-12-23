@@ -1,10 +1,12 @@
 ---
 name: verify
 description: Decides what would actually prove a change works, runs it, and records what was observed. Use when /cc-tuner:run reaches verification before a candidate goes to review, or on its own when asked to verify that a change actually works.
-allowed-tools: Bash, Read, Glob, Grep, Skill, WebFetch
+allowed-tools: Bash, Read, Glob, Grep, mcp__chrome-devtools
 ---
 
 # Verify
+
+**Plugin root: `${CLAUDE_PLUGIN_ROOT}`.** Use this path wherever a reference writes `${CLAUDE_PLUGIN_ROOT}/…`.
 
 Prove the agreed outcome with evidence that directly tests each acceptance criterion. Select checks
 from the behaviour and repository capabilities, not file extensions. Existing tests can prove a
@@ -45,7 +47,6 @@ before running anything: reuse them when the checked code, dependencies, configu
 environment still match. Record the source run/commit and why it covers this candidate. Re-run
 affected checks after relevant changes, missing evidence or uncertainty; honour required fresh runs.
 A new commit alone does not need another identical local build; review and CI bind the final SHA.
-Do not repeat a worker's or `/run`'s check just because this stage has a different name.
 
 Choose the instrument for the claim:
 
@@ -106,5 +107,5 @@ reviewer. `merge.sh`, or the route, refuses a record with no tagged or `NOT PROV
 Run e2e suites, full builds and other heavy checks as
 [placement.md](../run/references/placement.md#heavy-checks) defines.
 
-A criterion left unproved does not stop the run by itself. `/run` decides what an unproved criterion
-means for delivery — this skill establishes facts and does not own the lifecycle.
+A criterion left unproved does not stop this stage. Step 5 of [delivery's route](../delivery/SKILL.md#the-route) says
+what it means for the merge.
