@@ -210,47 +210,56 @@ The hooks module keeps a record per live Claude session in `~/.cache/cc-tuner/se
 repository, or of repositories sharing a `product` key, are peers. Before each tool call a guard allows,
 notes (the call runs) or stops, naming what is at stake, the safe way and the ack.
 
+**What a command discards is saved first.** Git does not record who changed a file, so the guard does not guess.
+Before a step that loses uncommitted files (`reset --hard`, a `checkout`, `switch` or `restore` that overwrites
+them, `clean`, `git rm -f`, `rm -r` in a checkout or of a linked worktree, `worktree remove --force`,
+`gh pr checkout --force`), the changed files it reaches go into a commit under `refs/cc-tuner/saved/`, shaped
+like a stash entry, and the command runs. The index, the worktree, HEAD, reflogs and the stash list stay as they
+are. When every file is one this session changed with Edit or Write, nothing is said. Otherwise a note names the
+files, the ref and the command that brings one back:
+
+```
+git -C <checkout> restore --source=refs/cc-tuner/saved/<id> -- <file>
+```
+
+A removed worktree comes back with `git worktree add`, a dropped stash entry with `git stash apply`. The same
+content keeps its ref for a day; a new save deletes refs older than 14 days. List them with
+`git for-each-ref refs/cc-tuner/saved`.
+
 Stops:
 
-- Next to a peer writing in the same checkout: a branch switch, `rebase`, `merge`, `pull`, `reset --keep`.
-- Losing files this session did not make, peer or not: `reset --hard`, `clean`, `restore`,
-  `checkout -- <path>`, `stash`, `rm -f` by git, `rm -r` of a checkout or of a directory in one, `worktree remove`. `clean -x`,
-  `clean -X` and `stash -a` lose ignored files too; an ignored directory of more than 5000 files counts as not this
-  session's. An edit of a file the user or a peer changed first does not make it this session's to discard.
-- Next to a peer in the same checkout: staging or committing such files (`add -A`, `commit -a`), unless they changed during
-  this session's own Bash calls while no call of the peer ran.
-- Commit, push or PR while HEAD is not the branch this session was last on or moved to; the ack makes HEAD that branch.
+- Next to a peer that wrote in the same checkout in the last two hours: a branch switch, `rebase`, `merge`,
+  `pull`, `reset --keep`, and a step that takes changed files this session did not edit.
+- What cannot be saved: ignored files that `clean -x`, `clean -X` or `stash -a` would take (the stop names them
+  and the `-e` that keeps them), more than 5000 files or 200 MB in one save (about 2.5 s and 1.5 s on a laptop),
+  or a save that failed.
+- `rm -r` of a main checkout with uncommitted changes, since its `.git` goes too. A repository made after this
+  session started is the session's own and goes without a stop.
+- A discard that recurses into submodules, which the guard does not inspect.
+- Commit, push or PR while HEAD is not the branch this session was last on or moved to; the ack makes HEAD that
+  branch.
 - A peer's worktree removed, its remote branch deleted or force-pushed, its process killed.
-- A stash entry this session did not make dropped, a peer or not.
-- A step that loses work in a directory the guard cannot read (`cd "$DIR"`, `git -C "$DIR"`), when a checkout it may
-  mean holds such files: the cwd's, or one of its repository or product a session was in. `~`, `$HOME` and `$PWD` are read.
 - Bash stopping a shared resource another session uses: the agent can acknowledge that specific stop.
-- `TaskStop` for a shared task in use, or a tool leased exclusively to another session: wait for the
-  other session to finish or release its lease. These operations have no Bash acknowledgement.
+- `TaskStop` for a shared task in use, or a tool leased exclusively to another session: wait for the other
+  session to finish or release its lease. These operations have no Bash acknowledgement.
 
 Notes:
 
-- With no peer in the checkout: files a staging or committing step takes that this session did not make.
-- With one, once an hour for the same files: files such a step takes that only the times of the calls show to be this
-  session's.
-- An edit of a changed file this session did not make; an edit where a peer
-  writes or of a path it claimed; a branch switch where a peer's cwd is.
+- A discard of files this session did not edit, and a dropped or cleared stash entry, with the saved ref.
+- A discard in a directory the guard cannot read (`cd "$DIR"`, `git -C "$DIR"`): the changed files of every
+  checkout it may mean are saved, and nothing stops. `~`, `$HOME` and `$PWD` are read.
+- `git stash` that takes files this session did not edit; the stash keeps them.
+- Staging or committing never stops. A file another session's record says it edited, or one already changed when
+  this session came, is named once an hour.
+- An edit of such a file; an edit where a peer writes or of a path it claimed; a branch switch where a peer's
+  cwd is.
 - With a live peer: a git, `gh` or `rm -r` step whose directory or operand the guard cannot read.
 - Once a session, `the peers guard is inactive (…)`: it failed, or could not read the process list or a
   checkout.
 
-Direct edits identify a writer. For Bash, the guard infers ownership from a file's `ctime` during
-a saved command interval while no peer is writing. Once a peer has written in the checkout, that holds
-only for staging and committing, and only for a file no peer's call overlaps; a discard asks for direct
-edits. A deletion is staged and committed whoever made it: nothing is lost, and a note names the file when a
-peer writes in the checkout or the file was already changed when the session came. A discard may undo a deletion
-only when it came after the session did, no peer writes there and nothing is left on disk. In a repository or
-worktree met for the first time, the files that changed during this session's calls are its own. An editor save or a
-peer's background task during a build can look like the build's edit, including after resume. Inspect the actual diff before discarding or staging it.
-
-For a Bash stop, the reason names the action and its `CC_TUNER_ACK=<key>`. The acknowledgement
-lasts 30 minutes. The agent decides for a known peer; when an edit may belong to the user, preserve
-it or obtain their decision before discarding it.
+For a Bash stop, the reason names the action and its `CC_TUNER_ACK=<key>`. The acknowledgement lasts 30 minutes.
+The agent decides for a known peer; when an edit may belong to the user, preserve it or obtain their decision
+before discarding it.
 
 Tools, `mcp__cc-tuner__peers_*`:
 
@@ -282,16 +291,27 @@ file can map repositories to products, `"products": {"shop": ["~/code/shop-api",
 
 Known limits:
 
-- When `ps` or `git status` cannot be read, nothing is checked: staging,
-  committing and pushing run with the inactive note, and a step that loses files stops with an ack.
-- Removing a checkout does not look at its ignored files (an `.env`) or its unpushed commits.
-- A directory or an operand named by a variable or a substitution can be a checkout no session of the product was in; a
-  loss there is not seen.
+- When `ps` or `git status` cannot be read, staging, committing and pushing run unchecked, and a step that loses
+  files stops with an ack. When the guard itself fails, the command runs and nothing is saved.
+- A save holds changed and untracked files. It does not hold ignored files (an `.env` in a removed checkout),
+  changes inside submodules, files marked `assume-unchanged` or `skip-worktree`, a merge or rebase in progress,
+  or commits that were never pushed.
+- Files go through the repository's own filters, as in a stash: a file whose `clean` filter or line-ending rule
+  loses something comes back as git stores it.
+- A save writes untracked files, secrets among them, into the local object store. They stay there until the ref
+  is gone and git collects garbage.
+- `git log --all` and tools that list every ref show the saved commits. The refs are local: only
+  `git push --mirror` or a refspec that names them sends them.
+- The files are read before the command starts. What an earlier part of the same command writes is not in the
+  save.
+- An operand named by a variable or a substitution (`rm -rf "$DIR"`, `git worktree remove --force "$DIR"`) is
+  not looked into, and an unread directory can be a checkout no session of the product was in.
+- A `while` loop is read as one pass; a `for` loop over `git stash drop` saves every entry.
 - A discard given `submodule.recurse` or `core.worktree` for itself (`git -c`) is judged as if it were not.
-- Popping a stash entry of the user's makes its files this session's.
-- What the user changes in a file after this session's edit goes with a discard of that file.
-- Liveness is cached for a minute; a session idle for 8 h blocks only through its uncommitted files. Past 500
-  files already changed at a first touch, only edited files are a session's own.
+- What the user changes in a file after this session's edit is saved with a discard of that file, without a
+  note.
+- Liveness is cached for a minute; a session idle for 8 h blocks nothing. A record lists at most 500 files
+  already changed when the session came.
 
 ### Companions
 
