@@ -1677,7 +1677,9 @@ class Guard {
       const op = stashOp(a)
       if (op === 'drop' || op === 'clear') await this.stashDrop(at, label, op === 'drop' ? operands(a.slice(1))[0] ?? '0' : undefined)
       else if (op === 'push' || op === 'save') {
-        await this.lose(at, d, label, 'stash', 'stash away', has(a, '--all', 'a') ? 'everything' : has(a, '--include-untracked', 'u') ? 'all' : 'tracked', after, undefined, f => f.endsWith('/.git'))
+        // The paths of a push stand after `--` or bare, past the message; a `save` takes its words as one.
+        const paths = after ?? operands((a[0] === 'push' ? a.slice(1) : []).filter((_, i, x) => !['-m', '--message'].includes(x[i - 1] ?? '')))
+        await this.lose(at, d, label, 'stash', 'stash away', has(a, '--all', 'a') ? 'everything' : has(a, '--include-untracked', 'u') ? 'all' : 'tracked', listed || paths.length === 0 ? undefined : paths, undefined, f => f.endsWith('/.git'))
       }
     } else if (sub === 'clean' && discards(w)) {
       const { rest, kept } = cleanArgs(a)

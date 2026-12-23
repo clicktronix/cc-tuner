@@ -4138,3 +4138,14 @@ test('guard: a repository made by a call from outside every repository is this s
   m.advance(5)
   expect((await me.bash('/scratch', 'rm -rf /scratch/user')).decision, 'found').toBe('stop')
 })
+
+test('guard: git stash push takes only the paths it names, with -- or without', async () => {
+  const { m, r, peer, ready, decide } = world()
+  await ready
+  m.end(peer.pid)
+  m.dirty(r, ' M user.txt')
+  for (const words of [['git', 'stash', 'push', 'own.txt'], ['git', 'stash', 'push', '-m', 'user.txt', 'own.txt'], ['git', 'stash', 'push', '-u', '--', 'own.txt']]) {
+    expect((await decide(r, { ...step(''), words })).decision, words.join(' ')).toBe('allow')
+  }
+  for (const c of ['git stash', 'git stash push', 'git stash push user.txt', 'git stash push -m own.txt', 'git stash save own.txt', 'git stash -m own.txt', 'git stash push -m x .']) expect((await decide(r, c)).decision, c).toBe('stop')
+})
