@@ -63,7 +63,7 @@ Refuses before touching anything:
   * a symlink, a hard-linked file, a directory: restoring puts a fresh inode at the path, so the
     target must be a plain file with one name;
   * this script itself;
-  * a file whose earlier mutation did not restore. The original of an interrupted run is kept
+  * a file whose earlier mutation did not restore, or is still running. The original of an interrupted run is kept
     outside the working tree, in <git-dir>/cc-tuner-mutate/ (or $TMPDIR/cc-tuner-mutate-<uid>/
     outside a repository), and the refusal prints the `mv` that puts it back.
 
@@ -147,7 +147,7 @@ GIT_STATE="$(git -C "$TARGET_DIR" rev-parse --absolute-git-dir 2>/dev/null)" && 
 # beside the file included.
 for left in ${GIT_STATE:+"$GIT_STATE/$KEY"} "$TMP_STATE/$KEY" "$FILE.premutation"; do
   if [ -e "$left" ] || [ -L "$left" ]; then
-    die "an earlier mutation of $FILE did not restore: $left holds the original, and the file may still hold the mutant. Check it, then put it back: mv '$left' '$FILE'"
+    die "an earlier mutation of $FILE did not restore, or is still running: $left holds the original, and the file may still hold the mutant. Check it, then put it back: mv '$left' '$FILE'"
   fi
 done
 usable() { { mkdir -p "$1" && chmod 700 "$1"; } 2>/dev/null; [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] && [ -w "$1" ]; }
@@ -155,7 +155,15 @@ if [ -n "$GIT_STATE" ] && usable "$GIT_STATE"; then STATE="$GIT_STATE"
 elif usable "$TMP_STATE"; then STATE="$TMP_STATE"
 else die "cannot keep the original in ${GIT_STATE:-$TMP_STATE} or $TMP_STATE (not writable directories of yours)"; fi
 BACKUP="$STATE/$KEY"
-RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/cc-tuner-mutate.XXXXXX")" || die "cannot create a temporary directory"
+
+# The original is taken before the baseline, by an exclusive create: the leftover check above and this
+# create are two steps, and a second run started during the first one's baseline would otherwise copy
+# the first run's mutant over the only backup.
+BEFORE="$(sha_of "$FILE")"; BEFORE_MODE="$(mode_of "$FILE")"
+( set -C; : >"$BACKUP" ) 2>/dev/null || die "an earlier mutation of $FILE did not restore, or is still running: $BACKUP exists"
+BACKUP_LIVE=1
+cp "$FILE" "$BACKUP" 2>/dev/null && [ "$(sha_of "$BACKUP")" = "$BEFORE" ] || { rm -f "$BACKUP"; BACKUP_LIVE=""; die "cannot copy $FILE to $BACKUP"; }
+RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/cc-tuner-mutate.XXXXXX")" || { rm -f "$BACKUP"; BACKUP_LIVE=""; die "cannot create a temporary directory"; }
 
 # The tail of a log, and where the whole of it is: the exit status cannot say WHY a command failed.
 show_log() { # show_log <label> <name>
@@ -227,12 +235,9 @@ brc=$?
 if [ "$brc" -ne 0 ]; then
   printf 'BASELINE   %s  rc=%s  the test command already fails before any mutation — nothing could be graded  %s\n' "$FILE" "$brc" "$TEST_CMD"
   show_log "baseline run" baseline
+  rm -f "$BACKUP"; BACKUP_LIVE=""
   exit 2
 fi
-
-BEFORE="$(sha_of "$FILE")"; BEFORE_MODE="$(mode_of "$FILE")"
-cp "$FILE" "$BACKUP" 2>/dev/null && [ "$(sha_of "$BACKUP")" = "$BEFORE" ] || { rm -f "$BACKUP"; die "cannot copy $FILE to $BACKUP"; }
-BACKUP_LIVE=1
 
 # 2. The mutation itself has to succeed and to change something.
 logs mutant

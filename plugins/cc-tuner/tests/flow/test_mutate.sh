@@ -435,4 +435,26 @@ absent "wrong-pattern-not-killed"    "KILLED"         "$OUT"
 OUT="$(run "$S/f.sh" "bash -c 'grep -q x=1 \"$S/f.sh\"'" "$SIGNAL_MUT")"
 check "ordinary-failure-still-killed" "KILLED" "$OUT"
 
+# --- two runs on one file cannot share the original ----------------------------------------------
+# The backup used to be taken after the baseline, so a second run started during the first one's
+# baseline passed the leftover check, copied the first run's mutant over the only backup, and then
+# removed it. The second run has to be refused while the first is anywhere in its run.
+P="$(flow_workdir)"; subject "$P"
+PBEFORE="$(shasum -a 256 "$P/calc.py" | cut -d' ' -f1)"
+SLOW="sleep 2; bash $P/check.sh"
+( bash "$MUTATE" "$P/calc.py" "$SLOW" "$MUTATE_GUARD" > "$P/a.out" 2>&1; printf 'rc=%s\n' "$?" >> "$P/a.out" ) &
+APID=$!
+sleep 1
+OUT="$(run "$P/calc.py" "$SLOW" "$MUTATE_GUARD")"
+wait "$APID"
+check  "concurrent-run-is-refused"      "did not restore" "$OUT"
+check  "concurrent-run-exits-2"         "rc=2"            "$OUT"
+check  "first-run-still-graded"         "KILLED"          "$(cat "$P/a.out")"
+equals "concurrent-runs-restore-the-file" "$PBEFORE" "$(shasum -a 256 "$P/calc.py" | cut -d' ' -f1)"
+
+# A baseline that fails leaves nothing behind for the next run to refuse on.
+OUT="$(run "$P/calc.py" "false" "$MUTATE_GUARD")"
+check "red-baseline-is-reported"  "BASELINE" "$OUT"
+check "red-baseline-then-clean-run" "KILLED" "$(run "$P/calc.py" "bash $P/check.sh" "$MUTATE_GUARD")"
+
 exit $fails
