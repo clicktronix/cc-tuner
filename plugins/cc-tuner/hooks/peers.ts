@@ -1900,8 +1900,8 @@ class Guard {
     return [said === '' ? NO_OWNER : rest.length === 0 ? said : `${said}; ${listing(rest)}: ${NO_OWNER}`, rest.length === 0]
   }
 
-  // A step that stages or commits keeps every file, so with no live peer it runs and the files it takes that this
-  // session did not make are a note; one that discards them stops whoever is around. Next to a peer, files that changed
+  // A step that stages or commits keeps every file, so with no live peer in the checkout it runs and the files it takes
+  // that this session did not make are a note; one that discards them stops whoever is around. Next to a peer, files that changed
   // during this session's own calls alone are staged and committed with a note, once an hour for the same files.
   private async lose(at: Where, d: string, label: string, action: string, verb: string, kinds: Kinds, specs?: readonly string[], into?: string, spared?: (f: string, x: string) => boolean) {
     const top = at[0]
@@ -1909,15 +1909,16 @@ class Guard {
     if (!keeps) this.configured(top, label)
     const files = await this.foreign(at, kinds, specs, d, into, keeps, verb === 'commit' && specs !== undefined, spared)
     if (this.dropped.length > 0) this.once(`dropped:${top}|${crc32([...this.dropped].sort().join('\n'))}`, `\`${label}\` ${verb}s the deletion of ${listing(this.dropped)}, which may not be this session's; check it is meant.`)
+    const near = async () => (await this.peers(at, true)).flatMap(([r, cos]) => cos.filter(([t]) => t === top).map(([, co]) => who(r, co)))[0]
     if (files === undefined) {
       if (keeps) this.inactive = this.unreadable(top)
       else this.unread(top, label, verb)
     } else if (files.length > 0) {
-      if (keeps && (await this.peers(at)).length === 0) this.note(`\`${label}\` ${verb}s ${listing(files)}, which this session did not make.`)
+      if (keeps && await near() === undefined) this.note(`\`${label}\` ${verb}s ${listing(files)}, which this session did not make.`)
       else await this.foreignStop(action, top, files, `\`${label}\` would ${verb} ${listing(files)} in ${top}`)
     } else if (this.beside.length > 0) {
-      const [near] = (await this.peers(at)).flatMap(([r, cos]) => cos.filter(([t]) => t === top).map(([, co]) => who(r, co)))
-      if (near !== undefined) this.once(`beside:${top}|${crc32([...this.beside].sort().join('\n'))}`, `\`${label}\` ${verb}s ${listing(this.beside)}, changed during this session's own calls; ${near} works here too, so check the diff.`)
+      const peer = await near()
+      if (peer !== undefined) this.once(`beside:${top}|${crc32([...this.beside].sort().join('\n'))}`, `\`${label}\` ${verb}s ${listing(this.beside)}, changed during this session's own calls; ${peer} works here too, so check the diff.`)
     }
   }
 

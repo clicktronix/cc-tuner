@@ -4118,3 +4118,19 @@ test('guard: an edit over changes of the user or a peer does not make the file t
   m.dirty(r, ' M user.txt', ' M peer.txt')
   for (const f of ['user.txt', 'peer.txt']) expect((await me.bash(r, `git checkout -- ${f}`)).decision, `own again: ${f}`).toBe('allow')
 })
+
+test('guard: staging or committing a foreign file stops only next to a peer awake in that checkout', async () => {
+  const { m, r, peer, me, ready } = world()
+  await ready
+  await me.touch(r)
+  m.end(peer.pid)
+  const elsewhere = new Session(m, m.spawn(), 'elsewhere')
+  await elsewhere.touch(m.worktree(r, '/w/wt', 'wt'))
+  m.dirty(r, ' M user.txt')
+  for (const c of ['git add -A', 'git commit -am m']) expect((await me.bash(r, c)).decision, `a peer in another worktree: ${c}`).toBe('note')
+  const here = new Session(m, m.spawn(), 'here')
+  await here.touch(r)
+  expect((await me.bash(r, 'git add -A')).decision, 'a peer here').toBe('stop')
+  m.advance(9 * 3600)
+  expect((await me.bash(r, 'git add -A')).decision, 'idle for 9 h').toBe('note')
+})

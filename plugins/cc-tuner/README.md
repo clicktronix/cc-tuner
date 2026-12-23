@@ -217,7 +217,7 @@ Stops:
   `checkout -- <path>`, `stash`, `rm -r` or `worktree remove` of their checkout, `rm -r` of a directory
   with another session's uncommitted files. `clean -x`, `clean -X` and `stash -a` lose ignored files too;
   an ignored directory of more than 5000 files counts as not this session's.
-- With a live peer: staging or committing such files (`add -A`, `commit -a`), unless they changed during
+- Next to a peer in the same checkout: staging or committing such files (`add -A`, `commit -a`), unless they changed during
   this session's own Bash calls while no call of the peer ran.
 - Commit, push or PR while HEAD is not the branch this session was last on; the ack makes HEAD that branch.
 - A peer's branch or worktree deleted, its branch force-pushed, its process killed, a stash entry not this
@@ -230,8 +230,8 @@ Stops:
 
 Notes:
 
-- With no live peer: files a staging or committing step takes that this session did not make.
-- With a live peer, once an hour for the same files: files such a step takes that only the times of the calls show to be this
+- With no peer in the checkout: files a staging or committing step takes that this session did not make.
+- With one, once an hour for the same files: files such a step takes that only the times of the calls show to be this
   session's.
 - An edit of a changed file this session did not make; an edit, `>` or `rm` on a file a peer edited; an edit
   where a peer writes or of a path it claimed; a branch switch where a peer's cwd is.
