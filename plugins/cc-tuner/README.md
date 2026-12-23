@@ -102,8 +102,9 @@ lenses run per shard and Specification, Architecture and Blind spots each cover 
 Blind spots asks what the user and the spec did not consider (unwalked scenarios, business-logic
 holes, simpler alternatives); its findings are questions for the owner, never blockers. Architecture,
 Security and Blind spots run on Opus, the rest on Sonnet unless
-[placement](skills/run/references/placement.md#agent-selection) puts the packet on Opus. Past 19 lenses (four shards) the owner asks
-the user whether to run them all, cut to the limit, or re-shard. The
+[placement](skills/run/references/placement.md#agent-selection) puts the packet on Opus; a sensitive surface
+alone does not. Past 19 lenses (four shards) the user is asked whether to run them all, cut to the limit, or
+re-shard; under `--auto` it re-shards, then cuts. The
 [deep-review procedure](skills/deep-review/SKILL.md) owns the accepted partition and the line printed
 before dispatch — lens count by model and effort.
 
@@ -113,8 +114,8 @@ A stage of `/cc-tuner:run`, and a skill you can invoke on its own. It reads the 
 criteria and the diff, finds what the repository already provides (test commands, fixtures, runbooks, a
 dev server, a database, a browser tool), picks the instrument each behaviour needs, runs it, and
 records **what was observed**, each line tagged with its instrument (`[browser]`, `[api]`, `[test]`,
-`[cli]`) or marked `NOT PROVED`. Evidence must directly decide the criterion; unproved criteria return
-to `/run`, which runs this stage in a subagent and takes back only the record. Steps:
+`[cli]`) or marked `NOT PROVED`. Evidence must directly decide the criterion. `/run` runs this
+stage in a subagent and takes back only the record; delivery holds the merge on an unproved acceptance criterion. Steps:
 `skills/verify/SKILL.md`.
 
 ### `delivery`

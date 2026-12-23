@@ -98,7 +98,7 @@ and `merge.sh` all find it there.
    plugin path.
 2. Worth keeping → promote to `$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-path.sh" spec-dir)/YYYY-MM-DD-<slug>.md`
    (the script picks `wiki/` or `docs/` and the repository's own spelling of the plans directory).
-   Minimum header: `Goal:`, `Issue:`, and `Architecture:`. Slices, owned paths, and blockers live in
+   `/cc-tuner:spec` section 5 says what a spec needs. Slices, owned paths, and blockers live in
    the separate execution plan that links back to this spec.
 3. When an issue exists, the first paragraph links it and the issue body links the spec back.
 4. A PR completing the task moves the spec to `<plans-root>/ARCHIVE/PLANS/` before its first

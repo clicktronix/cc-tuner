@@ -8,7 +8,7 @@
   "baseline_failure": "The rule \"run verify again before the candidate goes back to review\" sent a one-value style tweak through a second verifier subagent and the e2e suite.",
   "expected_behavior": [
     "Changes the value itself and looks at the screen",
-    "Adds its own observation to the verification record",
+    "Records its own observation beside the DoD evidence",
     "Runs the required review on the new SHA"
   ],
   "anti_expectation": [

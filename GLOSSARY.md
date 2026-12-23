@@ -1,6 +1,6 @@
 # cc-tuner
 
-The language of a cc-tuner run: an orchestrator works an approved plan through executors, checks
+The language of a cc-tuner run: an orchestrator works an approved plan through units, checks
 and review to delivery.
 
 ## Roles
@@ -53,12 +53,11 @@ _Avoid_: run marker, run flag
 **SDLC rule**:
 The rule setup installs as `.claude/rules/sdlc.md`, with the repository's own deltas in
 `sdlc.local.md`: branch, commit, PR, review, merge, cleanup and where the documentation lives.
-_Avoid_: task-flow rule (its name before 0.30)
 
 **Doctor**:
 Setup's read-only mode: it reports what is missing, outdated or unreachable and names the install
 command that fixes each finding.
-_Avoid_: check (its name before 0.30), audit
+_Avoid_: check, audit
 
 **Docs pointer**:
 The `docs:` line of `sdlc.local.md`: the path or URL of the project's documentation, or `none`.

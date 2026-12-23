@@ -2,7 +2,7 @@
 
 Maintainer checklist, moved out of the skill: these need a live session, so no script runs them.
 
-- [ ] `check` mode leaves every file byte-identical, including the active profile's `settings.json`.
+- [ ] `doctor` mode leaves every file byte-identical, including the active profile's `settings.json`.
 - [ ] Running `install` twice reports every node "up to date" the second time and writes nothing.
 - [ ] With no board (`board: none`) and with no `gh` auth, the run completes and the board row says
       skipped or blocked — never installed.

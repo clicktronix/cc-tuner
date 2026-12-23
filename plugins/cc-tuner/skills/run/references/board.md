@@ -78,7 +78,7 @@ GraphQL error. Fix once per machine: `gh auth refresh -s project`.
 Skip every board step for `board: none`, local-only work, a task without an issue, or board writes reserved for a
 person. Otherwise add a missing card and set its status:
 
-1. **Todo** when the issue is filed or its spec approved.
+1. **Todo** when the issue is filed or its spec approved, with its parent epic. Set an unset Priority to the approved one.
 2. **In Progress** when implementation starts; an unstarted parent epic moves with it.
 3. **In review** when the PR opens, where the board has that status.
 4. **Done** after the merge that fully completes the issue (`Closes`/`Fixes`). An epic follows its last sub-issue.

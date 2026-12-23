@@ -3,7 +3,8 @@
 Read when choosing the spec's `ci` mode or preparing delivery. Inspect repository policy, workflows
 and the checks attached to the candidate; trigger type alone does not decide whether CI exists.
 
-- `required` (default): evaluate the checks required by the target.
+- `required` (default): evaluate the checks required by the target. An optional check is not read: require it on
+  the branch if it matters.
 - `any`: no required checks are configured; evaluate all reported checks. Use this for applicable
   push or manual workflows too; dispatch an authorized non-deploy validation workflow when needed.
 - `none:<reason>`: no hosted candidate checks are available. Record why and the local substitute in

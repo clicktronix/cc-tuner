@@ -66,8 +66,8 @@ run's scratch directory) and prints only its end: read the file for a failure in
 
 A check may also wait while the system reports memory pressure. Past the limit of either wait it starts anyway.
 Report every `heavy.sh:` line that says `without a slot`, `started under memory pressure` or
-`memory pressure not measured`: a failure in that run may be the machine, not the code. Exit 64 is heavy.sh's own
-failure.
+`memory pressure not measured`: a failure in that run may be the machine, not the code. Exit 64: heavy.sh did not
+start the command. Exit 127: the command could not be executed.
 
 ## Brief and return
 

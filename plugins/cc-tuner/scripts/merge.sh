@@ -229,7 +229,7 @@ VERIFIED_SHA="$(printf '%s\n' "$VERIFY_RECORD" | head -n 1 | cut -d' ' -f2)"
 git -C "$MERGE_ROOT" merge-base --is-ancestor "$VERIFIED_SHA" "$HEAD_SHA" 2>/dev/null \
   || die "the verify record names $VERIFIED_SHA, which the head $HEAD_SHA does not contain — verify the current candidate"
 # A marker line alone is a claim, not a record: a criterion line names the instrument that observed it,
-# or says NOT PROVED. Unproved criteria do not block here (/run decides what they mean), but they are
+# or says NOT PROVED. Unproved criteria do not block here (step 5 of delivery decides what they mean), but they are
 # printed, so the merge log shows what shipped unproved.
 CRITERIA="$(printf '%s\n' "$VERIFY_RECORD" | sed 1d | grep -E '\[(browser|api|test|cli)\]|NOT PROVED' || true)"
 [ -n "$CRITERIA" ] \

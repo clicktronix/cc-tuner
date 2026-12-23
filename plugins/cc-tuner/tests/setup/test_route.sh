@@ -235,8 +235,8 @@ for frag in \
   if grep -qF -- "$frag" "$MERGE"; then pass "merge-sh-still-has-the-form"; else fail "merge-sh-still-has-the-form" "$frag"; fi
 done
 SHA=0123456789abcdef0123456789abcdef01234567
-for host in gitlab local; do
-  REFFILE="$PLUGIN/skills/run/references/route-$host.md"
+for host in shared; do
+  REFFILE="$PLUGIN/skills/run/references/hosts.md"  # both routes link to its records
   [ -f "$REFFILE" ] || { fail "route-reference-$host-exists" "$REFFILE"; continue; }
   # the record templates: the lines of the first fenced block that start with cc-tuner-
   TEMPLATES="$(sed -n '/^```text$/,/^```$/p' "$REFFILE" | grep '^cc-tuner-')"

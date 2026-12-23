@@ -80,7 +80,7 @@ the last full run is an ordinary fix batch, with its tests and a round that cove
 
 A write is **reserved** when the user, the repository's instructions or a permission rule leaves it to a
 person. Any other write is allowed once the task covers it:
-- starting `/cc-tuner:spec` covers the task branch and its commits, not a push;
+- starting `/cc-tuner:spec` covers the task branch, its commits and the planned issue, not a push;
 - `/cc-tuner:run` without `--local-only`, or a request to deliver a PR, covers commits, the push, the PR, its
   records and comments, and board and tracker updates;
 - `--auto` or an explicit request to merge covers the merge. Nothing here covers a deployment, release or migration.

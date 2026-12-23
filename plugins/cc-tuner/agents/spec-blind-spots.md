@@ -21,8 +21,8 @@ Read the draft, then the code, tests and consumers it touches, through Read, Gre
 - mechanisms the draft builds that the repository, a neighbouring module or a dependency already provides:
   Grep for them and cite what you find;
 - capabilities the outcome implies but the scope leaves out, and the consumers it will surprise;
-- a larger, backend, database or code-only feature whose `Prototype:` says `not needed`: ask whether
-  it needs the visual spec `/spec` describes;
+- a change to a module boundary, a schema or a request flow in more than one file whose `Prototype:` says
+  `not needed`: ask whether it needs the visual spec `/spec` describes;
 - non-standard alternatives that would reach the goal more simply or more robustly, including doing
   less. Use WebSearch or WebFetch only for how others solved the same problem, and cite what you use.
 
