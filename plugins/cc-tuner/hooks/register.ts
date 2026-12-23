@@ -242,6 +242,7 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
     let open = false
     while (i < text.length) {
       const c = text[i]!
+      if (c === '\\' && text[i + 1] === '\n') { i += 2; continue }
       if (c === '\n') { if (!open) end(';'); i++; bodies(); continue }
       if (!' \t#'.includes(c)) open = false
       if (c === ' ' || c === '\t') i++

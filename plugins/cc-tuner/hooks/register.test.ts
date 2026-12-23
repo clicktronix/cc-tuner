@@ -713,6 +713,7 @@ const COMMANDS = [
   ['false && git switch c; git commit -m m', ['. - false', '. && git switch c', '. ; git commit -m m']],
   ["a && bash -c 'b; c'", ['. - a', '. && b', '. ; c']],
   ['a &&\nb', ['. - a', '. && b']],
+  ['rm -rf \\\n  dist \\\n  build', ['. - rm -rf dist build']],
   ['cat x > f', ['. - cat x >']],
   ['cat x >> f', ['. - cat x >']],
   ['cat x &> f', ['. - cat x >']],
