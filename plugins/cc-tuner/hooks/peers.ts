@@ -859,9 +859,11 @@ export class Peers {
     return r.checkouts[top]!
   }
 
-  // Files that are committed or gone since are nobody's: a later change of one is judged anew.
-  private async settle(at: Where, co: Checkout) {
+  // Files that are committed or gone since are nobody's: a later change of one is judged anew. While a stash entry of this
+  // session may hold some, nothing is gone.
+  private async settle(at: Where, co: Checkout, stashed: readonly string[]) {
     if (co.paths.length === 0 && (co.found ?? []).length === 0) return
+    if (stashed.length > 0 && stashed.includes(await this.git(at[0], 'rev-parse', '--verify', '--quiet', 'refs/stash') ?? '')) return
     const changed = await this.status(at, [], undefined, true)
     if (changed === undefined) return
     const still = (f: string) => changed.some(([, , e]) => covers(e, f))
@@ -1320,10 +1322,13 @@ export class Peers {
         if (ev.phase === 'after' && ev.tool !== undefined && EDITS.has(ev.tool) && ev.ok !== false && target !== undefined && here !== undefined && co !== undefined) {
           const rel = relpath(await this.real(target), here[0])
           if (!co.paths.includes(rel)) co.paths.push(rel)
+          // Its write is a moment of this session, so the file stays its own when a commit of it is taken back.
+          const wrote = (await this.w.stat(target))?.mtimeMs
+          if (wrote !== undefined) r.calls = windows([...(r.calls ?? []), [Math.floor(wrote), Math.max(Math.floor(wrote), ended)]])
         }
         if (ev.phase === 'after' && ev.tool === 'Bash' && ev.ok !== false) {
           for (const { st, at, writes, switch: sw } of plan) {
-            if (at !== undefined && writes && basename(st.words?.[0] ?? '') === 'git') await this.settle(at, r.checkouts[at[0]]!)
+            if (at !== undefined && writes && basename(st.words?.[0] ?? '') === 'git') await this.settle(at, r.checkouts[at[0]]!, r.stashes ?? [])
             if (at === undefined) continue
             const [head, here] = [await this.branch(at[0]), r.checkouts[at[0]]!]
             // Next to another session only a switch-like step tells whose move it was.
@@ -1777,7 +1782,8 @@ class Guard {
     const co = met ?? await this.p.first(this.r, at)
     const found = co.found
     // A step that discards loses what was in the file before this session or next to it, whoever edited it last.
-    const edited = others.flatMap(r => r.checkouts[top]?.paths ?? [])
+    // What another edited before this session came is in `found` if it was still uncommitted then.
+    const edited = others.flatMap(r => { const c = r.checkouts[top]; return c !== undefined && (co.since === undefined || wroteSince(c, co)) ? c.paths : [] })
     const mine = keeps ? this.own(top) : this.own(top).filter(f => found?.includes(f) !== true && !edited.includes(f))
     const mixed = co.mixed === true || (met === undefined && others.some(r => (r.checkouts[top]?.writer ?? null) !== null))
     const calls = mixed && !keeps ? [] : this.r.calls ?? []
@@ -2007,10 +2013,13 @@ class Guard {
   private async edit(at: Where, rel: string) {
     const [top, common] = at
     const key = `dirty:${top}|${rel}`
-    const changed = owns(this.own(top), rel) ? [] : (await this.p.status(at, [], rel)) ?? []
-    if (changed.length > 0 && changed.some(await this.others(at, changed))) {
-      const found = this.r.checkouts[top]!.found
-      if (found?.includes(rel) === false) found.push(rel)
+    const co = this.r.checkouts[top]!
+    const own = owns(co.paths, rel)
+    const changed = own && co.found?.includes(rel) !== true ? undefined : await this.p.status(at, [], rel)
+    // Clean now: whoever changed it before has committed it.
+    if (changed?.length === 0) co.found = co.found?.filter(f => f !== rel)
+    if (!own && changed?.some(await this.others(at, changed))) {
+      if (co.found?.includes(rel) === false) co.found.push(rel)
       this.once(key, `${rel} has uncommitted changes this session did not make (${(await this.owner(top, [rel]))[0]}); read it before overwriting.`)
     }
     for (const [r, cos] of await this.peers(at)) {
