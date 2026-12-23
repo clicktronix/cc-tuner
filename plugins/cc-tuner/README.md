@@ -67,8 +67,8 @@ reads is from Claude Code's documented statusline payload.
 **Customizing.** Edit the installed copy: colours, thresholds and bar length are in `make_bar`, the
 cache TTL is `USAGE_CACHE_TTL` (300 s), and each segment function (`git_info`, `model_info`,
 `duration_info`, `usage_info`, `context_info`) can be dropped from the final `printf`. Re-running
-install after a plugin upgrade refreshes the copy and overwrites local edits, so keep customizations
-in a fork of the script.
+install after a plugin upgrade replaces the copy and keeps an edited one beside it as
+`cc-tuner-statusline.sh.bak-<time>`.
 
 ### SDLC rule
 

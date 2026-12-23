@@ -7,7 +7,8 @@ Procedure for the **delivery route** node of `/cc-tuner:setup`. On GitHub `/cc-t
 that block; this node runs it and restates none of its rules.
 
 **Shell state does not persist between Bash calls.** Re-run the **Locate** block at the start of every Bash
-call that uses `$HOST`, `$ROOT`, `$LOCAL`, `$PLUGIN` or `$ROUTE`; it is read-only.
+call that uses `$HOST`, `$ROOT`, `$LOCAL`, `$PLUGIN` or `$ROUTE`; it is read-only. Carry the description
+file's path from step 3 to step 5 yourself.
 
 ## Contents
 
@@ -56,7 +57,8 @@ exit code matches:
    delivery waits until the user deletes it by hand, opening marker through closing marker, and finish.
 2. **`malformed`** → report the counts, say the block is fixed by hand in
    `.claude/rules/sdlc.local.md`, and finish. `route.sh write` refuses it too (exit 3).
-3. **`other`** → the block body is written from the user's own words, never from another host's route. Ask
+3. **`other`** with `check` saying `present-other` → report it present and finish, unless the user asked to change
+   the route. Otherwise the block body is written from the user's own words, never from another host's route. Ask
    in plain text (the answer is free-form): how is a candidate **opened**, how are verdicts and verification
    **recorded**, how is it **checked** (review, CI), and how is it **merged**? Tidy the answer into steps
    without adding to it. If one of the four is missing, ask for it once more; if it is still missing, write
@@ -65,7 +67,7 @@ exit code matches:
 
    ```bash
    BODY=$(mktemp) || { echo "ERROR: mktemp failed"; exit 1; }
-   echo "$BODY"    # write the description to this path
+   echo "$BODY"    # write the description to this path; step 5 needs it
    ```
 4. **Decide by what `check` said.**
    - `missing` → additive, covered by the install request: write it.
@@ -78,12 +80,12 @@ exit code matches:
    atomically and checks its own result:
 
    ```bash
-   bash "$ROUTE" write "$HOST" "$LOCAL" ${BODY:+"$BODY"}    # prints written | replaced | unchanged
+   bash "$ROUTE" write "$HOST" "$LOCAL" <description file, for other only>    # prints written | replaced | unchanged
    ```
 
-   Exit 3 is a malformed existing block (step 2), exit 2 a refusal such as an empty description (nothing
-   written), exit 1 an operational failure. Report the word it printed, never a success it did not print.
-   Remove `$BODY` afterwards.
+   Exit 3 is a malformed existing block (step 2) or a symlinked `sdlc.local.md`; stderr says which. Exit 2 is a
+   refusal such as an empty description (nothing written), exit 1 an operational failure. Report the word it
+   printed, never a success it did not print. Remove the description file afterwards.
 6. **Say that the block must be committed.** `/run` works in task worktrees, which have only committed
    files: the block is committed together with `sdlc.local.md`, or delivery waits on a missing block.
    Setup leaves the commit to the user.

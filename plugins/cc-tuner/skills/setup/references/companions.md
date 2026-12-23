@@ -102,8 +102,9 @@ each disabled or absent one its `hint` command, all with `/cc-tuner:setup instal
      session.
 
    **Install nothing** overrides every other tick: when it is selected, nothing is applied and every
-   offered plugin is declined. Otherwise an offered plugin left unticked is declined. A declined row reads
-   "declined" and the other nodes still run.
+   offered absent or disabled plugin is declined. Otherwise an absent or disabled plugin left unticked is
+   declined. A declined row reads "declined" and the other nodes still run. An outdated plugin left unticked is
+   not declined: its row reads "outdated" with its command.
 4. **Apply** each ticked companion. Each plugin fails on its own: a failed marketplace add skips that
    plugin's install and never stops the other.
    ```bash
@@ -126,8 +127,7 @@ each disabled or absent one its `hint` command, all with `/cc-tuner:setup instal
    apply mattpocock-skills@mattpocock   # per ticked absent or disabled companion; update <id> for an outdated one
    ```
    Note each plugin this run installed, enabled or updated: its commands are not loaded until a reload.
-5. **Record the decline** when an absent or disabled `cc-codex-triage` was offered and left unticked (below). An
-   update left unticked is not a decline: the row reads "outdated" with its command.
+5. **Record the decline** when an absent or disabled `cc-codex-triage` was offered and left unticked (below).
 6. **Say what is left.** Installed commands load after `/reload-plugins` or a restart: tell the user. After
    installing `mattpocock-skills`, mention `/setup-matt-pocock-skills` once, a user-only command that records
    where this repository's issues live; do not run it.

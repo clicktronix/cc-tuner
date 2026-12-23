@@ -30,8 +30,8 @@ links to it.
 
 ## 2. Measure what actually loads
 
-For Claude Code, `/context` -> **Memory files** is authoritative. Count every
-ancestor file listed there and every rule without `paths:`. A disk search alone
+For Claude Code, ask the user to run `/context all` and paste its **Memory files**; that is authoritative. Count
+every ancestor file listed there and every rule without `paths:`. A disk search alone
 cannot prove that Claude loaded a file.
 
 For Codex, `project_doc_max_bytes` (32 KiB by default, configurable) is shared by
@@ -57,18 +57,18 @@ authority.
 # audit-ancestor-chain
 root=$(git rev-parse --show-toplevel) || exit 1
 dir=$(pwd -P)
-docs=()
+docs=""
 while [[ "$dir" == "$root" || "$dir" == "$root/"* ]]; do
   for name in AGENTS.override.md AGENTS.md; do
     if [[ -f "$dir/$name" ]]; then
-      docs[${#docs[@]}]="$dir/$name"
+      docs="$dir/$name"$'\n'"$docs"
       break
     fi
   done
   [[ "$dir" == "$root" ]] && break
   dir=${dir%/*}
 done
-for ((i=${#docs[@]} - 1; i >= 0; i--)); do wc -c "${docs[$i]}"; done
+printf '%s' "$docs" | while IFS= read -r doc; do [ -z "$doc" ] || wc -c "$doc"; done
 ```
 
 ## 3. Measure sections
@@ -104,7 +104,8 @@ literal strings:
 files=("$TARGET")
 while IFS= read -r -d '' file; do files+=("$file"); done \
   < <(find .claude/rules -type f -name '*.md' -print0 2>/dev/null)
-for id in $IDS; do
+printf '%s\n' "$IDS" | tr ' ' '\n' | while IFS= read -r id; do
+  [ -n "$id" ] || continue
   printf '%s: ' "$id"
   grep -lF -- "$id" "${files[@]}" 2>/dev/null | tr '\n' ' '
   printf '\n'
@@ -209,7 +210,7 @@ After rebuilding:
    `rg -nF -- '<old heading or path>'` and update every live pointer.
 2. Run the repository's instruction-file validator or `/doctor`, if present.
 3. Re-run Steps 2-5 against the rebuilt file.
-4. For Claude Code, confirm the result in `/context`.
+4. For Claude Code, ask the user to confirm the result with `/context all`.
 5. For Codex, confirm the exact model-visible block with
    `codex debug prompt-input`.
 6. Run the repository's normal test suite when instruction changes affect its

@@ -450,10 +450,8 @@ if grep -qF 'sed -n "/^$OPEN' "$DELIVERY_REF" || grep -qF 'mv "$TMP" "$LOCAL"' "
 else
   echo "PASS setup-route-has-no-inline-writer"
 fi
-# The plugin-root fallback is written once, in SKILL.md, and resolves the applicable installation; the old
-# `find ~/.claude/plugins ... | sort | tail -1` could pick a fork or a lexically later, older version.
+# The plugin root is written once, in SKILL.md; a reference runs that block instead of searching the disk.
 need "setup-plugin-root-section"           '## Plugin root' "$SETUP"
-need "setup-plugin-root-asks-the-cli"      'claude plugin list --json' "$SETUP"
 for ref in "$DELIVERY_REF" "$TASK_FLOW_REF" "$ROOT/plugins/cc-tuner/skills/setup/references/statusline.md"; do
   need "setup-reference-uses-the-plugin-root-block ($(basename "$ref"))" 'Plugin root' "$ref"
   if grep -qF 'sort | tail -1' "$ref"; then echo "FAIL setup-reference-no-find-fallback ($(basename "$ref"))"; fails=1; else echo "PASS setup-reference-no-find-fallback ($(basename "$ref"))"; fi

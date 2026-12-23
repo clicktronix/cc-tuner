@@ -15,7 +15,7 @@ dependencies.
   rewrites instructions and has its own confirmation.
 - `remove` applies only to the statusline.
 
-Any other mode is unknown: list the three and stop.
+Any other mode or argument: list the valid ones and stop. `remove` alone means `remove statusline`.
 
 ## Plugin root
 
@@ -25,19 +25,6 @@ Bash call that uses `$PLUGIN` with this block.
 ```bash
 # The exact token, no `:-` default: Claude Code fills it here, and the shell leaves it unset.
 PLUGIN="${CLAUDE_PLUGIN_ROOT}"
-if [ ! -d "$PLUGIN" ]; then
-  REAL=$(cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" && pwd -P)
-  # projectPath is stored as typed, so resolve it; "-" stands in for an empty field, which a tab IFS collapses.
-  PLUGIN=$(claude plugin list --json 2>/dev/null | jq -r '.[]
-      | select(.id == "cc-tuner@cc-tuner" and .enabled != false)
-      | [ (if .scope == "local" then 0 elif .scope == "project" then 1 else 2 end), .scope,
-          (.projectPath // "-"), (.installPath // "-") ] | @tsv' | sort -n |
-    while IFS="$(printf '\t')" read -r _ scope ppath ipath; do
-      if [ "$scope" = user ] || [ "$(cd "$ppath" 2>/dev/null && pwd -P)" = "$REAL" ]; then
-        printf '%s\n' "$ipath"; break
-      fi
-    done)
-fi
 [ -d "$PLUGIN" ] || { echo "Could not locate the cc-tuner plugin: is it installed and enabled?"; exit 1; }
 ```
 
@@ -99,7 +86,7 @@ command prefix per line, `#` for comments. During a run the plugin refuses a lis
 
 `CC_TUNER_ACK` lets a wrongly refused command through.
 
-In `doctor`, report **list present (N entries)** or **list missing**, and name heavy commands it lacks.
+In `doctor`, report **list present (N entries)**, **list empty** or **list missing**, and name heavy commands it lacks.
 
 In `install`:
 
@@ -201,14 +188,16 @@ select it for the user.
 
 ### 6. Board wiring (`install` only)
 
+Boards are GitHub-only: when node 0 reports a host other than `github`, skip the node and say why.
+
 1. Does this repository track work on a board? Ask if you do not know. If not, skip the step, say why, and do not
    mention the `project` scope.
 2. With a board, the `project` scope is required. If doctor warned about it, print `gh auth refresh -s project` for
    the user to run, and report the board as not wired.
 3. Resolve the board and cache its field IDs in `.claude/rules/sdlc.local.md` with the recipes in
    [board.md](../run/references/board.md).
-4. Check for an `Epic` issue type with the query in board.md's Epics section. When it is absent, tell the user that an
-   **org admin has to add it in organisation settings**.
+4. In an organisation's repository, check for an `Epic` issue type with the query in board.md's Epics section. When it
+   is absent, tell the user that an **org admin has to add it in organisation settings**.
 
 ## Resources files
 

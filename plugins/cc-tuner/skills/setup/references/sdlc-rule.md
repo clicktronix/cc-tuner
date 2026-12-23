@@ -53,9 +53,10 @@ Run the steps in order.
      move the local edits to `$LOCAL` after step 3. On **keep**, report "kept existing file — not updated".
 
    ```bash
+   [ ! -L "$DEST" ] || { echo "ERROR: $DEST is a symlink; update its target by hand"; exit 1; }
    mkdir -p "$ROOT/.claude/rules" || { echo "ERROR: cannot create $ROOT/.claude/rules"; exit 1; }
    TMP=$(mktemp "$ROOT/.claude/rules/.sdlc.XXXXXX") || { echo "ERROR: mktemp failed"; exit 1; }
-   if cp "$SRC" "$TMP" && cmp -s "$SRC" "$TMP" && mv "$TMP" "$DEST"; then
+   if cp "$SRC" "$TMP" && cmp -s "$SRC" "$TMP" && chmod 644 "$TMP" && mv "$TMP" "$DEST"; then
      echo "Installed $DEST"
    else
      rm -f "$TMP"; echo "ERROR: failed to write $DEST"; exit 1
