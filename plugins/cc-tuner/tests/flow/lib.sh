@@ -47,7 +47,7 @@ equals() {
 # Registering it inside flow_workdir instead does not work, and the self-test caught it on the first
 # run: callers say `d="$(flow_workdir)"`, which is a subshell, so the subshell exits the instant the
 # function returns, fires its own EXIT trap, and deletes the directory before the caller can use it.
-FLOW_ROOT="$(mktemp -d)" || { printf 'FATAL: mktemp failed\n'; exit 1; }
+FLOW_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/cc-tuner.XXXXXX")" || { printf 'FATAL: mktemp failed\n'; exit 1; }
 trap 'rm -rf "$FLOW_ROOT"' EXIT
 
 # Session records the hooks module writes (any `claude -p` a test starts) stay inside the suite, never in
