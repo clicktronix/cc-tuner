@@ -220,7 +220,7 @@ Stops:
 - Next to a peer in the same checkout: staging or committing such files (`add -A`, `commit -a`), unless they changed during
   this session's own Bash calls while no call of the peer ran.
 - Commit, push or PR while HEAD is not the branch this session was last on; the ack makes HEAD that branch.
-- A peer's branch or worktree deleted, its branch force-pushed, its process killed, a stash entry not this
+- A peer's worktree removed, its remote branch deleted or force-pushed, its process killed, a stash entry not this
   session's dropped.
 - A step that loses work in a directory the guard cannot read (`cd "$DIR"`, `git -C "$DIR"`), when a checkout it may
   mean holds such files: the cwd's, or one of its repository or product a session was in. `~`, `$HOME` and `$PWD` are read.

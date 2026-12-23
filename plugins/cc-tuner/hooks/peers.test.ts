@@ -2340,19 +2340,18 @@ test('guard: a first read-only git call in another checkout records it, so a lat
   expect(m.rec('me').checkouts[lone], 'a command that is not git records nothing').toBeUndefined()
 })
 
-test('guard: deleting a peer\'s expected branch stops', async () => {
+test('guard: deleting the remote branch a peer is on stops; one it left does not, and a local one is git\'s to keep', async () => {
   const { m, r, peer, ready, decide, other } = world()
   await ready
-  m.edit('peer', x => { x.checkouts[r]!.expected = 'feat-p' })
-  for (const c of ['git branch -D feat-p', 'git branch -d feat-p', 'git branch --delete feat-p spare', 'git push origin --delete feat-p',
-    'git push origin :feat-p', 'gh pr merge --squash --delete-branch feat-p']) expect((await decide(r, c)).decision, c).toBe('stop')
-  const behind = await decide(other(), at(r, 'git branch -D feat-p'))
+  await peer.touch(m.worktree(r, '/w/wt', 'left'))
+  m.head('/w/wt', 'feat-p')
+  for (const c of ['git push origin --delete feat-p', 'git push origin :feat-p', 'gh pr merge --squash --delete-branch feat-p']) expect((await decide(r, c)).reason, c).toContain('the branch pid')
+  const behind = await decide(other(), at(r, 'git push origin :feat-p'))
   expect(behind.decision).toBe('stop')
   expect(behind.reason).toContain(`pid ${peer.pid}`)
-  for (const c of ['git branch -D spare', 'git push origin --delete spare', 'gh pr merge --squash feat-p', 'git branch --list']) expect((await decide(r, c)).decision, c).toBe('allow')
-  expect((await decide(r, 'gh pr merge 7 --delete-branch')).decision).toBe('note')
+  for (const c of ['git branch -D feat-p', 'git branch -d left', 'git push origin --delete spare', 'git push origin :left', 'git branch --list']) expect((await decide(r, c)).decision, c).toBe('allow')
   m.end(peer.pid)
-  expect((await decide(r, 'git branch -D feat-p')).decision).toBe('allow')
+  expect((await decide(r, 'git push origin :feat-p')).reason ?? '').not.toContain('the branch pid')
 })
 
 test('guard: removing a worktree that is a peer\'s cwd, or holds foreign files, stops', async () => {
@@ -2634,7 +2633,7 @@ test('guard: a peer idle for 8 h blocks nothing that depends only on its livenes
   m.edit('peer', x => { x.checkouts[r]!.expected = 'feat-p' })
   await me.peers.started([step('stack up')], r, 'me', 'b1')
   const idle = (seconds: number) => m.edit('peer', x => { x.seen = now(m) - seconds })
-  const decisions = async () => [...await Promise.all(['git stash drop', 'git branch -D feat-p', `git worktree remove ${wt}`, `kill ${pc}`, 'stack down', 'ports down']
+  const decisions = async () => [...await Promise.all(['git stash drop', 'git push origin :wt', `git worktree remove ${wt}`, `kill ${pc}`, 'stack down', 'ports down']
     .map(async c => (await me.bash(r, c)).decision)), (await me.peers.taskStop('b1')) === undefined ? 'allow' : 'stop']
   idle(8 * 3600 - 60)
   expect(await decisions(), 'a peer called 7 h 59 min ago still blocks').toEqual(Array(7).fill('stop'))

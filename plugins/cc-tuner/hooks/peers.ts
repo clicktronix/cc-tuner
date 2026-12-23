@@ -339,7 +339,6 @@ function discards(w: readonly string[]): boolean {
     case 'reset': return a.includes('--hard')
     case 'clean': return !has(cleanArgs(a).rest, '--dry-run', 'n')
     case 'stash': return ['push', 'save', 'drop', 'clear'].includes(stashOp(a))
-    case 'branch': return has(a, '--delete', 'dD')
     case 'worktree': return a[0] === 'remove'
     default: return false
   }
@@ -1725,8 +1724,6 @@ class Guard {
         const forced = specs.filter(x => forces(a) || x.startsWith('+')).map(dst)
         await this.delete(at, has(a, '--all') || has(a, '--mirror') ? undefined : forced.length > 0 ? forced : [head], label, 'rewrite')
       }
-    } else if (sub === 'branch' && has(a, '--delete', 'dD')) {
-      await this.delete(at, operands(a), label)
     } else if (sub === 'worktree' && a[0] === 'remove') {
       await this.remove(at, d, label, operands(a.slice(1)))
     }
@@ -1944,12 +1941,14 @@ class Guard {
     this.stop('stash drop', at[1], `\`${label}\` would drop a stash that ${who(r, co)} shares, working in ${top}.`)
   }
 
-  // The branches a step deletes or rewrites (every branch when `names` is undefined) that a peer works on.
+  // The remote branches a step deletes or rewrites (every branch when `names` is undefined) that a peer is on. Git itself
+  // keeps a local branch a worktree has checked out.
   private async delete(at: Where, names: readonly string[] | undefined, label: string, verb = 'delete') {
     for (const [r, cos] of await this.peers(at, true)) {
       for (const [top, co] of cos) {
-        if (co.repo === at[1] && co.expected !== '' && (names === undefined || names.includes(co.expected))) {
-          this.stop(`${verb} branch`, `${at[1]}:${co.expected}`, `\`${label}\` would ${verb} ${co.expected}, the branch ${who(r, co)} works on in ${top}.`)
+        const on = co.repo === at[1] ? await this.p.branch(top, co.expected) : ''
+        if (on !== '' && (names === undefined || names.includes(on))) {
+          this.stop(`${verb} branch`, `${at[1]}:${on}`, `\`${label}\` would ${verb} ${on}, the branch ${who(r, co)} works on in ${top}.`)
         }
       }
     }
