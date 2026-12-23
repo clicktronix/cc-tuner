@@ -1307,7 +1307,7 @@ export class Peers {
       const writing: Checkout[] = []
       const stash = (top: string) => this.git(top, 'rev-parse', '--verify', '--quiet', 'refs/stash').catch(() => undefined)
       if (verdict.decision !== 'stop') {
-        for (const { st, at, writes, lost, switch: sw } of plan) {
+        for (const { st, at, writes, lost } of plan) {
           // A step in a directory nobody can read may write in the checkout of the cwd: neighbours there must know.
           const in_ = at ?? (lost === undefined ? undefined : here)
           if (ev.phase === 'before' && writes && in_ !== undefined) writing.push(r.checkouts[in_[0]]!)
@@ -1587,7 +1587,7 @@ class Guard {
     await this.shared(w, at)
     if (lost !== undefined && (name === 'git' || name === 'gh' || name === 'rm')) {
       if (discards(w)) await this.anywhere(w, scope, lost)
-      await this.unsure(scope, `could not read the directory of \`${brief(w)}\`; peers_report shows who works there.`)
+      if (destroys(w)) await this.unsure(scope, `could not read the directory of \`${brief(w)}\`; peers_report shows who works there.`, 'unread directory')
       return
     }
     if (name === 'git' && at !== undefined) await this.git(w, at, d)
@@ -1832,9 +1832,9 @@ class Guard {
     return e => (e[0] === '!' && e[2].endsWith('/')) || (!owns(mine, e[2]) && !(deleted(e) ? (keeps && (!named || away(e[2]))) || (!mixed && came.has(e[2]) && away(e[2])) || made.has(e[2]) : made.has(e[2])))
   }
 
-  // A note that only matters next to a peer: a session alone in its product gets none.
-  private async unsure(at: Where | undefined, text: string) {
-    if (at === undefined || (await this.peers(at)).length > 0) this.note(text)
+  // A note that only matters next to a peer, once an hour for each `key`: a session alone in its product gets none.
+  private async unsure(at: Where | undefined, text: string, key = text) {
+    if (at === undefined || (await this.peers(at)).length > 0) this.once(key, text)
   }
 
   // The changed files of a checkout this session did not edit, within the paths a command reaches.
@@ -1990,7 +1990,7 @@ class Guard {
 
   private async remove(at: Where | undefined, d: string, label: string, paths: readonly string[]) {
     const reached = await Promise.all(paths.map(p => this.reached(p, d)))
-    if (at !== undefined && reached.includes(undefined)) await this.unsure(at, `cannot tell what \`${label}\` removes: a variable, a substitution or xargs names it.`)
+    if (at !== undefined && reached.includes(undefined)) await this.unsure(at, `cannot tell what \`${label}\` removes: a variable, a substitution or xargs names it.`, 'unread operand')
     const inside = new Map<string, [Where, string[]]>()
     for (const path of new Set(reached.flatMap(x => x ?? []))) {
       const there = await this.p.where(path)

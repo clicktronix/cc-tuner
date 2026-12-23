@@ -8,7 +8,6 @@ import { Peers, UNKNOWN, lockName, ownedOpen, type Event, type Rec, type Step, t
 // `ps` and the engine's `$.fs` are driven end to end by tests/flow/test_peers.sh.
 const DIR = '/peers'
 const USER = '/user/resources.json'
-const LSTART = 'Sat Nov 14 00:07:21 2026'
 
 class Machine {
   files = new Map<string, { text: string; mtimeMs: number; ctimeMs?: number }>()
@@ -462,9 +461,9 @@ test('a note rides after the result of a Bash call and of an edit, and the call 
   expect(edit.context?.join(' ')).toContain('also writes in /w/r')
   const bash = await $.tool.call({ tool: 'Bash', command: 'git -c x=y log' })
   expect(bash.deny).toBeUndefined()
-  expect((await $.tool.call({ tool: 'Bash', command: 'git --git-dir=x fetch' })).context?.join(' ')).toContain('could not read')
+  expect((await $.tool.call({ tool: 'Bash', command: 'git --git-dir=x add f' })).context?.join(' ')).toContain('could not read')
   expect((await $.tool.call({ tool: 'Bash', command: 'git status' })).context).toBeUndefined()
-  expect(ran).toEqual(['git -c x=y log', 'git --git-dir=x fetch', 'git status'])
+  expect(ran).toEqual(['git -c x=y log', 'git --git-dir=x add f', 'git status'])
 })
 
 test('a destructive command given git configuration is refused through the adapter, whichever way the configuration is written', async ($, on) => {
@@ -3251,7 +3250,8 @@ test('guard: in a directory nobody can tell, a step that loses work stops only w
   await peer.touch(r)
   await me.touch(r)
   const DISCARDS = ['git reset --hard', 'git clean -fd', 'git checkout -- f', 'git checkout -f x', 'git checkout HEAD f', 'git restore f', 'git stash -u', 'git switch --discard-changes x', 'gh pr checkout 5 --force', 'rm -rf src']
-  for (const c of DISCARDS) expect((await me.bash(r, at(UNKNOWN, c))).decision, `nothing to lose: ${c}`).toBe('note')
+  expect((await me.bash(r, at(UNKNOWN, DISCARDS[0]!))).reason, 'said once an hour').toContain('could not read the directory of')
+  for (const c of DISCARDS) expect((await me.bash(r, at(UNKNOWN, c))).decision, `nothing to lose: ${c}`).toBe('allow')
   m.dirty(r, ' M f', '?? src/new')
   for (const c of DISCARDS) {
     const v = await me.bash(r, at(UNKNOWN, c))
@@ -3259,7 +3259,7 @@ test('guard: in a directory nobody can tell, a step that loses work stops only w
     expect(v.reason, c).toContain('cannot tell which checkout')
     expect(v.reason, c).toContain('its `cd` or `-C` names a directory the guard cannot read (a variable or a substitution)')
   }
-  for (const c of ['git restore new', 'rm -rf new', 'git clean -fd new']) expect((await me.bash(r, at(UNKNOWN, c))).decision, `a name at any depth: ${c}`).toBe(c.includes('restore') ? 'note' : 'stop')
+  for (const c of ['git restore new', 'rm -rf new', 'git clean -fd new']) expect((await me.bash(r, at(UNKNOWN, c))).decision, `a name at any depth: ${c}`).toBe(c.includes('restore') ? 'allow' : 'stop')
   for (const c of ['git checkout -- g', 'git restore src/b', 'git clean -fd other', 'rm -rf dist', 'rm -rf /tmp/x', 'git status', 'git log', 'git stash list', 'git add .', 'git commit -m m', 'git commit -am m', 'git switch x', 'git pull', 'git push origin main', 'git push origin :x',
     'git reset', 'git clean -n', 'gh pr checkout 5']) {
     expect((await me.bash(r, at(UNKNOWN, c))).decision, `runs: ${c}`).not.toBe('stop')
