@@ -32,7 +32,8 @@ A check that covers only what one slice or fix batch touched.
 _Avoid_: quick test, targeted test
 
 **Heavy check**:
-A full build, full test suite, e2e suite, container start, or a whole-project type check or lint that takes longer than seconds.
+A full build, full test suite, e2e suite, container start, a whole-project type check or lint that takes longer
+than seconds, or any other check that takes minutes.
 _Avoid_: gate (for a single check), full gate
 
 **Heavy-command list**:

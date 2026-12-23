@@ -688,8 +688,12 @@ done
 PLACEMENT="$ROOT/plugins/cc-tuner/skills/run/references/placement.md"
 need "placement-heavy-call-has-weight"      'scripts/heavy.sh" --weight <w> --label' "$PLACEMENT"
 need "placement-e2e-weighs-two"             'e2e suite: `--weight 2`' "$PLACEMENT"
-need "placement-carries-forced-start"       'heavy.sh: started under memory pressure' "$PLACEMENT"
-need "placement-carries-unmeasured-pressure" 'heavy.sh: memory pressure not measured' "$PLACEMENT"
+# The reported phrases are the ones heavy.sh prints; "without a slot" covers both of its wordings.
+for phrase in 'without a slot' 'started under memory pressure' 'memory pressure not measured'; do
+  need "placement-reports-heavy-line ($phrase)" "\`$phrase\`" "$PLACEMENT"
+  need "heavy-prints-the-reported-line ($phrase)" "$phrase" "$ROOT/plugins/cc-tuner/scripts/heavy.sh"
+done
+need "unit-reads-the-heavy-check-rules"     'skills/run/references/placement.md' "$UNIT"
 if grep -qF 'do not exhaust memory together' "$PLACEMENT"; then echo "FAIL placement-no-memory-guarantee"; fails=1; else echo "PASS placement-no-memory-guarantee"; fi
 if grep -qF 'from running them at once' "$ROOT/plugins/cc-tuner/README.md"; then echo "FAIL readme-heavy-no-exclusive-claim"; fails=1; else echo "PASS readme-heavy-no-exclusive-claim"; fi
 need "readme-heavy-mem-wait"                'CC_TUNER_HEAVY_MEM_WAIT' "$ROOT/plugins/cc-tuner/README.md"

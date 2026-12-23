@@ -20,13 +20,10 @@ outside them is a need you return, not a change you make.
 Prove the deciding check RED before GREEN when the spec says so, and record the command and its
 deciding output line.
 
-Run the slice's focused checks while you write, with the tests of whatever imports or calls the code you changed, including one browser or API regression test when
-that is the deciding check. A build or container start runs only when it is the slice's deciding
-check: once, through the `heavy.sh` command the brief gives, as a background Bash call because it may
-wait for a machine-wide slot, and stopped before you return. Lines in its output that start with
-`heavy.sh: started under memory pressure`, `heavy.sh: memory pressure not measured` or
-`heavy.sh: started without a slot` go into your return. The full suite, the e2e suite, browser
-MCP sessions and dev servers belong to the orchestrator and `cc-tuner:verify`.
+Before your first check, read **Heavy checks** in `${CLAUDE_PLUGIN_ROOT}/skills/run/references/placement.md`. It says
+which checks are yours, which of them go through the `heavy.sh` command the brief gives, and which of its output
+lines go into your return. Run the slice's focused checks while you write, with the tests of whatever imports or
+calls the code you changed.
 
 A container you start follows `${CLAUDE_PLUGIN_ROOT}/skills/run/references/runtime-cleanup.md`; read
 it before starting one. Your part of it:
