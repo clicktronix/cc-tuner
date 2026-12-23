@@ -82,7 +82,9 @@ cc-tuner-local-ci: <full sha> <command and result>
 cc-tuner-accepted: <head sha> <who>: <what>
 ```
 
-- Publish the verifier's file unchanged. Write any other record to a file with a quoted heredoc and publish the
+- A `cc-tuner-verified` record counts only with verify's criterion lines, each tagged `[browser]`, `[api]`, `[test]` or
+  `[cli]`, or marked `NOT PROVED`. Publish the verifier's file unchanged.
+- Write any other record to a file with a quoted heredoc and publish the
   file, so backticks and `$(...)` stay text.
 - `cc-tuner-accepted` is the user's decision, given in this session, to merge without an approval. It counts only
   under `review: none:<reason>`.
