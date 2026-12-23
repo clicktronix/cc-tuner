@@ -1523,17 +1523,16 @@ test('guard: a pathspec the guard cannot read as a literal path (magic, a glob) 
   const { m, r, peer, ready, decide } = world()
   await ready
   m.dirty(r, ' M foreign.txt', '?? loose.txt')
-  await peer.edited(r, `${r}/foreign.txt`)
   m.end(peer.pid)
   expect((await decide(r, 'git clean -fd :(top)loose.txt')).reason, 'pathspec-clean-names-the-untracked-file').toContain('loose.txt')
   for (const c of ['git restore -- :(top)foreign.txt', 'git restore :!x', 'git restore *.txt', 'git restore f[a-z]reign.txt', 'git restore f?reign.txt',
-    'git commit -m mine -- :(top)foreign.txt', 'git commit -m mine -- *.txt', 'git checkout -- :(top)foreign.txt']) {
+    'git checkout -- :(top)foreign.txt']) {
     m.edit('me', x => { x.acks = {} })
     const v = await decide(r, c)
     expect(v.decision, `pathspec-${c}`).toBe('note')
     expect(v.reason, `pathspec-names-${c}`).toContain('foreign.txt')
   }
-  for (const c of ['git restore g.txt', 'git commit -m mine -- g.txt', 'git restore sub/g.txt', 'git restore dir/**', 'git restore a[0-9].txt']) expect((await decide(r, c)).decision, `literal-${c}`).toBe('allow')
+  for (const c of ['git restore g.txt', 'git restore sub/g.txt', 'git restore dir/**', 'git restore a[0-9].txt']) expect((await decide(r, c)).decision, `literal-${c}`).toBe('allow')
 })
 
 test('guard: a destructive command that recurses into submodules stops, since their changes are not inspected', async () => {
@@ -1610,7 +1609,7 @@ test('inspection: a merge-tree that failed with exit 1 and no tree is no result,
   expect([...m.files.keys()].some(f => f.includes('/merge/')), 'merge-tree-error-is-not-cached').toBe(false)
 })
 
-test('inspection: a process list that cannot be read stops a destructive step with an ack, and lets the rest run', async () => {
+test('inspection: a process list that cannot be read lets the call run, and what it discards is saved', async () => {
   const { m, r, peer, ready } = world()
   await ready
   m.end(peer.pid)
@@ -1619,16 +1618,10 @@ test('inspection: a process list that cannot be read stops a destructive step wi
   m.failing.set('ps', 2)
   const fresh = new Session(m, m.spawn(m.spawn(1, 'claude'), 'bash'), 'fresh')
   const v = await fresh.bash(r, 'git reset --hard')
-  expect(v.decision, 'unread-processes-stop-a-destructive-step').toBe('stop')
-  expect(v.reason).toContain('could not read the process list')
-  const k = /CC_TUNER_ACK=([0-9a-f]{8})/.exec(v.reason!)![1]!
-  expect((await fresh.check({ tool: 'Bash', cwd: r, steps: [step('git reset --hard')], acks: [k] })).decision, 'the-ack-passes-it').toBe('note')
-  expect(m.saved, 'and what it discards is saved').toEqual([['f']])
+  expect([v.decision, v.inactive]).toEqual(['note', 'could not read the process list'])
+  expect(m.saved, 'once, not again when the call has ended').toEqual([['f']])
   expect((await fresh.bash(r, 'npm test')).decision, 'a-step-that-destroys-nothing-runs').toBe('allow')
   expect(await fresh.peers.report(r), 'report-says-so').toContain('could not read the process list')
-  // The ack is kept for 30 minutes like any other, though there is no record to keep it in.
-  expect((await fresh.bash(r, 'git reset --hard')).decision, 'unread-processes-ack-is-kept').toBe('note')
-  expect((await fresh.bash(r, 'git clean -fd')).decision, 'unread-processes-ack-is-for-that-command').toBe('stop')
   // A step that keeps every file runs, and the verdict says nothing was checked.
   for (const c of ['git add -A', 'git add .', 'git commit -am m', 'git commit -m m', 'git push origin main', 'git switch x']) {
     const kept = await fresh.bash(r, c)
@@ -1644,8 +1637,6 @@ test('inspection: a process list that cannot be read stops a destructive step wi
   m.advance(61)
   await fresh.bash(r, 'ls')
   expect(asked(), 'unread-processes-are-asked-again-after-it').toBeGreaterThan(before)
-  m.advance(31 * 60)
-  expect((await fresh.bash(r, 'git reset --hard')).decision, 'unread-processes-ack-ends-after-30-min').toBe('stop')
 })
 
 test('inspection: recursion config that cannot be read is treated as recursion', async () => {
@@ -1670,6 +1661,11 @@ test('inspection: a process list that cannot be read stops a kill and a shared s
   expect((await fresh.bash(r, 'kill -TERM 4242')).decision, 'unread-processes-stop-a-kill').toBe('stop')
   expect((await fresh.bash(r, 'stack down')).decision, 'unread-processes-stop-a-shared-stop').toBe('stop')
   expect((await fresh.bash(r, 'kill -0 4242')).decision, 'a-probe-runs').toBe('allow')
+  const k = ackOf((await fresh.bash(r, 'kill 4242')).reason)
+  const acked = (c: string) => fresh.check({ tool: 'Bash', cwd: r, steps: [step(c)], acks: [k] })
+  expect([(await acked('kill 4243')).decision, (await acked('kill 4242')).decision, (await fresh.bash(r, 'kill 4242')).decision], 'the ack is for that command, and kept').toEqual(['stop', 'allow', 'allow'])
+  m.advance(31 * 60)
+  expect((await fresh.bash(r, 'kill 4242')).decision, 'for 30 minutes').toBe('stop')
   const o = m.repo('/w/other')
   declare(m, o, STACK)
   m.put(`${r}/.claude/cc-tuner-resources.json`, JSON.stringify({ product: 'acme', resources: [] }))
@@ -1677,27 +1673,29 @@ test('inspection: a process list that cannot be read stops a kill and a shared s
   m.put(USER, JSON.stringify({ guard: false, resources: [] }))
   expect((await fresh.bash(r, 'git reset --hard')).decision, 'guard-false-is-honoured-when-ps-is-unread').toBe('allow')
   m.files.delete(USER)
+  m.dirty(r, ' M f')
+  m.dirty(o, ' M f')
   m.put(`${o}/.claude/cc-tuner-resources.json`, JSON.stringify({ guard: false, resources: [] }))
-  expect((await fresh.bash(o, at(r, 'git reset --hard'))).decision, 'an-opt-out-of-the-cwd-does-not-cover-another-checkout').toBe('stop')
+  expect((await fresh.bash(o, at(r, 'git reset --hard'))).decision, 'an-opt-out-of-the-cwd-does-not-cover-another-checkout').toBe('note')
   expect((await fresh.bash(r, at(o, 'git reset --hard'))).decision, 'the-target-checkout-opt-out-is-honoured').toBe('allow')
   m.failing.delete('ps -A')
   m.failing.delete('ps')
-  m.dirty(r, ' M f')
   m.failing.set('/bin/sh', 1)
   const other = new Session(m, m.spawn(m.spawn(1, 'claude'), 'bash'), 'other')
-  expect((await other.bash(r, 'git reset --hard')).reason, 'a-failed-parent-pid-read-is-unread').toContain('could not read the process list')
+  expect((await other.bash(r, 'kill 4242')).reason, 'a-failed-parent-pid-read-is-unread').toContain('could not read the process list')
 })
 
-test('guard: git commit names what it takes of another session: at its paths, or among the staged files', async () => {
+test('guard: git commit names what it takes of another session: the staged files, or every changed one when it names a file or adds some', async () => {
   const { m, r, peer, me, ready, decide } = world()
   await ready
   m.status.set(r, ['M  foreign.txt', ' M own.txt', ' M other.txt'])
   await me.edited(r, `${r}/own.txt`)
+  for (const f of ['own.txt', 'other.txt']) m.put(`${r}/${f}`, '')
   for (const f of ['foreign.txt', 'other.txt']) await peer.edited(r, `${r}/${f}`)
-  m.end(peer.pid)
   for (const c of ['git commit --only own.txt -m mine', 'git commit own.txt -m mine', 'git commit -o own.txt -m mine', 'git commit -m mine own.txt',
-    'git commit -m mine -- own.txt', 'git commit -mmine own.txt', 'git commit --message=mine own.txt', 'git commit -F msg.txt own.txt']) {
-    expect((await decide(r, c)).decision, c).toBe('allow')
+    'git commit -m mine -- own.txt', 'git commit -mmine own.txt', 'git commit --message=mine own.txt', 'git commit -am mine']) {
+    m.edit('me', x => { x.acks = {} })
+    expect((await decide(r, c)).reason, c).toContain('other.txt')
   }
   for (const c of ['git commit -m mine', 'git commit -m own.txt', 'git commit other.txt -m m',
     'git commit -a -m m', 'git commit -am m', 'git commit --amend --no-edit']) {
@@ -1709,16 +1707,17 @@ test('guard: git commit names what it takes of another session: at its paths, or
   m.edit('me', x => { x.acks = {} })
   expect((await decide(r, 'git commit -m m')).reason, 'guard-plain-commit-names-the-staged-file').toContain('foreign.txt')
   m.status.set(r, [' M own.txt', ' M other.txt'])
+  m.edit('me', x => { x.acks = {} })
   expect((await decide(r, 'git commit -m m')).decision, 'a plain commit takes only the staged files').toBe('allow')
 })
 
 test('guard: a git command given --pathspec-from-file has a scope nobody read, so it reaches every foreign file', async () => {
   const { m, r, peer, me, ready, decide } = world()
   await ready
-  m.end(peer.pid)
   m.status.set(r, ['MM foreign.txt', ' M own.txt', ' M other.txt'])
   await me.edited(r, `${r}/own.txt`)
   await peer.edited(r, `${r}/foreign.txt`)
+  m.edit('peer', x => { x.checkouts[r]!.writer = null })
   m.put(`${r}/own-list`, 'own.txt\n')
   const verbs = ['restore', 'commit -m m', 'checkout', 'stash push', 'add']
   for (const verb of verbs) {
@@ -1731,14 +1730,13 @@ test('guard: a git command given --pathspec-from-file has a scope nobody read, s
       expect(v.reason, `pathspec-file-names-the-foreign-file: ${c}`).toContain('foreign.txt')
     }
   }
-  expect((await decide(r, 'git commit own.txt -m m')).decision, 'a commit of literal own paths is allowed').toBe('allow')
   expect((await decide(r, 'git restore own.txt')).decision, 'a restore of a literal own path is allowed').toBe('allow')
   m.edit('me', x => { x.acks = {} })
   expect((await decide(r, 'git commit -m m --pathspec-from-file=nowhere')).reason, 'a file that does not exist is as unread as one that does').toContain('foreign.txt')
   expect(m.reads.filter(x => x.endsWith('own-list')), 'the guard never reads a pathspec file').toEqual([])
 })
 
-test('guard: a stop names the live writer, and a note the session that edited a file, one that ended too', async () => {
+test('guard: a stop names the live writer, a note the live session that edited a file', async () => {
   const { m, r, peer, ready, decide } = world()
   await ready
   m.dirty(r, ' M .flow-seed')
@@ -1746,11 +1744,11 @@ test('guard: a stop names the live writer, and a note the session that edited a 
   const live = await decide(r, 'git reset --hard')
   expect(live.decision).toBe('stop')
   expect(live.reason).toContain(`pid ${peer.pid} on main`)
+  expect((await decide(r, 'git commit -am m')).reason).toContain(`.flow-seed (edited by pid ${peer.pid} on main)`)
   m.end(peer.pid)
   expect((await decide(r, 'git reset --hard')).decision, 'nobody it vanishes under').toBe('note')
-  const dead = await decide(r, 'git commit -am m')
-  expect(dead.decision).toBe('note')
-  expect(dead.reason).toContain(`pid ${peer.pid}, exited`)
+  m.edit('me', x => { x.acks = {} })
+  expect((await decide(r, 'git commit -am m')).decision, 'nor a word of one that ended').toBe('allow')
 })
 
 test('guard: commit, push and PR run on the branch this session expects, whoever switched it', async () => {
@@ -2717,7 +2715,7 @@ test('claim and report read the repository from the plan, not the session cwd', 
   expect(await me.peers.claim('/w', 'me', 'r1/docs/none.md')).toBe('cc-tuner: cannot read r1/docs/none.md')
 })
 
-test('guard: in a directory nobody can tell, what a step would lose is saved in every checkout it may mean, and nothing stops', async () => {
+test('guard: in a directory nobody can tell, what a step would lose is saved in every checkout it may mean, and only what cannot be saved in the cwd\'s stops', async () => {
   const { m, session } = machine()
   const r = m.repo('/w/r')
   const [peer, me] = [session('peer'), session('me')]
@@ -2733,7 +2731,7 @@ test('guard: in a directory nobody can tell, what a step would lose is saved in 
     expect(v.reason, c).toContain('cannot tell which checkout')
     expect(v.reason, c).toContain('its `cd` or `-C` names a directory the guard cannot read (a variable or a substitution)')
   }
-  for (const c of ['git restore new', 'rm -rf new', 'git clean -fd new']) expect((await me.bash(r, at(UNKNOWN, c))).decision, `a name at any depth: ${c}`).toBe(c.includes('restore') ? 'allow' : 'note')
+  for (const c of ['git restore new', 'rm -rf new', 'git clean -fd new']) expect((await me.bash(r, at(UNKNOWN, c))).decision, `all that is changed is saved: ${c}`).toBe('note')
   for (const c of ['git checkout -- g', 'git restore src/b', 'git clean -fd other', 'rm -rf dist', 'rm -rf /tmp/x', 'git status', 'git log', 'git stash list', 'git add .', 'git commit -m m', 'git commit -am m', 'git switch x', 'git pull', 'git push origin main', 'git push origin :x',
     'git reset', 'git clean -n', 'gh pr checkout 5']) {
     expect((await me.bash(r, at(UNKNOWN, c))).decision, `runs: ${c}`).not.toBe('stop')
@@ -2741,8 +2739,10 @@ test('guard: in a directory nobody can tell, what a step would lose is saved in 
   expect((await me.bash('/nowhere', at(UNKNOWN, 'git reset --hard'))).decision, 'from outside every repository').toBe('note')
   m.dirty(r, '!! .env')
   m.unsaved = true
-  const v = await me.bash(r, at(UNKNOWN, 'git clean -fdx'))
-  expect(v.decision, 'nor for what cannot be saved').toBe('note')
+  const own = await me.bash(r, at(UNKNOWN, 'git clean -fdx'))
+  expect([own.decision, own.reason?.includes('If it is this one, `git clean -fdx` would take ignored files of /w/r')], 'what cannot be saved in the checkout of the cwd').toEqual(['stop', true])
+  const v = await me.bash(m.repo('/w/q'), at(UNKNOWN, 'git clean -fdx'))
+  expect(v.decision, 'nor for what cannot be saved elsewhere').toBe('note')
   for (const part of ['would take ignored files of /w/r, which are not saved: .env', 'could not be saved first']) expect(v.reason).toContain(part)
 })
 
@@ -3148,21 +3148,6 @@ test('guard: TaskStop of a task no session keeps runs when ps cannot be read, an
   expect(await fresh.peers.taskStop('b1'), 'guard-off-where-it-runs').toBeUndefined()
 })
 
-test('inspection: the ack for an unread process list covers that command in that directory only', async () => {
-  const { m, r, peer, ready } = world()
-  await ready
-  m.end(peer.pid)
-  m.dirty(r, ' M f')
-  m.failing.set('ps -A', 2)
-  m.failing.set('ps', 2)
-  const fresh = new Session(m, m.spawn(m.spawn(1, 'claude'), 'bash'), 'fresh')
-  const key = async (c: string) => /CC_TUNER_ACK=([0-9a-f]{8})/.exec((await fresh.bash(r, c)).reason!)![1]!
-  const k = await key('git reset --hard')
-  expect(await key('git clean -fdx'), 'another-command-another-key').not.toBe(k)
-  expect((await fresh.check({ tool: 'Bash', cwd: r, steps: [step('git clean -fdx')], acks: [k] })).decision, 'one-ack-does-not-pass-another-command').toBe('stop')
-  expect((await fresh.check({ tool: 'Bash', cwd: r, steps: [step('git reset --hard')], acks: [k] })).decision, 'it-passes-its-own').toBe('note')
-})
-
 // --- what a lone session may do, and what a peer's work is protected from -----------------------------------------
 const ackOf = (reason: string | undefined) => /CC_TUNER_ACK=([0-9a-f]{8})/.exec(reason ?? '')![1]!
 
@@ -3187,7 +3172,7 @@ test('guard: a step after a cd it does not wait on is decided in that directory 
   expect((await me.bash(r, at('out', 'rm -rf tmp', '&&'))).decision, 'a cd the step waits on needs no directory yet (mkdir -p out && cd out && …)').toBe('allow')
 })
 
-test('the module lets a commit run when the process list cannot be read, says so once, and keeps the ack of a discard', async ($, on) => {
+test('the module lets a commit run when the process list cannot be read, says so once, and saves what a discard loses', async ($, on) => {
   const { m } = machine()
   m.repo('/w/r')
   m.failing.set('ps', 2)
@@ -3201,12 +3186,10 @@ test('the module lets a commit run when the process list cannot be read, says so
   await $.tool.call({ tool: 'Bash', command: 'ls' })
   await $.tool.call({ tool: 'Read', file_path: '/w/r/f' })
   expect(m.ran.length, 'a-plain-call-starts-no-process-while-ps-is-unread').toBe(asked)
-  const stop = (await $.tool.call({ tool: 'Bash', command: 'git reset --hard' })).deny
-  expect(stop).toContain('could not read the process list')
-  expect((await $.tool.call({ tool: 'Bash', command: `CC_TUNER_ACK=${ackOf(stop)} git reset --hard` })).deny).toBeUndefined()
-  expect((await $.tool.call({ tool: 'Bash', command: 'git reset --hard' })).deny, 'unread-ps-ack-is-not-asked-again').toBeUndefined()
+  m.dirty('/w/r', ' M f')
+  expect((await $.tool.call({ tool: 'Bash', command: 'git reset --hard' }) as { context?: readonly string[] }).context?.join(' ')).toContain('is saved as refs/cc-tuner/saved/1: f')
   expect(logged.some(l => l.includes('peers guard failed')), 'an unread process list is no failure of the guard').toBe(false)
-  expect(ran.length).toBe(5)
+  expect(ran.length).toBe(4)
 })
 
 test('a guard that failed is left alone for the calls that follow', async ($, on) => {
@@ -3243,7 +3226,7 @@ test('guard: next to a peer that writes in the checkout, removing a directory th
 test('guard: a rebase, a merge, a pull and a reset that keeps local changes stop next to a writer like a branch switch; a forced push stops for the branch a peer is on', async () => {
   const { m, r, peer, me, ready, decide, acked } = world()
   await ready
-  for (const c of ['git rebase main', 'git rebase --continue', 'git merge feature', 'git pull', 'git pull --rebase origin main', 'git reset --keep HEAD~1', 'git reset --merge']) {
+  for (const c of ['git rebase main', 'git rebase --continue', 'git merge feature', 'git pull', 'git pull --rebase origin main', 'git reset --keep HEAD~1']) {
     const v = await decide(r, c)
     expect(v.decision, `guard-rewrite-next-to-a-writer-stops: ${c}`).toBe('stop')
     for (const part of [`pid ${peer.pid} on main works in ${r}`, `\`${c}\` there changes its files`, 'git worktree add']) expect(v.reason, c).toContain(part)
@@ -3406,7 +3389,7 @@ test('guard: a discard whose paths nobody can read reaches every foreign file: x
     'ls | xargs -I{} git checkout -- {}', 'ls | xargs -I % git restore %', 'git checkout -- "$F"', 'git restore $(git diff --name-only)', 'git restore "$PWD/src/a.ts"', 'ls | xargs -n1 sh -c \'git checkout -- "$1"\' _']) {
     expect(await said(c), c).toContain('src/a.ts')
   }
-  for (const c of ['git restore other.ts', 'git restore "$PWD/other.ts"', "git restore 'app/$id.tsx'", 'git restore --source "$REV" other.ts', 'git log | xargs git show', 'git checkout "$BRANCH"', 'git add "$F"', 'git commit -m "$MSG"']) expect(await said(c), c).toBeUndefined()
+  for (const c of ['git restore other.ts', 'git restore "$PWD/other.ts"', "git restore 'app/$id.tsx'", 'git restore --source "$REV" other.ts', 'git log | xargs git show', 'git checkout "$BRANCH"', 'git commit -m "$MSG"']) expect(await said(c), c).toBeUndefined()
 })
 
 test('guard: a worktree added under a mktemp directory is this session\'s own', async ($, on) => {
@@ -3487,7 +3470,7 @@ test('guard: a path with brackets, a glob or braces reaches what it names, not t
   for (const f of [page, 'src/b.txt', 'src/c.txt', 'user.txt']) m.put(`${r}/${f}`, '')
   m.dirty(r, ' M user.txt', ' M src/d.txt')
   await peer.edited(r, `${r}/src/d.txt`)
-  for (const c of [`git checkout -- '${page}'`, `git restore "${page}"`, 'git checkout -- src/*b.txt', 'git restore src/b.*', 'git checkout -- src/{b,c}.txt', 'git clean -f "app/[id]"', 'rm -rf "app/[id]"', `git add "${page}"`, 'git add src/b*.txt', `git commit -m x -- "${page}"`]) expect(await note(c), c).toBeUndefined()
+  for (const c of [`git checkout -- '${page}'`, `git restore "${page}"`, 'git checkout -- src/*b.txt', 'git restore src/b.*', 'git checkout -- src/{b,c}.txt', 'git clean -f "app/[id]"', 'rm -rf "app/[id]"', `git add "${page}"`, 'git add src/b*.txt', ]) expect(await note(c), c).toBeUndefined()
   expect(await note('git add src/*.txt'), 'a glob that reaches one').toContain('stages src/d.txt')
   m.dirty(r, ` M ${page}`, ' M src/b.txt', '?? src/new.ts')
   expect(await note('rm -rf **/node_modules'), 'a ** that names none of them').toBeUndefined()

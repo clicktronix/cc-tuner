@@ -153,6 +153,7 @@ function busy(m, name) {
 }
 for (const [command, some] of [['git reset --hard'], ['git checkout -f'], ['git switch --discard-changes main'], ['git checkout -- .'], ['git restore .'], ['git restore --staged --worktree .'], ['git checkout HEAD .'], ['git clean -fd'],
   ["git clean -ffd 'sp ace'"], ["rm -rf -- '[id]'"], ['git checkout -- swap dir/x'], ['git restore --source=HEAD -W -S swap dir'], ['rm -rf src sp*'], ['rm -rf -- * .gitignore'], ['git rm -rqf .'], ["git checkout -- '[id]/page.tsx'"], ['git add -A && git reset --hard'], ['git add . && git rm -rqf .'],
+  ['git restore --staged . && git restore .'], ['git reset -q && git checkout .'], ['git reset -q; git checkout -- .; git clean -fd'], ['git add -A && git restore --staged . && git clean -fd'],
   ['git reset --hard $NOWHERE'], ['cd src\nfor f in 1 2; do\n  git checkout -- .\ndone\ngit clean -fd ..'], ['git reset -q --hard && git clean -qfd']]) {
   test('saved: ' + command, async () => {
     const m = new Machine()
@@ -251,6 +252,41 @@ test('saved: a clean and smudge filter, and line endings, come back as git store
   has('a filter that fails is a save that fails', (await m.session('two', top).bash('git reset --hard')).reason, 'git could not save them', 'CC_TUNER_ACK=')
 })
 
+test('saved: what the call itself takes out of the index before it discards', async () => {
+  for (const c of ['git restore --staged . && git restore .', 'git reset && git checkout .', 'git reset; git checkout -- .; git clean -fd', 'git rm -rq --cached n.txt && git clean -fd', 'git add -A && git reset && git clean -fd', 'git reset --merge']) {
+    const m = new Machine()
+    const top = m.repo()
+    put(top + '/a.txt', 'user\n'); put(top + '/n.txt', 'user\n'); must(top, 'git add -A')
+    const [was, s] = [disk(top), m.session('me', top)]
+    const v = await s.bash(c)
+    is(c, v.decision, 'note')
+    restored(c, top, refOf(v), was)
+  }
+})
+
+test('saved: one file of a merge with conflicts at a time', async () => {
+  for (const c of ['git checkout --ours a.txt', 'git checkout --theirs a.txt && git add a.txt', 'git restore c.txt', 'git clean -fd', 'rm -rf b.txt n']) {
+    const m = new Machine()
+    const top = m.repo({ 'a.txt': 'a\n', 'b.txt': 'b\n', 'c.txt': 'c\n' })
+    must(top, 'git switch -qc x && echo x > a.txt && echo x > b.txt && git commit -qam x && git switch -q main && echo m > a.txt && echo m > b.txt && git commit -qam m && ! git merge -q x')
+    put(top + '/c.txt', 'user\n'); put(top + '/n', 'user\n')
+    const [was, s] = [disk(top), m.session('me', top)]
+    const v = await s.bash(c)
+    is(c, v.decision, 'note')
+    for (const f of Object.keys(was)) if (disk(top)[f] !== was[f]) is(c + ' has ' + f, must(top, 'git show ' + refOf(v) + ':' + f), Buffer.from(was[f].slice(2), 'base64').toString().trim())
+  }
+})
+
+test('saved: line endings the user\'s settings would change', async () => {
+  const m = new Machine()
+  const top = m.repo({ 'a.txt': 'a\n' })
+  must(top, 'git config core.autocrlf input')
+  put(top + '/a.txt', 'one\r\ntwo\r\n'); put(top + '/n.txt', 'n\r\n')
+  const was = disk(top)
+  const v = await m.session('me', top).bash('git reset -q --hard; git clean -fdq')
+  is('crlf', [v.decision, restored('crlf', top, refOf(v), was)], ['note', 2])
+})
+
 test('saved: submodules and their edits are left as they are', async () => {
   const m = new Machine()
   const sub = m.repo({ x: 'one\n' }, 'sub')
@@ -260,7 +296,7 @@ test('saved: submodules and their edits are left as they are', async () => {
   const s = m.session('me', top)
   const v = await s.bash('git reset --hard')
   is('the edit in it stays', [v.decision, text(top + '/sm/x'), must(top, 'git ls-tree ' + refOf(v) + ' sm').split(' ')[1]], ['note', 'user\n', 'commit'])
-  is('a recursion stops', (await s.judge('git reset --hard --recurse-submodules')).decision, 'stop')
+  for (const c of ['git reset --hard --recurse-submodules', 'cd "$D" && git reset --hard --recurse-submodules', 'git checkout --recurse-submodules a.txt']) has(c, (await s.judge(c)).reason, 'reaches the submodules', 'CC_TUNER_ACK=')
 })
 
 test('saved: silent when all of it is this session\'s own edits, a note when one file is not', async () => {
@@ -289,10 +325,12 @@ test('saved: an edit over a change of the user or of another session does not ma
   has('the edit', (await s.edit('a.txt', 'user\nmine\n')).reason, 'a.txt has uncommitted changes this session did not make', 'changed when this session came')
   is('the user\'s is under it', (await s.bash('git checkout -- a.txt')).decision, 'note')
   await peer.edit('src/b.txt', 'peer\n')
+  await s.edit('src/b.txt', 'peer\nmine\n')
+  m.off = 3 * 3600_000
+  is('the other session\'s is under it', (await s.judge('git checkout -- src/b.txt')).decision, 'note')
   m.live.delete(peer.pid)
   m.off += 61_000
-  await s.edit('src/b.txt', 'peer\nmine\n')
-  is('the other session\'s is under it', (await s.bash('git checkout -- src/b.txt')).decision, 'note')
+  is('one that ended is not beside it', (await s.bash('git checkout -- src/b.txt')).decision, 'allow')
 })
 
 test('nothing to lose is a plain allow with nothing saved', async () => {
@@ -375,10 +413,26 @@ test('saved: the same content reuses its ref, and a ref older than 14 days goes 
   is('15 days', [refsOf(top).includes(first), refsOf(top).includes(last)], [false, true])
 })
 
+test('saved: at most 50 refs stay, and never one of the save that is made', async () => {
+  const m = new Machine()
+  const top = m.repo()
+  const s = m.session('me', top)
+  must(top, 'for i in $(seq 10 69); do git update-ref refs/cc-tuner/saved/17000000$i-aaaaaaaaaaaa HEAD; done; git update-ref refs/cc-tuner/saved/mine HEAD')
+  m.off = 1700000100_000 - Date.now()
+  put(top + '/a.txt', 'user\n')
+  const v = await s.judge('git reset --hard')
+  is('50 of them', [refsOf(top).filter(r => /saved\/\d/.test(r)).length, refsOf(top).includes(refOf(v)), refsOf(top).includes('refs/cc-tuner/saved/mine')], [50, true, true])
+  must(top, 'git checkout -- .; for i in $(seq 1 60); do echo $i > a.txt; git stash -q; done')
+  m.off += 1000
+  await s.judge('git stash clear')
+  const last = refsOf(top).filter(r => /saved\/\d/.test(r)).at(-1).split('/').at(-1).split('-')[0]
+  is('all 60 entries', refsOf(top).filter(r => r.includes(last)).length, 60)
+})
+
 test('saved: a stopped call saves nothing, and several discards of one call make one save and one note', async () => {
   const m = new Machine()
   const top = m.repo({ a: 'a\n', b: 'b\n', '.gitignore': 'dist\n' })
-  put(top + '/a', 'user\n'); put(top + '/n', 'user\n'); put(top + '/dist/x', 'x')
+  put(top + '/a', 'user\n'); put(top + '/n', 'user\n'); put(top + '/dist', 'x')
   const s = m.session('me', top)
   is('stopped', [(await s.bash('git checkout -- . && git clean -fdx')).decision, refsOf(top)], ['stop', []])
   const v = await s.bash('git checkout -- . && git clean -fd')
@@ -417,19 +471,24 @@ test('stop: next to a live writer, for files this session did not edit, and with
 
 test('stop: ignored files a clean or stash -a would take, named with the way to leave them', async () => {
   const m = new Machine()
-  const top = m.repo({ a: 'a\n', '.gitignore': 'dist\n.env\n' })
-  put(top + '/.env', 'K=1\n'); put(top + '/dist/o', 'o'); put(top + '/n', 'n')
+  const top = m.repo({ a: 'a\n', '.gitignore': 'private\n.env\nnode_modules\n.*cache\n' })
+  put(top + '/.env', 'K=1\n'); put(top + '/private/o', 'o'); put(top + '/app/node_modules/x', 'x'); put(top + '/.ruff_cache/x', 'x'); put(top + '/n', 'n')
   const s = m.session('me', top)
   const v = await s.bash('git clean -fdx')
   is('clean -x', [v.decision, text(top + '/.env')], ['stop', 'K=1\n'])
-  has('clean -x', v.reason, '.env, dist/', '-e .env', '-e dist')
-  const w = await s.bash('git clean -fdx -e .env -e dist')
+  has('clean -x', v.reason, '.env, private/.', '-e .env', '-e private')
+  const w = await s.bash('git clean -fdx -e .env -e private')
   is('with -e', [w.decision, text(top + '/.env'), text(top + '/n')], ['note', 'K=1\n', undefined])
   const x = await s.judge('git clean -fdX')
-  has('clean -X', x.reason, "-e '!.env'", "-e '!dist'")
-  is('as it says', (await s.bash("git clean -fdX -e '!.env' -e '!dist'")).decision + text(top + '/.env'), 'allowK=1\n')
+  has('clean -X', x.reason, "-e '!.env'", "-e '!private'")
+  is('as it says', (await s.bash("git clean -fdX -e '!.env' -e '!private'")).decision + text(top + '/.env'), 'allowK=1\n')
   has('stash -a', (await s.judge('git stash -a')).reason, '.env', '-u')
   is('the ack passes it', [(await s.acked('git clean -fdx')).decision, text(top + '/.env')], ['allow', undefined])
+  for (const d of ['node_modules', '.venv', 'dist', 'packages/a/coverage', '.pytest_cache', '.next']) put(top + '/' + d + '/x', 'x')
+  put(top + '/.gitignore', 'node_modules\n.venv\ndist\ncoverage\n.pytest_cache\n.next\nmine.cache\n'); must(top, 'git add .gitignore && git commit -qm i')
+  for (const c of ['git clean -fdx', 'git clean -fdX', 'git stash -a']) is('what an install or a build brings back: ' + c, (await s.judge(c)).decision, 'allow')
+  put(top + '/mine.cache', 'x')
+  is('a file of that name is no such directory', (await s.judge('git clean -fdx')).decision, 'stop')
 })
 
 test('stop: more or larger files than one save takes, a save that fails and one that takes too long', async () => {
@@ -514,10 +573,10 @@ test('stash: dropped and cleared entries are saved and apply again, untracked fi
   is('applied', disk(top), was)
   must(top, 'git reset -q --hard && git clean -qfd')
   const w = await s.bash('git stash drop; git stash drop')
-  is('two drops of one call are two entries', [refsOf(top).length, must(top, 'git stash list').split('\n').length], [3, 2])
-  has('two', w.reason, 'drops 2 stash entries')
+  is('two drops of one call: every entry listed', [refsOf(top).length, must(top, 'git stash list').split('\n').length], [5, 2])
+  has('two', w.reason, 'can lose 4 stash entries')
   await s.bash('git stash clear')
-  is('clear', [refsOf(top).map(r => must(top, 'git show ' + r + ':a.txt')).sort(), sh(top, 'git stash list').out], [['five', 'four', 'one', 'three', 'two'], ''])
+  is('clear', [[...new Set(refsOf(top).map(r => must(top, 'git show ' + r + ':a.txt')))].sort(), sh(top, 'git stash list').out], [['five', 'four', 'one', 'three', 'two'], ''])
   put(top + '/a.txt', 'six\n')
   const x = await s.bash('git stash && git stash drop')
   is('an entry the call itself makes', must(top, 'git show ' + refOf(x) + ':a.txt'), 'six')
@@ -525,6 +584,21 @@ test('stash: dropped and cleared entries are saved and apply again, untracked fi
   for (const t of ['7', '8']) { put(top + '/a.txt', t + '\n'); must(top, 'git stash -q') }
   await s.bash('for i in 1 2; do git stash drop; done')
   is('a loop', refsOf(top).map(r => must(top, 'git show ' + r + ':a.txt')).filter(t => '78'.includes(t)).sort(), ['7', '8'])
+})
+
+test('stash: an entry popped or applied before a discard or a drop is saved, and one that is only popped is not', async () => {
+  for (const c of ['git stash pop && git checkout .', 'git stash pop; git reset --hard', 'git stash apply && git stash drop && git reset --hard', 'git stash pop || git stash drop', 'cd "$D" && git stash pop && git checkout .']) {
+    const m = new Machine()
+    const top = m.repo()
+    put(top + '/a.txt', 'user\n'); must(top, 'git stash -q')
+    if (c.includes('||')) { put(top + '/a.txt', 'other\n'); must(top, 'git commit -qam other') }
+    const v = await m.session('me', top).bash(c)
+    is(c, [v.decision, refsOf(top).map(r => must(top, 'git show ' + r + ':a.txt')).includes('user')], ['note', true])
+  }
+  const m = new Machine()
+  const top = m.repo()
+  put(top + '/a.txt', 'user\n'); must(top, 'git stash -q')
+  is('only popped', [(await m.session('me', top).bash('git stash pop && git status')).decision, refsOf(top)], ['allow', []])
 })
 
 // --- 4. staging and committing ----------------------------------------------------------------------------------------
@@ -536,7 +610,7 @@ test('staging and committing never stop, and name what another session edited or
   await s.start()
   await peer.edit('src/b.txt', 'peer\n')
   await s.bash('echo mine > made.txt; echo mine > src/c.txt')
-  is('its own work', [(await s.judge('git add made.txt src/c.txt')).decision, (await s.judge('git commit src/c.txt -m m')).decision], ['allow', 'allow'])
+  is('its own work', [(await s.judge('git add made.txt src/c.txt')).decision, (await s.judge('git commit -m "a.txt"')).decision], ['allow', 'allow'])
   const v = await s.bash('git add -A')
   is('all', [v.decision, v.reason.includes('made.txt')], ['note', false])
   has('all', v.reason, 'a.txt (changed when this session came)', 'src/b.txt (edited by pid ' + peer.pid)
@@ -548,8 +622,8 @@ test('staging and committing never stop, and name what another session edited or
 })
 
 // --- 5. a directory nobody can read -----------------------------------------------------------------------------------
-test('an unread directory: every checkout it may mean is saved, and nothing stops', async () => {
-  for (const c of ['cd "$D" && git reset --hard', 'git -C "$D" checkout -- .', 'cd "$D" && git clean -fd', 'cd "$D" && git clean -fdx', 'cd "$D" && rm -rf src', 'cd /nonexistent; git reset --hard', 'cd "$D" && git checkout -f main', 'cd "$D" && git worktree remove --force ../w; cd "$D" && git checkout -- a.txt']) {
+test('an unread directory: every checkout it may mean is saved, and only what cannot be saved in the cwd\'s stops', async () => {
+  for (const c of ['cd "$D" && git reset --hard', 'git -C "$D" checkout -- .', 'cd "$D" && git clean -fd', 'cd "$D" && git add -A && git clean -fd', 'cd "$D" && rm -rf src', 'cd /nonexistent; git reset --hard', 'cd "$D" && git checkout -f main', 'cd "$D" && git checkout .', 'cd "$D" && git worktree remove --force ../w; cd "$D" && git checkout -- a.txt']) {
     const m = new Machine()
     const top = m.repo({ 'a.txt': 'a\n', 'src/b.txt': 'b\n', '.gitignore': '.env\n' })
     must(top, 'git worktree add -q ../w -b w')
@@ -563,27 +637,48 @@ test('an unread directory: every checkout it may mean is saved, and nothing stop
     is(c, [v.decision, refsOf(top).length], ['note', 2])
     has(c, v.reason, top, m.dir + '/w', ...refsOf(top))
   }
+  {
+    const m = new Machine()
+    const top = m.repo({ 'a.txt': 'a\n', '.gitignore': '.env\nnode_modules\n' })
+    must(top, 'git worktree add -q ../w -b w')
+    put(top + '/node_modules/x', 'x'); put(m.dir + '/w/.env', 'K')
+    const s = m.session('me', top)
+    await s.start()
+    await s.bash('git -C ../w status')
+    has('ignored files of another checkout', (await s.judge('cd "$D" && git clean -fdx')).reason, 'would take ignored files of ' + m.dir + '/w')
+    put(top + '/.env', 'K')
+    const v = await s.judge('cd "$(git rev-parse --show-toplevel)" && git clean -fdx')
+    is('those of the cwd\'s', v.decision, 'stop')
+    has('those of the cwd\'s', v.reason, 'would take ignored files of ' + top, 'CC_TUNER_ACK=')
+    is('acked', (await s.judge('CC_TUNER_ACK=' + keyOf(v) + ' cd "$(git rev-parse --show-toplevel)" && git clean -fdx')).decision, 'note')
+    fs.closeSync(fs.openSync(top + '/big', 'w')); fs.truncateSync(top + '/big', 201 * 1048576)
+    is('and what is too large there', (await s.judge('cd "$D" && git clean -fd')).decision, 'stop')
+    fs.renameSync(top + '/big', m.dir + '/w/big')
+    has('but not elsewhere', (await s.judge('cd "$D" && git clean -fd')).reason, 'could not be saved first')
+    is('but not elsewhere', (await s.judge('cd "$D" && git clean -fd')).decision, 'note')
+  }
   const m = new Machine()
   const top = m.repo()
   must(top, 'git worktree add -q .wt/x -b x')
   put(top + '/.wt/x/new', 'user\n')
-  for (const c of ['cd "$D" && git worktree remove -f .wt/x', 'cd "$D" && rm -rf .wt']) has(c, (await m.session('me', top).judge(c)).reason, 'worktree add -f --detach ' + top + '/.wt/x')
+  for (const c of ['cd "$D" && git worktree remove -f .wt/x', 'cd "$D" && rm -rf .wt', 'cd "$D" && git worktree remove -f ' + top + '/.wt/x', 'cd "$D" && rm -rf ' + top + '/.wt']) has(c, (await m.session('me', top).judge(c)).reason, 'worktree add -f --detach ' + top + '/.wt/x')
   fs.rmSync(top + '/.wt/x/new')
   m.live.clear()
   is('nothing changed anywhere', (await m.session('me', top).judge('cd "$D" && git reset --hard')).decision, 'allow')
 })
 
 // --- 6, 7. facts and records ------------------------------------------------------------------------------------------
-test('without a process list a discard stops, and once acked it is still saved', async () => {
+test('without a process list a discard is saved and runs, and what cannot be saved still stops', async () => {
   const m = new Machine()
-  const top = m.repo()
-  put(top + '/a.txt', 'user\n')
+  const top = m.repo({ 'a.txt': 'a\n', '.gitignore': '.env\n' })
+  put(top + '/a.txt', 'user\n'); put(top + '/.env', 'K')
   const s = m.session('me', top)
   m.noPs = true
-  const v = await s.judge('git reset --hard')
-  is('stops', [v.decision, refsOf(top)], ['stop', []])
-  const w = await s.acked('git reset --hard')
-  is('acked', [w.decision, must(top, 'git show ' + refsOf(top)[0] + ':a.txt')], ['note', 'user'])
+  const v = await s.bash('git reset --hard')
+  is('runs', [v.decision, v.inactive, must(top, 'git show ' + refsOf(top)[0] + ':a.txt')], ['note', 'could not read the process list', 'user'])
+  is('ignored files', (await s.judge('git clean -fdx')).decision, 'stop')
+  is('with its ack', [(await s.acked('git clean -fdx')).decision, text(top + '/.env')], ['allow', undefined])
+  is('a process', (await s.judge('kill 4242')).decision, 'stop')
 })
 
 test('records: one of an older version loads, whatever fields it has', async () => {
