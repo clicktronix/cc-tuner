@@ -177,8 +177,8 @@ const CHECK = 'd="$1"; ' + LOCKED + HELD + ' || exit 1'
 const SWEEP = 'cd "$1" || exit 0; shift; rm -f -- "$@"; find merge -type f -mmin +1440 -exec rm -f {} + 2>/dev/null; exit 0'
 const PS_ENV = { LC_ALL: 'C', TZ: 'UTC' }
 const EDITS = new Set(['Edit', 'Write', 'NotebookEdit'])
-const READ_ONLY = new Set(['ls', 'cat', 'grep', 'rg', 'find'])
-const READ_ONLY_GIT = new Set(['status', 'log', 'diff', 'show'])
+// Commands that only read, whatever their options but the ones `readOnly` names.
+const READS = /^(ls|cat|grep|rg|find|head|tail|wc|sort|uniq|cut|tr|jq|echo|printf|pwd|true|sed -n [\d,$]+p(?!.* -)|gh \w+ (view|list|status|diff|checks)|git (status|log|diff|show|rev-parse|ls-files|blame|branch --show-current))(?= |$)/
 const NO_OWNER = "no session's; they may be the user's work"
 const OPAQUE = new Set(['sudo', 'doas', 'su', 'eval', 'watch', 'bash', 'sh', 'zsh', 'dash'])
 const NAMES_A_COMMAND = /(^|[\s/])(git|gh|kill|pkill|killall)(\s|$)/
@@ -276,7 +276,9 @@ function readOnly(step: Partial<Step>): boolean {
   if (step.writes || w.length === 0) return false
   const [name, args] = [basename(w[0]!), w.slice(1)]
   if (args.some(a => WRITING_ARGS.has(a) || /^(--output|--pre|-fprint|-fls)/.test(a))) return false
-  return name === 'git' ? args.length > 0 && READ_ONLY_GIT.has(args[0]!) : READ_ONLY.has(name)
+  // `sort -o` and the second operand of `uniq` are files they write.
+  if ((name === 'sort' && args.some(a => /^-\w*o/.test(a))) || (name === 'uniq' && operands(args).length > 1)) return false
+  return READS.test([name, ...args].join(' '))
 }
 // A step that may move HEAD: the ones this session's expected branch follows.
 function switches(step: Partial<Step>): boolean {
