@@ -1,8 +1,7 @@
 # Audit an instruction file
 
-Use this procedure only when an existing `CLAUDE.md` or `AGENTS.md` has grown
-large, contradictory, or hard to maintain. The commands gather evidence; they
-do not decide what the repository should say.
+Procedure for setup's [instruction-cleanup node](../SKILL.md#2-instruction-cleanup), which says when to run
+it and when to ask. The commands gather evidence; they do not decide what the repository should say.
 
 ## Contents
 

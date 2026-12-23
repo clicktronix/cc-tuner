@@ -26,7 +26,6 @@ ROUTE="$PLUGIN/scripts/setup/route.sh"
 LOCAL="$ROOT/.claude/rules/sdlc.local.md"
 ROW=$(bash "$PLUGIN/scripts/setup/host.sh" "$ROOT") || { echo "host not detected"; exit 1; }
 HOST=${ROW%%$(printf '\t')*}
-[ -f "$LOCAL" ] || { echo "$LOCAL does not exist: run the SDLC rule node first"; exit 1; }
 echo "host: $HOST"
 ```
 
@@ -44,7 +43,7 @@ exit code matches:
 | `present-other` | `other` block is there; the user's words are not compared | present, user-described |
 | `none-needed` | `github`, no block | nothing to write: `merge.sh` is the route |
 | `missing` | no block | not written: `/cc-tuner:setup install delivery-route` |
-| `mismatch <host>` | the block is for another host | `/run` stops until it is replaced |
+| `mismatch <host>` | the block is for another host | delivery waits until it is replaced ([hosts.md](../../run/references/hosts.md)) |
 | `drift` | the block differs from the plugin's key block | show `diff <(bash "$ROUTE" canonical "$HOST") <(the block)` |
 | `malformed <opens> <closes>` | markers do not pair, or more than one block | fix by hand; setup refuses to guess |
 | `stale-on-github <host>` | a block exists on a github repository | remove by hand, below |
@@ -54,7 +53,7 @@ exit code matches:
 1. **`github`** → `none-needed`: report "nothing to write: merge.sh is the route" and finish. On
    `stale-on-github`, show the block with
    `sed -n '/^<!-- cc-tuner:delivery-route /,/^<!-- \/cc-tuner:delivery-route -->$/p' "$LOCAL"`, say that
-   `/run` stops on it until the user deletes it by hand, opening marker through closing marker, and finish.
+   delivery waits until the user deletes it by hand, opening marker through closing marker, and finish.
 2. **`malformed`** → report the counts, say the block is fixed by hand in
    `.claude/rules/sdlc.local.md`, and finish. `route.sh write` refuses it too (exit 3).
 3. **`other`** → the block body is written from the user's own words, never from another host's route. Ask
@@ -86,7 +85,7 @@ exit code matches:
    written), exit 1 an operational failure. Report the word it printed, never a success it did not print.
    Remove `$BODY` afterwards.
 6. **Say that the block must be committed.** `/run` works in task worktrees, which have only committed
-   files: the block is committed together with `sdlc.local.md`, or `/run` stops on a missing block.
+   files: the block is committed together with `sdlc.local.md`, or delivery waits on a missing block.
    Setup leaves the commit to the user.
 
 ## Verification
