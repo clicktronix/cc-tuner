@@ -25,29 +25,40 @@ PROJECT="$W/project"; mkdir -p "$PROJECT"; PROJECT="$(cd "$PROJECT" && pwd -P)"
 matt_root() {  # matt_root <dir> [skill to omit]
   local r="$W/$1"; shift
   local omit="${1:-}" s
-  for s in productivity/grilling engineering/domain-modeling engineering/code-review; do
+  for s in productivity/grilling engineering/domain-modeling engineering/codebase-design engineering/diagnosing-bugs engineering/code-review; do
     [ "$s" != "$omit" ] || continue
     mkdir -p "$r/skills/$s"; touch "$r/skills/$s/SKILL.md"
   done
   printf '%s' "$r"
 }
 
+# The usage line of review-state.sh; a variant drops one token the delivery flow needs.
+usage_line() {
+  local u='usage: review-state.sh begin <thread> --base <ref> --spec <repo-relative-path> [--cap N] [--integration | --closing] | header <thread> | check <thread> | renew <thread> --by <who> [--rounds N] | reset <thread>'
+  case "$1" in
+    noclosing) u="${u/ | --closing/}" ;;
+    nointegration) u="${u/--integration | /}" ;;
+    norounds) u="${u/" [--rounds N]"/}" ;;
+    norenew) u="${u/" | renew <thread> --by <who> [--rounds N]"/}" ;;
+  esac
+  printf '%s' "$u"
+}
+
 codex_root() {  # codex_root <dir> [broken: review|state]
   local r="$W/$1"; shift
   local broken="${1:-}"
   mkdir -p "$r/commands" "$r/scripts"
-  # Mirrors cc-codex-triage 0.13.1: review.md documents --required and no longer quotes the marker,
-  # which review-state.sh alone emits (#42).
+  # review.md documents --required; the usage line is the one the companion's current branch prints.
   if [ "$broken" = "review" ]; then printf 'legacy review command\n' > "$r/commands/review.md"
   else printf '%s\n' '--required' > "$r/commands/review.md"; fi
   case "$broken" in
     state) printf '%s\n' 'exit 1' > "$r/scripts/review-state.sh" ;;
     old) printf '%s\n' 'echo "usage: check <thread>" >&2; exit 1' > "$r/scripts/review-state.sh" ;;
-    *) cat > "$r/scripts/review-state.sh" <<'SH'
-case "$1" in
+    *) cat > "$r/scripts/review-state.sh" <<SH
+case "\$1" in
   begin|renew) exit 1 ;; # No thread was opened by preflight.
   check) echo "NOT_APPROVED"; exit 1 ;;
-  *) echo 'usage: renew <thread> --by <who> | begin <thread> [--integration] | check <thread>' >&2; exit 1 ;;
+  *) echo '$(usage_line "$broken")' >&2; exit 1 ;;
 esac
 SH
   esac
@@ -92,12 +103,19 @@ M="$(matt_root matt)"; C="$(codex_root codex)"
 OUT="$(run_with "$(rows "$M" "$C")")"
 case "$OUT" in *"prereqs OK"*) pass "all-present" ;; *) fail "all-present ($OUT)" ;; esac
 case "$OUT" in *NOTE:*) fail "current-companion-has-no-note ($OUT)" ;; *) pass "current-companion-has-no-note" ;; esac
-# A cc-codex-triage older than 0.14 has no integration rounds and no renew, which /cc-tuner:run uses:
-# a blocker with the update command, not a note about a fallback the flow no longer has.
+# A cc-codex-triage without the review contract /cc-tuner:run calls is a blocker with the update commands,
+# not a note about a fallback the flow no longer has.
 OUT="$(run_with "$(rows "$(matt_root matt-old)" "$(codex_root codex-old old)")")"; rc=$?
 [ "$rc" -eq 1 ] && pass "old-companion-rc1" || fail "old-companion-rc1 (rc=$rc)"
-case "$OUT" in *"MISSING: cc-codex-triage 0.14 or later"*) pass "old-companion-is-missing" ;; *) fail "old-companion-is-missing ($OUT)" ;; esac
-case "$OUT" in *"update: /plugin marketplace update cc-codex-triage && /plugin update cc-codex-triage@cc-codex-triage"*) pass "old-companion-names-the-update" ;; *) fail "old-companion-names-the-update ($OUT)" ;; esac
+case "$OUT" in *"MISSING: cc-codex-triage"*) pass "old-companion-is-missing" ;; *) fail "old-companion-is-missing ($OUT)" ;; esac
+case "$OUT" in *"update:"*"/plugin marketplace update cc-codex-triage"*"/plugin update cc-codex-triage@cc-codex-triage"*) pass "old-companion-names-the-update" ;; *) fail "old-companion-names-the-update ($OUT)" ;; esac
+case "$OUT" in *"&&"*) fail "update-commands-are-not-chained ($OUT)" ;; *) pass "update-commands-are-not-chained" ;; esac
+# The bridge has to carry everything delivery calls: begin --integration and --closing, check, renew --by and --rounds.
+for variant in noclosing nointegration norounds norenew; do
+  OUT="$(run_with "$(rows "$M" "$(codex_root "codex-$variant" "$variant")")")"; rc=$?
+  { [ "$rc" -eq 1 ] && case "$OUT" in *"MISSING: cc-codex-triage"*"/plugin update cc-codex-triage@cc-codex-triage"*) true ;; *) false ;; esac; } \
+    && pass "bridge-without-$variant-is-missing" || fail "bridge-without-$variant-is-missing (rc=$rc $OUT)"
+done
 case "$OUT" in *"prereqs OK"*|*NOTE:*) fail "old-companion-neither-ok-nor-note ($OUT)" ;; *) pass "old-companion-neither-ok-nor-note" ;; esac
 
 # mattpocock-skills installed from the official marketplace is the same plugin under another id.
@@ -111,7 +129,7 @@ OFFICIAL_STALE="$(jq -nc --arg m "$(matt_root matt-official-stale engineering/co
   [ {id:"mattpocock-skills@claude-plugins-official", version:"1.0.0", scope:"user", enabled:true, installPath:$m},
     {id:"cc-codex-triage@cc-codex-triage", version:"1.0.0", scope:"user", enabled:true, installPath:$c} ]')"
 OUT="$(run_with "$OFFICIAL_STALE")"
-case "$OUT" in *"update: /plugin marketplace update claude-plugins-official && /plugin update mattpocock-skills@claude-plugins-official"*) pass "official-marketplace-update-names-its-own-id" ;; *) fail "official-marketplace-update-names-its-own-id ($OUT)" ;; esac
+case "$OUT" in *"update:"*"/plugin marketplace update claude-plugins-official"*"/plugin update mattpocock-skills@claude-plugins-official"*) pass "official-marketplace-update-names-its-own-id" ;; *) fail "official-marketplace-update-names-its-own-id ($OUT)" ;; esac
 
 # --- each dependency, missing on its own ----------------------------------------------------------
 OUT="$(run_with "$(rows "$W/nope" "$C")")"
@@ -119,7 +137,7 @@ case "$OUT" in *mattpocock-skills*) pass "mp-missing" ;; *) fail "mp-missing ($O
 
 # A skill that moved to another category folder is still found by its name.
 MOVED="$W/matt-moved"
-for s in misc/grilling other/domain-modeling review/code-review; do
+for s in misc/grilling other/domain-modeling a/codebase-design b/diagnosing-bugs review/code-review; do
   mkdir -p "$MOVED/skills/$s"; touch "$MOVED/skills/$s/SKILL.md"
 done
 OUT="$(run_with "$(rows "$MOVED" "$C")")"
@@ -129,6 +147,13 @@ case "$OUT" in *code-review*) pass "mp-codereview-missing" ;; *) fail "mp-codere
 
 OUT="$(run_with "$(rows "$(matt_root matt-nodm engineering/domain-modeling)" "$C")")"
 case "$OUT" in *domain-modeling*) pass "mp-domain-modeling-missing" ;; *) fail "mp-domain-modeling-missing ($OUT)" ;; esac
+
+for sk in codebase-design diagnosing-bugs grilling; do
+  cat_dir=engineering; [ "$sk" != grilling ] || cat_dir=productivity
+  OUT="$(run_with "$(rows "$(matt_root "matt-no-$sk" "$cat_dir/$sk")" "$C")")"; rc=$?
+  { [ "$rc" -eq 1 ] && case "$OUT" in *"MISSING: mattpocock-skills $sk skill"*"/plugin update mattpocock-skills@mattpocock"*) true ;; *) false ;; esac; } \
+    && pass "mp-$sk-missing-names-the-update" || fail "mp-$sk-missing-names-the-update (rc=$rc $OUT)"
+done
 
 OUT="$(run_with "$(rows "$M" "$W/nope")")"
 case "$OUT" in *cc-codex-triage*) pass "cct-missing" ;; *) fail "cct-missing ($OUT)" ;; esac

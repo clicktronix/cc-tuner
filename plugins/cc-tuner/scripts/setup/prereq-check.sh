@@ -76,7 +76,15 @@ state_of() {
   case "$ST" in installed|disabled) FOUND_ID="${out##*$TAB}" ;; esac
 }
 # update_of: the command that updates the installed copy, from its own marketplace.
-update_of() { printf '/plugin marketplace update %s && /plugin update %s' "${FOUND_ID#*@}" "$FOUND_ID"; }
+update_of() { printf '/plugin marketplace update %s\n/plugin update %s\n' "${FOUND_ID#*@}" "$FOUND_ID"; }
+# show <label> <commands>: one command stays on the label's line; several go one per line, because a
+# slash command takes the rest of its line as arguments and cannot be chained.
+show() {
+  case "$2" in
+    *$'\n'*) printf '  %s:\n' "$1"; printf '%s\n' "$2" | sed 's/^/    /' ;;
+    *) printf '  %s: %s\n' "$1" "$2" ;;
+  esac
+}
 # fix_line <id>: the fix for a plugin that is not usable here, as the line printed under its MISSING --
 # `install:` or `enable:` with the command, or the conflict text when a same-named marketplace comes
 # from another repository (nothing to run, so no label).
@@ -84,7 +92,7 @@ fix_line() {
   local fix
   fix="$(bash "$COMPANION" hint "$1" "$PROJECT_ROOT" 2>&1)"
   case $? in
-    0) if [ "$ST" = disabled ]; then echo "  enable: $fix" >&2; else echo "  install: $fix" >&2; fi ;;
+    0) if [ "$ST" = disabled ]; then show enable "$fix" >&2; else show install "$fix" >&2; fi ;;
     3) echo "  $fix" >&2 ;;
   esac
 }
@@ -102,28 +110,26 @@ state_of "$MP"
 MP_UPDATE="$(update_of)"
 if [ "$ST" != installed ]; then
   if [ "$ST" = disabled ]; then
-    echo "MISSING: mattpocock-skills is installed but disabled for this repo (skills: grilling, domain-modeling, code-review)" >&2
+    echo "MISSING: mattpocock-skills is installed but disabled for this repo (skills: grilling, domain-modeling, codebase-design, code-review, diagnosing-bugs)" >&2
   else
-    echo "MISSING: mattpocock-skills (skills: grilling, domain-modeling, code-review)" >&2
+    echo "MISSING: mattpocock-skills (skills: grilling, domain-modeling, codebase-design, code-review, diagnosing-bugs)" >&2
   fi
   fix_line "$MP"
   missing=1
 else
-  if ! has_skill "$MP" grilling; then
-    echo "MISSING: mattpocock-skills grilling skill (/spec grilling pass)" >&2
-    echo "  update: $MP_UPDATE" >&2
-    missing=1
-  fi
-  if ! has_skill "$MP" domain-modeling; then
-    echo "MISSING: mattpocock-skills domain-modeling skill (/spec vocabulary pass)" >&2
-    echo "  update: $MP_UPDATE" >&2
-    missing=1
-  fi
-  if ! has_skill "$MP" code-review; then
-    echo "MISSING: mattpocock-skills code-review skill (the review layer /cc-tuner:run requires)" >&2
-    echo "  update: $MP_UPDATE" >&2
-    missing=1
-  fi
+  while IFS='|' read -r skill purpose; do
+    if ! has_skill "$MP" "$skill"; then
+      echo "MISSING: mattpocock-skills $skill skill ($purpose)" >&2
+      show update "$MP_UPDATE" >&2
+      missing=1
+    fi
+  done <<'EOF'
+grilling|/spec grilling pass
+domain-modeling|/spec vocabulary pass
+codebase-design|/spec design step
+code-review|the review layer /cc-tuner:run requires
+diagnosing-bugs|the fix-the-class step of delivery
+EOF
 fi
 
 # cc-codex-triage only drives codex, so it is required only where the review bridge can run: codex
@@ -137,8 +143,8 @@ if [[ "$CT_REVIEW" == none:* ]]; then
 elif [ "$CT_REVIEW" != codex ]; then
   state_of "$CT"
   if [ "$ST" = installed ]; then
-    echo "MISSING: cc-codex-triage 0.14 or later (the installed copy lacks the required-review contract: --required, the exact approval state, integration rounds or renew)" >&2
-    echo "  update: $(update_of)" >&2
+    echo "MISSING: cc-codex-triage with the required-review contract (the installed copy lacks --required, check, begin --integration or --closing, or renew --by or --rounds)" >&2
+    show update "$(update_of)" >&2
   else
     if [ "$ST" = disabled ]; then
       echo "MISSING: cc-codex-triage is installed but disabled for this repo (the required-review gate in /cc-tuner:run; codex is logged in)" >&2

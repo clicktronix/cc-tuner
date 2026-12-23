@@ -221,9 +221,11 @@ eq "hint-installed-is-silent" "" "$OUT"; eq "hint-installed-rc0" 0 "$RC"
 comp "$NOCODEX" "$DIS" "$MKT_NONE" hint "$MATT" "$REPO"
 eq "hint-disabled-enables" "/plugin enable $MATT" "$OUT"
 comp "$NOCODEX" "$LIST_NONE" "$MKT_NONE" hint "$MATT" "$REPO"
-eq "hint-no-marketplace-adds" "/plugin marketplace add mattpocock/skills && /plugin install $MATT" "$OUT"
+eq "hint-no-marketplace-adds" "/plugin marketplace add mattpocock/skills
+/plugin install $MATT" "$OUT"
 comp "$NOCODEX" "$LIST_NONE" "$MKT_NONE" hint "$CT" "$REPO"
-eq "hint-triage-no-marketplace-adds" "/plugin marketplace add clicktronix/cc-codex-triage && /plugin install $CT" "$OUT"
+eq "hint-triage-no-marketplace-adds" "/plugin marketplace add clicktronix/cc-codex-triage
+/plugin install $CT" "$OUT"
 comp "$NOCODEX" "$LIST_NONE" "$MKT_MATT" hint "$MATT" "$REPO"
 eq "hint-configured-installs" "/plugin install $MATT" "$OUT"
 comp "$NOCODEX" "$LIST_NONE" "$MKT_CT" hint "$CT" "$REPO"
@@ -231,11 +233,14 @@ eq "hint-triage-configured-installs" "/plugin install $CT" "$OUT"
 comp "$NOCODEX" "$LIST_NONE" "$MKT_MATT_UPPER" hint "$MATT" "$REPO"
 eq "hint-repo-match-ignores-case" "/plugin install $MATT" "$OUT"
 comp "$NOCODEX" "$LIST_NONE" "$MKT_OTHER_NAME" hint "$MATT" "$REPO"
-eq "hint-other-marketplace-name-still-adds" "/plugin marketplace add mattpocock/skills && /plugin install $MATT" "$OUT"
+eq "hint-other-marketplace-name-still-adds" "/plugin marketplace add mattpocock/skills
+/plugin install $MATT" "$OUT"
 comp "$NOCODEX" "$LIST_NONE" "false" hint "$MATT" "$REPO"
-eq "hint-unreadable-marketplace-list-adds" "/plugin marketplace add mattpocock/skills && /plugin install $MATT" "$OUT"
+eq "hint-unreadable-marketplace-list-adds" "/plugin marketplace add mattpocock/skills
+/plugin install $MATT" "$OUT"
 comp "$NOCODEX" "$LIST_NONE" "$(as_json '{not-json')" hint "$MATT" "$REPO"
-eq "hint-unparsable-marketplace-list-adds" "/plugin marketplace add mattpocock/skills && /plugin install $MATT" "$OUT"
+eq "hint-unparsable-marketplace-list-adds" "/plugin marketplace add mattpocock/skills
+/plugin install $MATT" "$OUT"
 
 # Same marketplace name, another repository: a stop that names both sources, and nothing on stdout.
 comp "$NOCODEX" "$LIST_NONE" "$MKT_MATT_FORK" hint "$MATT" "$REPO"

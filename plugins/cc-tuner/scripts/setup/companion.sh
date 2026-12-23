@@ -19,7 +19,9 @@
 #   codex   ready on success of `codex login status`, config on a configuration error, nologin on other failures,
 #           absent when codex is not on PATH.
 #   codex-error  first configuration error line with $HOME as ~; exit 1 if none.
-#   review  Prints the spec value (codex or none:<reason>), exit 0. With usable Codex but an
+#   review  Prints the spec value (codex or none:<reason>), exit 0. The bridge counts only when its usage
+#           line carries what delivery calls: begin --integration and --closing, check, renew --by and
+#           --rounds. With usable Codex but an
 #           unavailable bridge, prints setup:<state>, exit 2; settle setup before approving a spec.
 #   why     Explains an unavailable or declined review.
 #   optout  the reason this repository recorded for declining Codex review, exit 0; exit 1 when it did
@@ -34,8 +36,9 @@
 #   commands  the two `/plugin` lines that install the companion from nothing, from the table alone.
 #   hint    the one command that fixes the state, in `/plugin` form: `/plugin enable <found-id>` for a
 #           disabled copy; `/plugin install <id>` when the marketplace is configured from the expected
-#           repository; `/plugin marketplace add <source> && /plugin install <id>` when it is not
-#           configured at all. Nothing for an installed plugin. A marketplace of that name configured
+#           repository; the two lines `/plugin marketplace add <source>` and `/plugin install <id>` when
+#           it is not configured at all (a slash command takes the rest of its line as arguments, so the
+#           two are never joined). Nothing for an installed plugin. A marketplace of that name configured
 #           from a DIFFERENT repository is exit 3 with `CONFLICT: ...` on stderr and nothing on stdout.
 #
 # Exit 2 on a usage error or when the question cannot be answered (no `jq`, no plugin list).
@@ -155,7 +158,7 @@ cmd_review() { # review <repo-root>; $2 = reason | sentence
              grep -qF -- '--required' "$root/commands/review.md" 2>/dev/null; then
             # With no arguments the companion prints its public CLI usage without opening a thread.
             usage="$(bash "$root/scripts/review-state.sh" 2>&1)"
-            if [[ "$usage" == *--integration* ]] &&
+            if [[ "$usage" == *--integration* && "$usage" == *--closing* && "$usage" == *--rounds* ]] &&
                printf '%s\n' "$usage" | grep -Eq '(^|[[:space:]|])check <thread>' &&
                printf '%s\n' "$usage" | grep -Eq '(^|[[:space:]|])renew <thread> --by'; then
               [ "$2" != reason ] || echo codex
@@ -251,7 +254,7 @@ cmd_hint() { # hint <id> <repo-root>
       "$mkt" "$repo" "$src" >&2
     exit 3
   else
-    printf '/plugin marketplace add %s && /plugin install %s\n' "$src" "$id"
+    printf '/plugin marketplace add %s\n/plugin install %s\n' "$src" "$id"
   fi
 }
 
