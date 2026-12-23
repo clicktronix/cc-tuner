@@ -1855,9 +1855,10 @@ class Guard {
   // it came never is. Anything changed between its calls (the user, a tool left running, a copy that kept old times) is not.
   // A deletion has no time and nothing to lose. A step that keeps every file takes it, with a note when it may not be this
   // session's; one that discards takes it in such a checkout when it came after this session did and nothing is left on disk.
+  // A commit that names paths (`named`) takes what is on disk at them, also at a name that left the index: that is content.
   // Next to another session such a file is its own only for a step that keeps every file (`keeps`), and only when no call of
   // the other ran then: a background task of the other still can have made it, so the step says so.
-  private async others(at: Where, changed: readonly [string, string, string][], keeps = false): Promise<(e: readonly [string, string, string]) => boolean> {
+  private async others(at: Where, changed: readonly [string, string, string][], keeps = false, named = false): Promise<(e: readonly [string, string, string]) => boolean> {
     const top = at[0]
     this.beside = []
     this.dropped = []
@@ -1868,16 +1869,16 @@ class Guard {
     const calls = mixed && !keeps ? [] : this.r.calls ?? []
     const taken = mixed ? this.running(top) : () => false
     const open = changed.filter(([, , f]) => !owns(mine, f) && found !== undefined && !owns(found, f))
-    const times = await this.p.ctimes(open.map(([, , f]) => join(top, f)))
+    const times = await this.p.ctimes([...new Set([...open, ...changed.filter(deleted)].map(([, , f]) => join(top, f)))])
     const time = (f: string) => times.get(join(top, f))
     const made = new Set(open.map(([, , f]) => f).filter(f => !owns(edited, f) && within(calls, time(f)) && !taken(Math.floor(time(f)!))))
     // Nothing left on disk either: a file only taken out of the index, or replaced by a directory, still has content.
     const away = (f: string) => times.whole && !f.includes('\n') && time(f) === undefined
     const came = new Set(open.map(([, , f]) => f))
     if (mixed) this.beside = changed.filter(e => !deleted(e) && made.has(e[2])).map(([, , f]) => f)
-    if (keeps) this.dropped = changed.filter(e => deleted(e) && !owns(mine, e[2]) && (mixed || !came.has(e[2]))).map(([, , f]) => f)
+    if (keeps) this.dropped = changed.filter(e => deleted(e) && !owns(mine, e[2]) && (mixed || !came.has(e[2])) && (!named || away(e[2]))).map(([, , f]) => f)
     // Judged by the entry, not the name: a file taken out of the index and written anew is listed as both.
-    return e => !owns(mine, e[2]) && !(deleted(e) ? keeps || (!mixed && came.has(e[2]) && away(e[2])) || made.has(e[2]) : made.has(e[2]))
+    return e => !owns(mine, e[2]) && !(deleted(e) ? (keeps && (!named || away(e[2]))) || (!mixed && came.has(e[2]) && away(e[2])) || made.has(e[2]) : made.has(e[2]))
   }
 
   // A note that only matters next to a peer: a session alone in its product gets none.
@@ -1887,12 +1888,12 @@ class Guard {
 
   // The changed files of a checkout this session did not edit, within the paths a command reaches.
   // `into` is a commit about to be checked out over the tree: the untracked files its tree holds are overwritten too.
-  private async foreign(at: Where, kinds: string, specs: readonly string[] | undefined, d: string, into?: string, keeps = false): Promise<string[] | undefined> {
+  private async foreign(at: Where, kinds: string, specs: readonly string[] | undefined, d: string, into?: string, keeps = false, named = false): Promise<string[] | undefined> {
     const top = at[0]
     const reach = specs === undefined || specs.some(unresolved) ? undefined : await Promise.all(specs.map(async x => relpath(await this.p.real(join(d, x)), top)))
     const changed = await this.p.status(at, this.staged.get(top) ?? [])
     if (changed === undefined) return undefined
-    const theirs = await this.others(at, changed, keeps)
+    const theirs = await this.others(at, changed, keeps, named)
     const reached = changed
       .filter(e => reach === undefined || reach.some(x => covers(x, e[2])))
       .filter(([x]) => !((kinds === 'tracked' && x === '?') || (kinds === 'untracked' && x !== '?') || (kinds === 'staged' && ' ?'.includes(x))))
@@ -1931,7 +1932,7 @@ class Guard {
     const top = at[0]
     const keeps = verb === 'commit' || verb === 'stage'
     if (!keeps) this.configured(top, label)
-    const files = await this.foreign(at, kinds, specs, d, into, keeps)
+    const files = await this.foreign(at, kinds, specs, d, into, keeps, verb === 'commit' && specs !== undefined)
     if (this.dropped.length > 0) this.once(`dropped:${top}|${crc32([...this.dropped].sort().join('\n'))}`, `\`${label}\` ${verb}s the deletion of ${listing(this.dropped)}, which may not be this session's; check it is meant.`)
     if (files === undefined) {
       if (keeps) this.inactive = this.unreadable(top)

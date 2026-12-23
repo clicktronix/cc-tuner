@@ -1571,7 +1571,7 @@ test('guard: next to another session a deletion is staged and committed with a n
   // The neighbour's new text at a name it deleted, and a deletion beside another file of it: neither passes unnamed.
   await call(peer, r, ['bash move.sh'], () => { m.dirty(r, 'D  src/new.ts', '?? src/new.ts'); m.put(`${r}/src/new.ts`, 'theirs') })
   m.advance(5)
-  for (const steps of [['git add -A'], ['git add src/new.ts', then('git commit -m m')]]) {
+  for (const steps of [['git add -A'], ['git add src/new.ts', then('git commit -m m')], ['git commit src -m m'], ['git commit src/new.ts -m m']]) {
     const v2 = await me.bash(r, ...steps)
     expect([v2.decision, v2.reason?.includes('src/new.ts')], `content-at-a-deleted-name: ${JSON.stringify(steps[0])}`).toEqual(['stop', true])
   }
