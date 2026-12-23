@@ -174,6 +174,11 @@ class Machine {
     if (cmd === 'git' && a[2] === 'rev-parse' && a.includes('--verify')) return this.refs.has(a[a.length - 1]!) ? { stdout: `${this.revs.get(a[a.length - 1]!) ?? 'sha'}\n` } : { exitCode: 1, stdout: '' }
     if (cmd === 'git' && a[2] === 'rev-parse') return { stdout: `${this.shas.get(a[1]!) ?? ''}\n` }
     if (cmd === 'git' && a[2] === 'merge-base') return { stdout: 'base\n' }
+    if (cmd === 'git' && a[2] === 'stash') {
+      const shas: string[] = []
+      for (let n = 0; this.refs.has(`stash@{${n}}`); n++) shas.push(this.revs.get(`stash@{${n}}`) ?? 'sha')
+      return { stdout: shas.join('\n') }
+    }
     if (cmd === 'git' && a[2] === 'worktree' && a[3] === 'list') return { stdout: [a[1]!, ...this.linked.get(a[1]!) ?? []].map(t => `worktree ${t}\nHEAD abc\nbranch refs/heads/x\n\n`).join('') }
     if (cmd === 'git' && a[2] === 'rev-list') return { stdout: (this.branch.get(a[1]!) ?? []).map(s => `${s}\n`).join('') }
     if (cmd === 'git' && a[2] === 'ls-files' && a.includes('--error-unmatch')) return this.untracked.has(a[a.length - 1]!) ? { exitCode: 1, stdout: '' } : { stdout: `${a[a.length - 1]}\n` }
@@ -2228,16 +2233,17 @@ test('guard: a foreign stop names the peer that edited the file; a dead peer\'s 
   expect(dead.reason).toContain(`pid ${peer.pid}, exited`)
 })
 
-test('guard: stash drop and clear stop while a peer works in the repository, past its 2 h window too', async () => {
+test('guard: dropping or clearing a stash entry this session did not make stops, a peer or not; with no entry there is nothing to lose', async () => {
   const { m, r, peer, ready, decide, other } = world()
   await ready
-  for (const c of ['git stash drop', 'git stash clear', 'git stash drop stash@{1}']) expect((await decide(r, c)).decision, c).toBe('stop')
+  expect((await decide(r, 'git stash drop')).decision, 'no entry').toBe('allow')
+  for (const ref of ['refs/stash', 'stash@{0}', 'stash@{1}']) m.refs.add(ref)
+  for (const c of ['git stash drop', 'git stash clear', 'git stash drop stash@{1}']) expect((await decide(r, c)).reason, c).toContain(`pid ${peer.pid}`)
   expect((await decide(other(), at(r, 'git stash drop'))).decision).toBe('stop')
   expect((await decide(r, 'git stash list')).decision).toBe('allow')
-  m.edit('peer', x => { x.checkouts[r]!.writer = now(m) - 3 * 3600 })
-  expect((await decide(r, 'git stash drop')).decision).toBe('stop')
   m.end(peer.pid)
-  expect((await decide(r, 'git stash drop')).decision).toBe('allow')
+  for (const c of ['git stash drop', 'git stash clear']) expect((await decide(r, c)).reason, c).toContain('would drop a stash entry this session did not make')
+  expect((await decide(r, 'git stash drop stash@{2}')).decision, 'an entry that is not there').toBe('allow')
 })
 
 test('guard: commit, push and PR run on the branch this session expects, whoever switched it', async () => {
@@ -2549,6 +2555,7 @@ test('guard: "guard": false in the repository file or the machine file turns the
   await peer.touch(q)
   m.dirty(r, ' M f.txt')
   m.dirty(q, ' M f.txt')
+  m.refs.add('stash@{0}')
   await me.bash(q, 'git status')
   const calls = async (top: string) => [(await me.bash(top, 'git switch x')).decision, (await me.bash(top, 'git reset --hard')).decision,
     (await me.bash(top, 'git stash drop')).decision, (await me.check({ tool: 'Edit', cwd: top, path: `${top}/f.txt` })).decision]
@@ -2602,12 +2609,12 @@ test('guard: a peer idle for 8 h blocks nothing that depends only on its livenes
   m.edit('peer', x => { x.checkouts[r]!.expected = 'feat-p' })
   await me.peers.started([step('stack up')], r, 'me', 'b1')
   const idle = (seconds: number) => m.edit('peer', x => { x.seen = now(m) - seconds })
-  const decisions = async () => [...await Promise.all(['git stash drop', 'git push origin :wt', `git worktree remove ${wt}`, `kill ${pc}`, 'stack down', 'ports down']
+  const decisions = async () => [...await Promise.all(['git push origin :wt', `git worktree remove ${wt}`, `kill ${pc}`, 'stack down', 'ports down']
     .map(async c => (await me.bash(r, c)).decision)), (await me.peers.taskStop('b1')) === undefined ? 'allow' : 'stop']
   idle(8 * 3600 - 60)
-  expect(await decisions(), 'a peer called 7 h 59 min ago still blocks').toEqual(Array(7).fill('stop'))
+  expect(await decisions(), 'a peer called 7 h 59 min ago still blocks').toEqual(Array(6).fill('stop'))
   idle(8 * 3600)
-  expect(await decisions(), 'guard-idle-peer-blocks-nothing-that-needs-only-its-liveness').toEqual(Array(7).fill('allow'))
+  expect(await decisions(), 'guard-idle-peer-blocks-nothing-that-needs-only-its-liveness').toEqual(Array(6).fill('allow'))
   const lost = await me.bash(r, 'git reset --hard')
   expect(lost.decision, 'guard-idle-peer-files-stay-protected').toBe('stop')
   expect(lost.reason).toContain(`pid ${p} on feat-p`)
@@ -2615,7 +2622,7 @@ test('guard: a peer idle for 8 h blocks nothing that depends only on its livenes
   m.edit('peer', x => { x.checkouts[r]!.writer = now(m) - 3600 })
   expect((await me.bash(r, 'git switch x')).decision, 'the writer window of the switch stop is its own').toBe('stop')
   await peer.touch(r)
-  expect(await decisions(), 'a call wakes it').toEqual(Array(7).fill('stop'))
+  expect(await decisions(), 'a call wakes it').toEqual(Array(6).fill('stop'))
 })
 
 test('guard: an option before the git command hides nothing, and git with no command says nothing', async ($, on) => {

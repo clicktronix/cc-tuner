@@ -1905,12 +1905,11 @@ class Guard {
   // `entry` is the stash entry a drop names (`0` when it names none), undefined for a clear. An entry this session's own
   // call made is its own to drop.
   private async stashDrop(at: Where, label: string, entry: string | undefined) {
-    const sharing = (await this.peers(at, true)).flatMap(([r, cos]) => cos.filter(([, co]) => co.repo === at[1] && co.writer !== null).map(([top, co]) => [r, top, co] as const))
-    if (sharing.length === 0) return
-    const sha = entry === undefined ? undefined : await this.p.git(at[0], 'rev-parse', '--verify', '--quiet', /^\d+$/.test(entry) ? `stash@{${entry}}` : entry).catch(() => undefined)
-    if (sha !== undefined && (this.r.stashes ?? []).includes(sha)) return
-    const [r, top, co] = sharing[0]!
-    this.stop('stash drop', at[1], `\`${label}\` would drop a stash that ${who(r, co)} shares, working in ${top}.`)
+    const list = (await this.p.git(at[0], 'stash', 'list', '--format=%H').catch(() => undefined))?.split('\n').filter(Boolean) ?? []
+    const lost = entry === undefined ? list : list.filter((_, n) => n === Number(/\d+/.exec(entry)?.[0] ?? 0))
+    if (lost.every(x => this.r.stashes?.includes(x))) return
+    const [near] = (await this.peers(at, true)).flatMap(([r, cos]) => cos.filter(([, co]) => co.repo === at[1] && co.writer !== null).map(([top, co]) => `${who(r, co)} shares, working in ${top}`))
+    this.stop('stash drop', at[1], `\`${label}\` would drop a stash entry ${near === undefined ? 'this session did not make' : `that ${near}`}.`, '', near !== undefined)
   }
 
   // The remote branches a step deletes or rewrites (every branch when `names` is undefined) that a peer is on. Git itself
