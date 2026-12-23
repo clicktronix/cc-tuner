@@ -10,7 +10,7 @@ HEAVY="$FLOW_PLUGIN/scripts/heavy.sh"
 # This file is shared with codex-tuner (plugins/codex-tuner/scripts/heavy.sh in the codex-tuner
 # repository): both plugins lock the same slot directory, so both copies must run one protocol.
 # Change them together, byte for byte, and update this pin and codex-tuner's in the same change.
-HEAVY_SHA256=a9d47876bdb8e0ace542331033a5b706c02084b699178ae916e95b4d10ae1bd5
+HEAVY_SHA256=73306984adec48e0c7f1d2c8be903d80898d182af4fc288454265b9bf711f539
 equals "helper-matches-codex-tuner" "$HEAVY_SHA256" \
   "$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$HEAVY")"
 W="$(flow_workdir)"
@@ -150,7 +150,10 @@ until bash "$HEAVY" status | grep -q "all slots free"; do sleep 0.1; done
 CC_TUNER_HEAVY_SLOTS=1 bash "$HEAVY" -- sh -c "echo D-start >> '$LOG'; sleep 2; echo D-end >> '$LOG'" &
 A=$!
 until_logged "$LOG" D-start
+T0=$(python3 -c 'import time; print(time.time())')
 kill -TERM "$A"; wait "$A" 2>/dev/null
+if python3 -c "import sys,time; sys.exit(0 if time.time() - $T0 < 4 else 1)"; then pass "interrupt-does-not-wait-for-an-ended-child"
+else fail "interrupt-does-not-wait-for-an-ended-child"; fi
 sleep 2.2
 equals "interrupt-stops-the-group" "D-start" "$(tr '\n' ' ' < "$LOG" | sed 's/ $//')"
 check  "interrupt-frees-slot" "all slots free" "$(bash "$HEAVY" status)"

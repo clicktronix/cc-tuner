@@ -235,10 +235,10 @@ def group_members(pgid):
     # Listed with ps, not probed with killpg: macOS answers ESRCH for a group whose leader has exited
     # even while other members still run.
     try:
-        out = subprocess.run(["ps", "-A", "-o", "pid=,pgid="], capture_output=True, text=True).stdout
+        out = subprocess.run(["ps", "-A", "-o", "pid=,pgid=,stat="], capture_output=True, text=True).stdout
     except OSError:
         return []
-    return [int(f[0]) for f in (line.split() for line in out.split("\n")) if len(f) == 2 and f[1] == str(pgid)]
+    return [int(f[0]) for f in (line.split() for line in out.split("\n")) if len(f) == 3 and f[1] == str(pgid) and not f[2].startswith("Z")]
 
 # Queue: one file per waiter in queue/, named <arrival number>-<pid>. The waiter holds a lock on its
 # ticket for as long as it lives, so a ticket whose lock is free belongs to a dead waiter.
