@@ -179,8 +179,8 @@ const SWEEP = 'cd "$1" || exit 0; shift; rm -f -- "$@"; find merge -type f -mmin
 const PS_ENV = { LC_ALL: 'C', TZ: 'UTC' }
 const EDITS = new Set(['Edit', 'Write', 'NotebookEdit'])
 // Commands that only read, whatever their options but the ones `readOnly` names.
-const READS = new RegExp(`^(${['ls|cat|grep|rg|find|head|tail|wc|sort|uniq|cut|tr|jq|echo|printf|pwd|true|test|\\[|which|type|date|stat|file|tree|diff|du|df|ps|basename|dirname|sleep|for|done|fi',
-  '\\S+ --version|sed -n(?!.* -|.*w )|awk(?! -i|.*>|.*system)|gh (api|\\w+ (view|list|status|diff|checks))',
+const READS = new RegExp(`^(${['ls|cat|grep|rg|find|head|tail|wc|sort|uniq|cut|tr|jq|echo|printf|pwd|true|test|\\[|which|type|date|stat|file|tree|diff|du|df|ps|basename|dirname|sleep|for|done|fi|\\[\\[|set|export|exit|:|false|wait|read|realpath|lsof|shasum',
+  '\\S+ --version|sed(?!.* -\\w*i|.* --in-place|.*w )|awk(?! -i|.*>|.*system)|gh (api|\\w+ (view|list|status|diff|checks))',
   'git (status|log|diff|show|rev-parse|rev-list|ls-files|ls-tree|ls-remote|blame|grep|describe|shortlog|reflog|merge-base|cat-file|show-ref|for-each-ref|fetch|push|remote|tag|config',
   'branch(?!.* (-[a-zA-Z]*[mM]|--move))|(worktree|stash) list|stash show)'].join('|')})(?= |$)`)
 const NO_OWNER = "no session's; they may be the user's work"
