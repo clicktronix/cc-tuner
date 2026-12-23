@@ -1,10 +1,13 @@
 ---
 description: Plan a feature or fix as an approved spec and execution plan for /cc-tuner:run. With --groom, record decisions in the existing issue.
 argument-hint: '<issue number | URL | free-text description> | --groom <issue number | URL>'
-allowed-tools: Agent, Bash, Read, Write, Edit, Glob, Grep, Skill, TaskCreate, TaskUpdate, TaskList, TaskGet, AskUserQuestion, WebFetch, WebSearch, mcp__context7, mcp__cc-tuner__peers_report
+allowed-tools: Agent, Bash, Read, Write, Edit, Glob, Grep, Skill, TaskCreate, TaskUpdate, TaskList, TaskGet, AskUserQuestion, WebFetch, WebSearch, mcp__context7, mcp__chrome-devtools, mcp__cc-tuner__peers_report
 ---
 
 # /cc-tuner:spec
+
+**Plugin root: `${CLAUDE_PLUGIN_ROOT}`.** Only this file gets the variable filled in: wherever a reference writes
+`${CLAUDE_PLUGIN_ROOT}/…` or `<plugin root>/…`, use this path.
 
 Produce the approved spec and plan that `/cc-tuner:run` can execute without reopening decisions.
 
@@ -66,8 +69,8 @@ each a literal question and the paths to look in. Decisions and the grilling sta
    base). With host `local` it is `refs/heads/<target>`.
 2. Record the commit the branch is cut from (`git rev-parse <that ref>`): section 6 needs the commit, since the ref
    can move.
-3. Create the task branch before grilling, which may write `GLOSSARY.md` or ADRs. If branch creation is reserved, stay
-   in the designated checkout. On an existing branch, confirm that it belongs to the task and that its PR is not
+3. Create the task branch before research and grilling, which write files. If branch creation is reserved, stay in the
+   designated checkout. On an existing branch, confirm that it belongs to the task and that its PR is not
    already merged.
 4. Take the commit message format from [sdlc.md](../run/references/sdlc.md#commit-conventions).
 
@@ -100,9 +103,10 @@ first question.
 existing seam first, as few as possible) and the modules added or whose interface moves. Take current dependency
 documentation from Context7.
 
-The task is ready when only a spike's facts are open and the template's sections can be filled without a `TBD`, an "as appropriate", an unknown test command or an unstated expected failure. When
-only building something can supply a missing fact, make the first slice a **spike** that delivers it, and let the
-other slices depend on it. The spec records what the spike must establish.
+The task is ready when only a spike's facts are open and the template's sections can be filled without a `TBD`, an "as
+appropriate", an unknown test command or an unstated expected failure. When only building something can supply a
+missing fact, make the first slice a **spike** that delivers it, and let the other slices depend on it. The spec records
+what the spike must establish.
 
 ## 4. Define acceptance and delivery shape
 
@@ -131,10 +135,11 @@ describes.
 - `ci:` — choose the mode by [the CI policy](../run/references/local-ci.md).
 - `review:` — run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/companion.sh" review` and use what it prints. For
   `setup:<state>`, the user either runs `/cc-tuner:setup install companions`, after which you rerun it, or opts out
-  for this spec with a reason. Settle the value before the approval.
+  for this spec with a reason. On `setup:unknown`, use `codex` when `cc-codex-triage:review` is in your skill list.
+  Settle the value before the approval.
 - `tracker:` — set `tracker:` from `docs/agents/issue-tracker.md`, or `none` when the user chose to continue without
   it. Create or update no issue before the approval.
-- `auto_ready: yes` — needs a defined PR, MR or branch per repository, a complete Definition of Ready, `ci`,
+- `auto_ready: yes` — needs a branch and target per repository, a complete Definition of Ready, `ci`,
   `target_test` and `full_test`, and a replacement or waiver for every `[eyes]` item.
 
 **Blind spots, before the approval.** Run this pass once the whole draft is written. Skip it only for a mechanical or
@@ -149,8 +154,8 @@ documentation-only change, and say so; one changed file is not a reason to skip.
 
 Turn the contract into **tracer-bullet slices**. Each is a narrow, independently verifiable path through every layer
 it touches, sized for one fresh context window; a schema layer or a list of files is not a slice. Name its owned
-paths, deciding check, observable delivery and the slices it waits for. Mark it `Model: opus — <case>` when
-[placement.md](../run/references/placement.md#agent-selection) puts its work on Opus.
+paths, deciding check, observable delivery and the slices it waits for. Add the line `Model: opus — <case>`
+under `Delivers:` when [placement.md](../run/references/placement.md#agent-selection) puts its work on Opus.
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-lint.sh" --help` gives the Owned paths syntax.
 
 A wide mechanical change that cannot stay green slice by slice goes **expand → migrate → contract**: add the new form
@@ -173,12 +178,17 @@ is offline, note the pending action in the spec and continue.
   file's absolute path in the spec's Definition of Ready, on its Delivery line.
 - `other` — as the tracker file describes.
 
-Then write the spec to `<spec dir>/YYYY-MM-DD-<slug>.md` and the plan, filled from
-`${CLAUDE_SKILL_DIR}/plan-template.md`, to the path `create` prints. Check both:
+Then get both paths:
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-path.sh" spec-dir   # the spec dir
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-path.sh" create     # the plan path, used literally
+```
+
+Write the spec to `<spec dir>/YYYY-MM-DD-<slug>.md` and the plan from `${CLAUDE_SKILL_DIR}/plan-template.md`, then
+check both:
+
+```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/spec-lint.py" design <the approved spec path> --base <the commit of section 2>
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-lint.sh" check <the printed plan path> \
   --spec <the approved spec path> --branch "$(git branch --show-current)" --local-only
@@ -191,17 +201,9 @@ Preserve unrelated WIP.
 
 ## 7. Publish and hand off
 
-With native task tools, publish the visible plan before any implementation edit:
-
-1. `TaskCreate` once per slice, in number order, named as [`/run`'s task list](../run/SKILL.md#before-starting)
-   says; include delivery and acceptance criteria.
-2. `TaskCreate` three more, as a **chain**: **verify the feature**, blocked by every slice; **review the candidate**,
-   blocked by verify; **deliver**, blocked by review.
-3. `TaskUpdate` with `addBlockedBy` once per dependency edge.
-4. `TaskList` and verify that every edge matches the saved plan.
-
-Without the tools, say once that the visible list is lost and that `/cc-tuner:setup install task-tools` enables it,
-then continue.
+Before any implementation edit, publish the task list as [`/run`](../run/SKILL.md#before-starting) describes, then check
+every edge against the plan with `TaskList`. Without native task tools, say once that
+`/cc-tuner:setup install task-tools` enables them, then continue.
 
 Move the cards of the issue and its parent epic as [board.md](../run/references/board.md) says for an approved spec,
 with the Priority approved in section 6. Report failed moves.

@@ -162,18 +162,9 @@ need "spec-validates-the-plan"      'plan-lint.sh" check' "$SPEC"
 need "spec-lints-the-design-record" 'spec-lint.py" design' "$SPEC"
 need "spec-hands-off-to-run"        '/cc-tuner:run docs/PLANS' "$SPEC"
 
-# This checks the published instruction's order, not whether a model followed it. A lone
-# `addBlockedBy` phrase used to report the whole two-pass contract as PASS.
-task_create_line="$(grep -nF '`TaskCreate` once per slice' "$SPEC" | head -1 | cut -d: -f1)"
-task_edges_line="$(grep -nF '`TaskUpdate` with `addBlockedBy`' "$SPEC" | head -1 | cut -d: -f1)"
-task_list_line="$(grep -nF '`TaskList` and verify' "$SPEC" | head -1 | cut -d: -f1)"
-if [ -n "$task_create_line" ] && [ -n "$task_edges_line" ] && [ -n "$task_list_line" ] \
-   && [ "$task_create_line" -lt "$task_edges_line" ] && [ "$task_edges_line" -lt "$task_list_line" ]; then
-  echo "PASS spec-instructs-two-pass-publication"
-else
-  echo "FAIL spec-instructs-two-pass-publication (create=$task_create_line edges=$task_edges_line list=$task_list_line)"
-  fails=1
-fi
+# /run owns the task list: tasks first, then their edges. /spec publishes the same list and checks the edges.
+need "run-instructs-two-pass-publication" '`TaskCreate`, then set edges with `TaskUpdate addBlockedBy`' "$RUN"
+need "spec-publishes-the-run-task-list" '(../run/SKILL.md#before-starting)' "$SPEC"
 # The task tools are opt-in from Claude Code 2.1.233 on current models, and nothing the plugin ships
 # can turn them on. Three eval sessions published no visible plan while their operator watched for
 # one, so the skill has to name what is lost rather than mention it in passing.
