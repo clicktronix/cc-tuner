@@ -194,6 +194,7 @@ else
 fi
 need "deep-review-architecture" '**Architecture and systemic effects**' "$DEEP_REVIEW"
 need "deep-review-exact-verdict" 'APPROVE <candidate SHA>' "$DEEP_REVIEW"
+need "deep-review-names-the-gap" '`not covered: <lenses/paths>`' "$DEEP_REVIEW"
 # 26 to 43 lenses ran against a stated 18, and the cost line asked for "current rates" the agent does
 # not have. The limit and the printed line are what a user sees before paying.
 need "deep-review-lens-limit"         '**The limit is 19 lenses**' "$DEEP_REVIEW"

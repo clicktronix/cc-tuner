@@ -1,18 +1,19 @@
 ---
 name: deep-review
-description: Reviews a clean, committed candidate exhaustively through independent read-only lenses. Use for large, cross-boundary, or sensitive changes that /cc-tuner:run selects; do not use for an ordinary small task.
+description: Reviews a clean, committed candidate exhaustively through independent read-only lenses. Use for large, cross-boundary, or sensitive changes that /cc-tuner:delivery selects; do not use for an ordinary small task.
+allowed-tools: Agent, Bash, Read, Write, Glob, Grep, AskUserQuestion
 ---
 
 # Deep Review
 
-Review one immutable candidate. Return evidence and findings to `/run`. The spec's `review:`
-field names the owner of the final verdict.
+Review one immutable candidate and return evidence and findings to the caller, who owns the final verdict, the
+fixes and the target.
 
 ## Inputs and packet
 
 Require candidate SHA, base commit/target ref, and the committed spec when one exists. Resolve refs
-to literal SHAs; refuse dirty/mismatched candidates and unresolved/unrelated bases. An advanced target
-returns to run for synchronization. Read the spec, acceptance, rules, architecture and verification
+to literal SHAs; refuse dirty/mismatched candidates and unresolved/unrelated bases. Review the pinned
+candidate even when the target has advanced. Read the spec, acceptance, rules, architecture and verification
 evidence for this candidate; green CI and another review's summary do not prove correctness.
 
 Before dispatch, prepare the full diff and changed-file list once in scratch space outside the
@@ -56,19 +57,20 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" <base-sha> <candidate-sha> -
 
 ## Dispatch and coverage
 
-Use one `cc-tuner:deep-review-lens` per applicable lens/packet. Its definition supplies `effort: high`
-and only Read, Grep and Glob: no shell, edits or Agent tool; there is no unrestricted fallback. Its
-model is `sonnet` by default. Dispatch Architecture, Security and Blind spots with `model: "opus"`,
-at `effort: high`: they reason about what the diff does not show, where Sonnet misses
-most. Dispatch any other lens on Opus when its packet is one of the Opus cases in `/run`'s placement
-reference (performance by measurement, concurrency or data integrity, a cross-module invariant).
-Use high effort for every deep-review lens, including Opus overrides.
+Use one read-only `cc-tuner:deep-review-lens` per lens and packet, with no unrestricted fallback. Every lens runs at
+`effort: high`:
 
-When work continues in the checkout while they read, give them a detached worktree at the candidate. Each brief names literal base/candidate, spec, what the user waived or ruled out
-(a CI that is off, backwards compatibility, an accepted risk), applicable rules (found by following the agent-rules
-block in the root instruction file), lens, the diff/list/toolchain files
-and the finding format. The lens reads changed code and relevant callers/tests/dependencies beyond
-its owned paths; commands needed to settle a finding go to the orchestrator for a separate probe.
+- Architecture, Security and Blind spots with `model: "opus"`;
+- any other lens on Sonnet, or on Opus when its packet is one of the Opus cases in
+  [placement](../run/references/placement.md#agent-selection). A sensitive surface alone is not one here: the
+  Security lens covers it.
+
+When work continues in the checkout while they read, give them a detached worktree at the candidate. Each brief names:
+
+- the literal base and candidate, the spec, the lens and the finding format;
+- what the user waived or ruled out (a CI that is off, backwards compatibility, an accepted risk);
+- the rule files found the way `${CLAUDE_PLUGIN_ROOT}/assets/agent-rules/instruction.md` says;
+- the diff, list and toolchain files.
 
 Run these lenses independently:
 
@@ -89,11 +91,14 @@ Run these lenses independently:
 In single mode all seven read the full packet. In sharded mode, Correctness, Standards, Security and
 Tests run per shard; Specification, Architecture and Blind spots each read the whole candidate. The
 total is `shards × 4 + 3`, calculated from the accepted result. **The limit is 19 lenses** (the
-default four-shard cap). When the accepted total exceeds it, ask with `AskUserQuestion` before dispatching:
-the total, how many run on Opus and Sonnet, and the line below, with three options — run all of
-them; cut to the limit, which makes the result `INCOMPLETE` naming the unread lenses and paths; or
-re-shard with larger `--files`/`--lines` so fewer shards fit, asking again if the new total still
-exceeds it. A limit the user raised earlier in this conversation counts as that answer.
+default four-shard cap). When the accepted total exceeds it, ask with `AskUserQuestion` before dispatching, with the
+total by model and three options:
+
+- run all of them;
+- re-shard with larger `--files`/`--lines`, asking again if the new total still exceeds the limit;
+- cut to the limit and report the rest as `not covered`.
+
+A limit the user raised earlier in this conversation counts as that answer. Under `--auto` do not ask: re-shard, then cut.
 
 Before dispatch, print one line and keep it in the review summary:
 
@@ -102,10 +107,8 @@ deep-review: <n> lenses (<k> opus, <m> sonnet) × effort high, <concurrency> at 
 ```
 
 Dispatch independent readers together within available host slots; queue remaining jobs in bounded
-batches. They never cut their own shards or delegate. The orchestrator aggregates all returns. A timeout,
-tool failure, unread artifact or missing lens is incomplete coverage, never approval: redispatch that
-lens once; if it still cannot complete, or the host does not offer the lens type, the result is
-`INCOMPLETE` for the named lenses and paths (below).
+batches. They never cut their own shards or delegate. A timeout, tool failure, unread artifact or missing lens is
+incomplete coverage, never approval: redispatch that lens once, then report it as `not covered`.
 
 ## Verdict
 
@@ -123,9 +126,12 @@ with concrete future cost. Blind spots findings are P3 or questions for the orch
 gap in what was asked for is a decision for the user, not a defect of the candidate; the orchestrator
 carries them to the user with the summary.
 
-Return `REQUEST_CHANGES <candidate SHA>` for any validated P0–P2. Return `APPROVE <candidate SHA>`
-only with complete coverage and no blockers. Return `INCOMPLETE <candidate SHA>` naming the missing
-lenses/paths when coverage is partial and no blocker is validated; `/run` passes the gap to the verdict owner. List P3 findings in the review summary on the PR; they do not move the candidate, and an issue is
-filed only for independent future work. Do not create an additional approval loop: run owns fixes,
-evidence reuse and delivery. After any change this result is stale; only an explicit new
-exhaustive-review request restarts the whole advisory pass.
+Return one of:
+
+- `REQUEST_CHANGES <candidate SHA>`: any validated P0–P2;
+- `INCOMPLETE <candidate SHA>`: no blocker, partial coverage;
+- `APPROVE <candidate SHA>`: no blocker, complete coverage.
+
+Whatever the result, add `not covered: <lenses/paths>` when coverage is partial. List P3 findings in the summary; they
+do not move the candidate. The result covers this SHA only. After a change the caller re-checks what the change
+affects; only an explicit request repeats the whole pass.
