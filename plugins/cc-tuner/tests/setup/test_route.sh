@@ -6,6 +6,7 @@
 # that the test agrees with itself. Hand-built files appear only for states the producer refuses to
 # make (a malformed block, CRLF line endings, the legacy header).
 set -u
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PLUGIN="$(cd "$HERE/../.." && pwd)"
 ROUTE="$PLUGIN/scripts/setup/route.sh"

@@ -10,6 +10,7 @@
 # gh and glab keep. The gh and glab stubs log every call to $CALLS, which is how "doctor passed the
 # remote's host to the CLI" and "doctor never asked the network which host this is" are asserted.
 set -u
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 DOCTOR="$(cd "$(dirname "$0")/../../scripts/setup" && pwd)/doctor.sh"
 fails=0
 
@@ -1082,7 +1083,7 @@ check  "triage-installed-config-error-review" "review: none:codex-config-error" 
 rm -rf "$T"
 
 # --- leftover task-flow rule, checkout behind origin ---
-gitc() { git -C "$R" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+gitc() { git -C "$R" -c user.name=t -c user.email=t@t "$@"; }
 fx_commit() { # fx_commit <file>...: a commit whose .claude/rules holds exactly these files
   rm -rf "$R/.claude"; mkdir -p "$R/.claude/rules"
   for f in "$@"; do printf 'x\n' > "$R/.claude/rules/$f"; done

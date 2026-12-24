@@ -6,6 +6,7 @@
 # hand-wrote installed_plugins.json, because that is what the script parsed; nothing does that any
 # more, and a test that kept doing it would be exercising a route the product no longer has.
 set -u
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 S="$HERE/../../scripts/setup/prereq-check.sh"

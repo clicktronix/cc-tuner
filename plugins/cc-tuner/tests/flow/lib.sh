@@ -13,6 +13,9 @@
 # bash 3.2: no associative arrays, no mapfile.
 set -u
 
+# No developer's git configuration (signing, hooks) in any case.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
 FLOW_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FLOW_FIXTURES="$FLOW_LIB_DIR/fixtures"
 FLOW_PLUGIN="$(cd "$FLOW_LIB_DIR/../.." && pwd)"
