@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.32.0](https://github.com/clicktronix/cc-tuner/compare/v0.31.2...v0.32.0) (2026-12-24)
+
+
+### Features
+
+* **delivery:** add a delivery stage for any pull request and shorten the skills ([#109](https://github.com/clicktronix/cc-tuner/issues/109)) ([86aff2b](https://github.com/clicktronix/cc-tuner/commit/86aff2ba0514ea6cbb9a609f8cc3282f5c8011e3))
+
 ## [0.31.2](https://github.com/clicktronix/cc-tuner/compare/v0.31.1...v0.31.2) (2026-12-16)
 
 
