@@ -66,11 +66,11 @@ TAB="$(printf '\t')"
 table() {
   printf '%s\t%s\t%s\t%s\t%s\n' \
     'mattpocock-skills@mattpocock' 'mattpocock' 'mattpocock/skills' \
-    'grilling + domain-modeling + codebase-design in /cc-tuner:spec; pr, code-review + diagnosing-bugs in /cc-tuner:run' \
+    'grilling + domain-modeling + codebase-design in /cc-tuner:spec; pr, code-review + diagnosing-bugs in /cc-tuner:delivery' \
     'mattpocock-skills@claude-plugins-official'
   printf '%s\t%s\t%s\t%s\t%s\n' \
     'cc-codex-triage@cc-codex-triage' 'cc-codex-triage' 'clicktronix/cc-codex-triage' \
-    'required-review gate in /cc-tuner:run' \
+    'required-review gate in /cc-tuner:delivery' \
     ''
 }
 
@@ -235,7 +235,7 @@ required_skills() {
       'grilling|/spec grilling pass' \
       'domain-modeling|/spec vocabulary pass' \
       'codebase-design|/spec design step' \
-      'code-review|the review layer /cc-tuner:run requires' \
+      'code-review|the review layer /cc-tuner:delivery requires' \
       'diagnosing-bugs|the fix-the-class step of delivery' ;;
   esac
 }

@@ -101,9 +101,9 @@ elif [ "$CT_REVIEW" != codex ]; then
     show update "$(update_of)" >&2
   else
     if [ "$ST" = disabled ]; then
-      echo "MISSING: cc-codex-triage is installed but disabled for this repo (the required-review gate in /cc-tuner:run; codex is logged in)" >&2
+      echo "MISSING: cc-codex-triage is installed but disabled for this repo (the required-review gate in /cc-tuner:delivery; codex is logged in)" >&2
     else
-      echo "MISSING: cc-codex-triage (the required-review gate in /cc-tuner:run; codex is logged in)" >&2
+      echo "MISSING: cc-codex-triage (the required-review gate in /cc-tuner:delivery; codex is logged in)" >&2
     fi
     fix_line "$CT"
   fi

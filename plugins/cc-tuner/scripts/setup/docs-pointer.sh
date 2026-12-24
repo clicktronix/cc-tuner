@@ -7,7 +7,6 @@
 # down to nothing: `./` is ., `/` stays /.
 # Prints the value, or nothing when no pointer is set; exit 0. A local file that exists but cannot be
 # read exits 2, so a caller does not mistake it for "no pointer".
-# doctor.sh reports on it; plan-path.sh spec-dir takes its first component when that is docs or wiki.
 root="${1:-.}"
 f="$root/.claude/rules/sdlc.local.md"
 # A dangling symlink is a file that cannot be read, not an absent one.

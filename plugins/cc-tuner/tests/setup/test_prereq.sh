@@ -103,7 +103,7 @@ M="$(matt_root matt)"; C="$(codex_root codex)"
 OUT="$(run_with "$(rows "$M" "$C")")"
 case "$OUT" in *"prereqs OK"*) pass "all-present" ;; *) fail "all-present ($OUT)" ;; esac
 case "$OUT" in *NOTE:*) fail "current-companion-has-no-note ($OUT)" ;; *) pass "current-companion-has-no-note" ;; esac
-# A cc-codex-triage without the review contract /cc-tuner:run calls is a blocker with the update commands,
+# A cc-codex-triage without the review contract /cc-tuner:delivery calls is a blocker with the update commands,
 # not a note about a fallback the flow no longer has.
 OUT="$(run_with "$(rows "$(matt_root matt-old)" "$(codex_root codex-old old)")")"; rc=$?
 [ "$rc" -eq 1 ] && pass "old-companion-rc1" || fail "old-companion-rc1 (rc=$rc)"
