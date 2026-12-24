@@ -211,7 +211,8 @@ git -C <checkout> restore --source=refs/cc-tuner/saved/<id> -- <file>
 ```
 
 A removed worktree comes back with `git worktree add`, a dropped stash entry with `git stash apply`; the note has the command.
-One save takes every tracked change and then the untracked files that fit in 5000 files and 200 MB; the note names the rest.
+One save takes every tracked change and then the untracked files that fit in 5000 files and 200 MB. When git cannot read
+one, only the tracked changes go in. The note names what was left out.
 The same content keeps its ref for a day. A new save deletes refs older than 14 days and keeps, of the others, those a note
 named in the last day, the newest 50 it named, and the newest 10 it did not (`-own`). List them with
 `git for-each-ref refs/cc-tuner/saved`.
@@ -221,8 +222,8 @@ Stops:
 - Next to a peer that wrote in the same checkout in the last two hours: a branch switch, `rebase`, `merge`, `pull`,
   `reset --keep`, and a discard or a stash of a changed file that peer edited. A git command that names plain paths puts only
   those at stake; one without paths, or with a pattern, every changed file.
-- What cannot be saved: ignored files that `clean -x`, `clean -X` or `stash -a` takes, a file over the limit that `clean` or
-  `rm` may take, a save that failed. Ignored names that an install, a build or a tool brings back do not count, such as
+- What cannot be saved: ignored files that `clean -x`, `clean -X` or `stash -a` takes, an untracked file left out of the save
+  that `clean` or `rm` may take, a save that failed. Ignored names that an install, a build or a tool brings back do not count, such as
   `node_modules`, `vendor`, `dist`, `*.log` or a cache. `rm` and `worktree remove` stop only for ignored settings (`.env*`,
   `*.local`, `*.local.*`), keys, certificates and databases that no other worktree has with the same bytes at the same path.
 - Removing a repository or its `.git` with uncommitted changes, commits on no remote or a stash, unless this session made it.
@@ -293,6 +294,7 @@ Known limits:
   is gone and git collects garbage.
 - `git log --all` and tools that list every ref show the saved commits. The refs are local: only
   `git push --mirror` or a refspec that names them sends them.
+- Ignored files are judged by the rules in force before the command: `clean` after a step that moves HEAD can delete them unsaved.
 - The files are read before the command starts. What an earlier part of the same command writes is not in the
   save.
 - Only the commands listed above are read: what `>`, `mv`, `cp`, `sed -i`, `find -delete` or a script overwrites or deletes is

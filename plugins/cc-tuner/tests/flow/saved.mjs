@@ -557,7 +557,7 @@ test('stop: next to a live writer, for the files its record names, and with the 
     await s.start()
     await peer.edit('src/b.txt', 'peer\n')
     await s.edit('a.txt', 'mine\n')
-    put(top + '/src/new', 'x\n')
+    await peer.edit('src/new', 'x\n')
     const v = await s.bash(c)
     is(c, [v.decision, refsOf(top), text(top + '/src/b.txt')], ['stop', [], 'peer\n'])
     has(c, v.reason, 'pid ' + peer.pid, 'CC_TUNER_ACK=')
@@ -786,6 +786,51 @@ test('stop: a repository made just before the session is not the session\'s', as
 })
 
 // --- 3. stashes ---------------------------------------------------------------------------------------------------------
+test('left out: said again when another file is, and what git cannot read stops only what takes it', async () => {
+  const big = p => { fs.closeSync(fs.openSync(p, 'w')); fs.truncateSync(p, 201 * 1048576) }
+  const m = new Machine()
+  const top = m.repo({ 'a.txt': 'a\n', 'src/b.txt': 'b\n' })
+  put(top + '/a.txt', 'user\n')
+  const s = m.session('me', top)
+  has('the change', (await s.judge('git reset --hard')).reason, 'a.txt')
+  big(top + '/model.bin')
+  has('a file over the limit', (await s.judge('git reset --hard other')).reason, 'Not saved in ' + top + ': model.bin')
+  is('once', (await s.judge('git reset --hard other')).decision, 'allow')
+  put(top + '/tmp/x', 'x')
+  is('a clean elsewhere', [(await s.judge('git clean -fd tmp')).decision, (await s.judge('git clean -fdX')).decision, (await s.judge('git clean -fd')).decision], ['note', 'allow', 'stop'])
+  const n = new Machine()
+  const r = n.repo({ 'a.txt': 'a\n', '.gitattributes': '*.x filter=bad\n' })
+  must(r, 'git config filter.bad.clean false && git config filter.bad.required true')
+  put(r + '/a.txt', 'user\n'); put(r + '/n.x', 'user\n')
+  const t = n.session('me', r)
+  const v = await t.judge('git reset --hard')
+  is('the tracked change is saved', [v.decision, must(r, 'git show ' + refOf(v) + ':a.txt')], ['note', 'user'])
+  has('the other is named', v.reason, 'Not saved in ' + r + ': n.x')
+  for (const c of ['git clean -fd', 'rm n.x']) is(c, (await t.judge(c)).decision, 'stop')
+})
+
+test('stop: next to a live writer a clean puts only untracked files at stake', async () => {
+  const m = new Machine()
+  const top = m.repo({ 'a.txt': 'a\n', 'src/b.txt': 'b\n' })
+  const [s, peer] = [m.session('me', top), m.session('peer', top)]
+  await peer.edit('src/b.txt', 'peer\n'); await peer.edit('src/new', 'peer\n')
+  put(top + '/tmp/x', 'x')
+  for (const [c, stops] of [['git clean -fd tmp', false], ['git clean -fdX', false], ['git clean -fd', true], ['git clean -fd src', true], ['git clean -fd "t*"', true]]) is(c, (await s.judge(c)).decision === 'stop', stops)
+})
+
+test('saved: a submodule that goes comes back whole', async () => {
+  const m = new Machine()
+  const sub = m.repo({ x: 'one\n', y: 'y\n' }, 'sub')
+  const top = m.repo()
+  must(top, 'git -c protocol.file.allow=always submodule add -q ' + sub + ' "lib/s m" && git commit -qm sm')
+  put(top + '/lib/s m/x', 'user\n'); put(top + '/lib/s m/new', 'user\n')
+  const was = disk(top + '/lib/s m')
+  const v = await m.session('me', top).bash('rm -rf "lib/s m"')
+  is('it went', [v.decision, fs.existsSync(top + '/lib/s m')], ['note', false])
+  const r = sh('/', backOf(v), SHELLS.at(-1))
+  is('undone' + (r.code === 0 ? '' : ' ' + r.out), disk(top + '/lib/s m'), was)
+})
+
 test('stash: a push loses nothing, so it is neither saved nor named', async () => {
   const m = new Machine()
   const top = m.repo()
@@ -956,6 +1001,9 @@ test('without a process list a discard is saved and runs, and what cannot be sav
   m.noPs = true
   const v = await s.bash('git reset --hard')
   is('runs', [v.decision, v.inactive, must(top, 'git show ' + refsOf(top)[0] + ':a.txt')], ['note', 'could not read the process list', 'user'])
+  put(top + '/a.txt', 'again\n')
+  await s.bash('git stash && git stash drop')
+  is('a stash the call drops', refsOf(top).map(r => must(top, 'git show ' + r + ':a.txt')).includes('again'), true)
   is('ignored files', (await s.judge('git clean -fdx')).decision, 'stop')
   is('with its ack', [(await s.acked('git clean -fdx')).decision, text(top + '/.env')], ['allow', undefined])
   is('a process', (await s.judge('kill 4242')).decision, 'stop')
