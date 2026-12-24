@@ -231,10 +231,11 @@ Stops:
 
 - Next to a peer that wrote in the same checkout in the last two hours: a branch switch, `rebase`, `merge`,
   `pull`, `reset --keep`, and a step that takes changed files this session did not edit.
-- What cannot be saved: ignored files that `clean -x`, `clean -X`, `stash -a`, `rm` or `worktree remove` would take (the stop
-  names them), more than 5000 files or 200 MB in one save, or a save that failed. Ignored
+- What cannot be saved: ignored files that `clean -x`, `clean -X` or `stash -a` would take (the stop names them),
+  more than 5000 files or 200 MB in one save, or a save that failed. Ignored
   names that an install, a build, a tool or the system brings back do not count, such as `node_modules`, `dist`,
-  `.DS_Store`, `*.log` or a cache. Nor does a removed one with the same bytes at the same path of another worktree.
+  `.DS_Store`, `*.log` or a cache. `rm` and `worktree remove` stop only for ignored settings (`.env*`,
+  `*.local`, `*.local.*`), keys, certificates and databases that no other worktree has with the same bytes at the same path.
 - `rm -r` of a repository or of its `.git` with uncommitted changes, commits on no remote or a stash. A repository made after this
   session started is the session's own and goes without a stop.
 - A discard that recurses into submodules, which the guard does not inspect.
@@ -299,7 +300,8 @@ Known limits:
 - Saves cost disk and time. They are stored compressed like any git object: source text takes about a third of its size,
   200 MB that does not compress took 200 MB, for each save that is kept, until the refs go and git
   collects garbage. On a busy laptop 5000 small files took 5 to 9 s and 200 MB 2 to 18 s.
-- A save holds changed and untracked files. It does not hold ignored files, changes inside submodules, files marked `assume-unchanged` or `skip-worktree`, a merge or rebase in progress,
+- A save holds changed and untracked files. It does not hold ignored files, and a removal takes those it does not stop for without a word.
+  Nor does it hold changes inside submodules, files marked `assume-unchanged` or `skip-worktree`, a merge or rebase in progress,
   or commits that were never pushed.
 - Files go through the repository's own filters, as in a stash: a file whose `clean` filter or line-ending rule
   loses something comes back as git stores it.

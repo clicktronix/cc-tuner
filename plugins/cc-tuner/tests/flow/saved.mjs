@@ -672,22 +672,22 @@ test('stop: a repository that goes with a commit or a stash only it has, its .gi
   is('acked', [(await s.acked('rm -rf ../r')).decision, fs.existsSync(top)], ['allow', false])
 })
 
-test('stop: ignored files a removal takes, unless another worktree has the same bytes', async () => {
+test('stop: ignored files a removal takes and nothing makes again, unless another worktree has the same bytes', async () => {
   const m = new Machine()
   const top = m.repo({ 'a.txt': 'a\n', 'app/x': 'x\n', '.gitignore': '.env\nprivate\nnode_modules\n.worktrees\n' })
   must(top, 'git worktree add -q ../w -b w && git worktree add -q ../v -b v && git worktree add -q .worktrees/n -b n')
   const [w, v] = [m.dir + '/w', m.dir + '/v']
-  put(w + '/.env', 'K=1\n'); put(w + '/app/.env', 'K=2\n'); put(w + '/private/d/k', 'k'); put(w + '/node_modules/x', 'x')
+  put(w + '/.env', 'K=1\n'); put(w + '/app/.env', 'K=2\n'); put(w + '/private/d/k.pem', 'k'); put(w + '/node_modules/x', 'x'); put(w + '/private/node_modules/ca.pem', 'x'); put(w + '/private/notes', 'x')
   const s = m.session('me', top)
   for (const c of ['git worktree remove ../w', 'git worktree remove --force ../w', 'rm -rf ../w', 'rm -rf ../w/app', 'rm ../w/.env', 'rm -rf ../w/private', 'rm -rf ../w/private/d', 'cd "$D" && git worktree remove ../w', 'cd "$D" && rm -rf ../w']) {
     const x = await s.judge(c)
     if (c.startsWith('cd')) has(c, x.reason, 'would take ignored files of ' + w)
     else { is(c, x.decision, 'stop'); has(c, x.reason, 'ignored files', 'CC_TUNER_ACK=') }
   }
-  for (const c of ['rm -rf ../w/node_modules', 'rm -rf ../w/node_modules/x', 'rm ../w/private', 'rm -f ../w/private/none', 'git worktree remove .worktrees/n', 'rm -rf .worktrees/n', 'rm -rf .worktrees']) is(c, (await s.judge(c)).decision, 'allow')
+  for (const c of ['rm -rf ../w/node_modules', 'rm -rf ../w/node_modules/x', 'rm ../w/private', 'rm -rf ../w/private/node_modules', 'rm -rf ../w/private/notes', 'rm -f ../w/private/none', 'git worktree remove .worktrees/n', 'rm -rf .worktrees/n', 'rm -rf .worktrees']) is(c, (await s.judge(c)).decision, 'allow')
   put(top + '/.worktrees/n/a.txt', 'user\n')
   has('a worktree in an ignored directory is judged as one', (await s.judge('rm -rf .worktrees')).reason, 'worktree add -f --detach')
-  put(v + '/.env', 'K=1\n'); put(v + '/app/.env', 'K=2\n'); put(v + '/private/d/k', 'k')
+  put(v + '/.env', 'K=1\n'); put(v + '/app/.env', 'K=2\n'); put(v + '/private/d/k.pem', 'k')
   for (const c of ['git worktree remove ../w', 'rm -rf ../w', 'rm -rf ../w/app', 'rm ../w/.env', 'rm -rf ../w/private/d']) is(c + ' with a copy', (await s.judge(c)).decision, 'allow')
   for (const c of ['rm -rf ../w ../v', 'git worktree remove ../w && git worktree remove ../v', 'rm ../w/.env ../v/.env', 'cd "$D" && rm -rf ../w ../v']) has(c, (await s.judge(c)).reason, 'ignored files')
   put(v + '/.env', 'K=9\n')
@@ -697,6 +697,27 @@ test('stop: ignored files a removal takes, unless another worktree has the same 
   fs.rmSync(top + '/.env', { force: true }); fs.rmSync(v + '/.env'); put(v + '/.env', 'K=1\n')
   fs.rmSync(w + '/.env'); fs.symlinkSync(v + '/.env', w + '/.env')
   is('a link is, to the file it leads to', (await s.bash('git worktree remove ../w')).decision + fs.existsSync(w), 'allowfalse')
+})
+
+test('an ignored file a tool makes again goes with its worktree, one with settings, a key or a database stops it', async () => {
+  const m = new Machine()
+  const top = m.repo({ a: 'a\n', '.gitignore': '.tmp\nnext-env.d.ts\ntest-results\n*.local\n.env*\n*.local.*\n*.key\nid_rsa\n*.sqlite3\n*.db\n' })
+  must(top, 'git worktree add -q ../w -b w')
+  const w = m.dir + '/w'
+  put(w + '/.tmp/x', 'x'); put(w + '/next-env.d.ts', 'x'); put(w + '/test-results/r.xml', 'x')
+  const s = m.session('me', top)
+  const both = async () => [(await s.judge('git worktree remove ../w')).decision, (await s.judge('rm -rf ../w')).decision]
+  is('made again', await both(), ['allow', 'allow'])
+  for (const f of ['.env', '.env.local', 'app/.env.production', 'x.local', '.claude/settings.local.json', 'tls.key', 'id_rsa', 'dev.sqlite3', '.tmp/dev.db']) {
+    put(w + '/' + f, 'mine')
+    is(f, await both(), ['stop', 'stop'])
+    has(f, (await s.judge('rm -rf ../w')).reason, 'ignored files of ' + w + ', which are not saved: ' + f)
+    put(top + '/' + f, 'mine')
+    is(f + ' as in the main checkout', await both(), ['allow', 'allow'])
+    fs.rmSync(w + '/' + f)
+  }
+  is('clean -x stops for any', (await s.judge('git clean -fdx', w)).decision, 'stop')
+  is('it goes', [(await s.bash('git worktree remove ../w')).decision, fs.existsSync(w)], ['allow', false])
 })
 
 test('stop: a decision stands when the session\'s record cannot be written', async () => {

@@ -188,11 +188,11 @@ const RENEW = 'd="$1"; ' + LOCKED + HELD + ' && printf %s "$3" > "$d/holder.json
 const RELEASE = 'd="$1"; ' + LOCKED + HELD + ' && rm -rf "$d" || exit 1'
 const CHECK = 'd="$1"; ' + LOCKED + HELD + ' || exit 1'
 const SWEEP = 'cd "$1" || exit 0; shift; rm -f -- "$@"; find . -maxdepth 1 \\( -name merge -o -name ".objects.*" \\) -mmin +60 -exec rm -rf {} + 2>/dev/null; exit 0'
-// Whether every file at `$2` of the checkout `$1` has its bytes at the same path of another worktree (`$3`, one per line) and so is not lost:
-// prints nothing then. A path there that is a link to the file itself is no copy. The rest is what `find` leaves out.
+// Prints the files at `$2` of the checkout `$1` that no other worktree (`$3`, one per line) has with the same bytes at the same path. A path
+// there that is a link to the file itself is no copy. The rest says which files `find` looks at.
 const ELSEWHERE = `cd "$1" || exit 1; f="./$2"; export OTHERS="$3"; shift 3; [ -e "$f" ] || [ -L "$f" ] || exit 0
-find "$f" "$@" ! -type d ! -name .DS_Store -exec sh -c 'IFS="
-"; set -f; for f do for o in $OTHERS; do cmp -s "$f" "$o/$f" && { [ -L "$f" ] || ! [ "$f" -ef "$o/$f" ]; } && continue 2; done; echo lost; exit; done' sh {} +`
+find "$f" "$@" ! -type d -exec sh -c 'IFS="
+"; set -f; for f do for o in $OTHERS; do cmp -s "$f" "$o/$f" && { [ -L "$f" ] || ! [ "$f" -ef "$o/$f" ]; } && continue 2; done; printf "%s\\0" "$f"; done' sh {} +`
 const PS_ENV = { LC_ALL: 'C', TZ: 'UTC' }
 const EDITS = new Set(['Edit', 'Write', 'NotebookEdit'])
 // Commands that only read, whatever their options but the ones `readOnly` names.
@@ -278,6 +278,8 @@ const KINDS = {
 type Kinds = keyof typeof KINDS
 // The ignored names an install, a build, a tool or the system brings back.
 const REBUILT = /(^|\/)(node_modules|\.venv|venv|__pycache__|dist|build|out|target|coverage|\.next|\.nuxt|\.svelte-kit|\.turbo|\.gradle|\.DS_Store|[^/]*(\.log|\.pyc|\.tsbuildinfo|cache))\/?$/
+// The ignored names a removal stops for, as `find` matches them: settings, keys and databases, which nothing makes again.
+const PRECIOUS = ['.env', '.env.*', '*.local', '*.local.*', '*.pem', '*.key', '*.p12', '*.pfx', '*.crt', 'id_rsa', 'id_ecdsa', 'id_ed25519', '*.sqlite', '*.sqlite3', '*.db']
 // What a discard may take once the call changed the index, or in an unread directory: untracked files only for a clean or an rm.
 const BROAD = { unstaged: 'tracked', tracked: 'tracked', untracked: 'all', loose: 'everything' } as const
 // A step's pathspecs, or a test of a path; and a test of a file it leaves.
@@ -661,12 +663,13 @@ export class Peers {
     return r?.exitCode === 0 ? r.stdout.split('\0').filter(f => f.endsWith('/')) : []
   }
 
-  // Whether a file or directory of a checkout has all its bytes at the same path of these other worktrees. `apart`: the
-  // directories in it that are not looked at.
-  async elsewhere(top: string, f: string, others: readonly string[], apart: readonly string[]): Promise<boolean> {
-    const skip = apart.flatMap((x, i) => [...(i === 0 ? [] : ['-o']), '-path', `./${x}`.replace(/[\\*?[\]]/g, '\\$&')])
-    const r = await this.run(['/bin/sh', '-c', ELSEWHERE, 'sh', top, f.replace(/\/$/, ''), others.join('\n'), ...(skip.length > 0 ? ['(', ...skip, ')', '-prune', '-o'] : [])]).catch(() => undefined)
-    return r?.exitCode === 0 && r.stdout === ''
+  // The files at an ignored path that nothing makes again and none of these other worktrees has too; the path itself when it could
+  // not be read. `apart`: the directories in it that are not looked at.
+  async precious(top: string, f: string, others: readonly string[], apart: readonly string[]): Promise<string[]> {
+    const any = (test: string, xs: readonly string[]) => (xs.length === 0 ? [] : ['(', ...xs.flatMap((x, i) => [...(i === 0 ? [] : ['-o']), test, x]), ')'])
+    const skip = any('-path', apart.map(x => `./${x}`.replace(/[\\*?[\]]/g, '\\$&')))
+    const r = await this.run(['/bin/sh', '-c', ELSEWHERE, 'sh', top, f.replace(/\/$/, ''), others.join('\n'), ...(skip.length > 0 ? [...skip, '-prune', '-o'] : []), ...any('-name', PRECIOUS)], { timeoutMs: SAVE_MS }).catch(() => undefined)
+    return r?.exitCode !== 0 ? [f] : r.stdout.split('\0').filter(Boolean).map(x => norm(x)).filter(x => !x.split('/').slice(0, -1).some(dir => REBUILT.test(dir)))
   }
 
   // What only this repository holds besides its files: commits on no remote, stash entries. undefined when git did not answer.
@@ -1908,7 +1911,7 @@ class Guard {
     return found.flat()
   }
 
-  // The files a removal takes in a checkout: changed ones, and ignored ones that nothing brings back and no other worktree has too.
+  // The files a removal takes in a checkout: changed ones, and ignored ones that nothing makes again and no other worktree has too.
   // `loses`: whether git goes through with a checkout that has changes; one without them it removes, ignored files and all.
   private async taken(at: Where, label: string, kinds: Kinds, reach?: (f: string) => boolean, loses = true, inside: (f: string) => string[] = () => []): Promise<Entry[] | undefined> {
     const [top] = at
@@ -1926,7 +1929,7 @@ class Guard {
         // A repository of its own is judged as one.
         if (own !== undefined && own[0] !== top) { if (own[0] === path) await this.takes(own, label, [path]); continue }
         const others = trees.filter(t => !this.removing.some(p => overlaps(p, `${t}/${f}`)))
-        if (!await this.p.elsewhere(top, f, others, trees.filter(t => t.startsWith(`${path}/`)).map(t => relpath(t, top)))) kept.push(['!', '!', f])
+        for (const x of await this.p.precious(top, f, others, trees.filter(t => t.startsWith(`${path}/`)).map(t => relpath(t, top)))) kept.push(['!', '!', x])
       }
     }
     return kept
