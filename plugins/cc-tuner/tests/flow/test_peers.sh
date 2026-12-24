@@ -201,16 +201,17 @@ script "$(jq -nc --arg w "$W" --arg b "$RS/b.txt" '{when: "", calls: [{name: "Ba
 e2e "$RS" go
 SAVED_AT="$(git -C "$RS" for-each-ref --format='%(refname)' refs/cc-tuner/saved)"
 equals "alone-each-discard-is-one-save" "3" "$(printf '%s\n' "$SAVED_AT" | grep -c .)"
-equals "alone-a-discard-of-its-own-edit-says-nothing" "0" "$(said 'what `git checkout -- b.txt`')"
+check  "alone-a-discard-names-only-what-the-session-did-not-edit" ': a.txt; if it discarded one' "$(note 'saved before `git checkout -- b.txt`')"
 check  "alone-staging-names-what-was-changed-before-the-session" 'stages a.txt (changed when this session came)' "$(cat "$W/api.log")"
 absent "alone-staging-its-own-file-says-nothing" 'stages own.txt' "$(cat "$W/api.log")"
 check  "alone-clean-x-stops-for-ignored-files" 'which are not saved: .env. Keep them with' "$(cat "$W/api.log")"
 equals "alone-clean-x-kept-them" "KEY=1" "$(cat "$RS/.env")"
 equals "alone-the-discard-ran" "a" "$(cat "$RS/a.txt")"
-BACK="$(note 'may be:' | sed -n 's/.*bring it back: `\(.*\)`\.$/\1/p')"
+back() { grep -o 'bring it back: `[^`]*`' | head -n 1 | sed 's/^[^`]*`//; s/`$//'; }
+BACK="$(note 'may be:' | back)"
 ( cd / && eval "$BACK" ); equals "alone-the-note-brings-it-back" "user" "$(cat "$RS/a.txt")"
 equals "alone-the-worktree-went" "gone" "$([ -e "$W/wt-user" ] && echo kept || echo gone)"
-BACK="$(note "discards in $(cd "$W" && pwd -P)/wt-user" | sed -n 's/.*bring it back: `\(.*\)`\.$/\1/p')"
+BACK="$(note 'saved before `git worktree remove' | back)"
 ( cd / && eval "$BACK" 2>/dev/null ); equals "alone-the-note-brings-the-worktree-back" "user" "$(cat "$W/wt-user/new" 2>/dev/null)"
 
 # --- git's own view: eol normalisation, info/attributes and a SHA-256 repository read as git reads them -------------------
@@ -227,7 +228,7 @@ mkdir -p "$RI/.git/info"; printf 'f -ident\n' > "$RI/.git/info/attributes"; prin
 equals "ident-plain-git-sees-the-change" " M f" "$(git -C "$RI" status --porcelain)"
 one 'git reset --hard'
 e2e "$RI" go
-check  "ident-the-guard-reads-info-attributes-too" ': f, which this session did not edit' "$(cat "$W/api.log")"
+check  "ident-the-guard-reads-info-attributes-too" ': f; if it discarded one' "$(cat "$W/api.log")"
 # A file its clean filter calls unchanged is clean for the guard too, though its size and time moved.
 RM="$(repo)"; git -C "$RM" config filter.up.clean 'tr a-z A-Z'; printf 'f filter=up\n' > "$RM/.gitattributes"; printf 'one\n' > "$RM/f"; ( cd "$RM" && git add . && git commit -q -m filtered )
 printf 'One\n' > "$RM/f"; touch -t 203001010000 "$RM/f"
@@ -240,7 +241,7 @@ git -C "$RS2" init -q --object-format=sha256 -b main; commit_file "$RS2" tracked
 printf 'b\n' > "$RS2/tracked.txt"
 one 'git reset --hard'
 e2e "$RS2" go
-check  "sha256-status-is-read" ': tracked.txt, which this session did not edit' "$(cat "$W/api.log")"
+check  "sha256-status-is-read" ': tracked.txt; if it discarded one' "$(cat "$W/api.log")"
 
 # --- next to peers: the start line, stops, the ack, a note, report and claim, and a tool from a subagent ---------
 RB="$(repo)"
@@ -250,7 +251,7 @@ cp "$FLOW_FIXTURES/plan-section-boundaries.md" "$RB/docs/p.md"
 ( cd "$RB" && git add docs && git commit -q -m plan )
 git -C "$RB" worktree add -q "$W/wo" feat-o; WO="$(cd "$W/wo" && pwd -P)"
 printf 'f\n' > "$RB/foreign.txt"
-tree; PB=$SP; PBC=$SC; fixture pb "$PB" "$RB" "$(date +%s)" "" '["lib/x.ts"]'
+tree; PB=$SP; PBC=$SC; fixture pb "$PB" "$RB" "$(date +%s)" "" '["lib/x.ts","foreign.txt"]'
 peer; PO=$SP; fixture po "$PO" "$WO" null
 peer; PX=$SP; fixture px "$PX" "$RB" null "Mon Jan  1 00:00:00 2001"
 peer; PD=$SP; fixture pd "$PD" "$RB" null; end "$PD"
@@ -272,7 +273,7 @@ e2e "$RB" --session-id "$SIDB" go
 LOG="$(cat "$W/api.log")"
 check  "start-line-on-startup"                 "cc-tuner: live peers: main ($(basename "$RB"), pid $PB)" "$LOG"
 check  "start-line-names-the-tool"             "Details: peers_report." "$LOG"
-check  "guard-foreign-file-stops-on-real-git"  'would take foreign.txt from under it, which this session did not edit' "$LOG"
+check  "guard-foreign-file-stops-on-real-git"  'and edited foreign.txt, which `git clean -fd` may take' "$LOG"
 check  "guard-kill-of-a-peers-child-stops"     "would stop process $PBC, started by the session pid $PB" "$LOG"
 check  "guard-kill-signal-0-is-a-probe-and-runs" "alive42" "$(cat "$W/api.log")"
 check  "guard-stop-reaches-the-model"          "rerun it prefixed CC_TUNER_ACK=$KEY" "$LOG"
@@ -512,7 +513,7 @@ script "$(jq -nc --arg o "$RF/own" '{when: "", calls: [
   {name: "Bash", input: {command: "git commit --pathspec-from-file paths.txt -m from-file"}},
   {name: "Bash", input: {command: "git commit own -m own-path"}}]}')"
 e2e "$RF" go
-check  "restore-pathspec-from-file-names-the-foreign-file"  ': foreign, own, which this session did not edit' "$(cat "$W/api.log")"
+check  "restore-pathspec-from-file-names-the-foreign-file"  ': foreign, own, paths.txt; if it discarded one' "$(cat "$W/api.log")"
 equals "restore-pathspec-from-file-saved-the-foreign-edit"  "f3" "$(git -C "$RF" show "$(git -C "$RF" for-each-ref --format='%(refname)' refs/cc-tuner/saved):foreign")"
 check  "commit-pathspec-from-file-names-the-foreign-file"   'commits foreign (changed when this session came)' "$(cat "$W/api.log")"
 equals "commits-by-file-and-by-path-ran-on-real-git"        "own-path from-file" "$(git -C "$RF" log -2 --format=%s | tr '\n' ' ' | sed 's/ $//')"
