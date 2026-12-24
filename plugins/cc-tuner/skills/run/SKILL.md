@@ -59,7 +59,7 @@ and containers** start as [runtime-cleanup.md](references/runtime-cleanup.md) sa
 
 **Peers.** If `mcp__cc-tuner__peers_claim` is listed, call it with the absolute plan path before the first slice,
 after each tick, before integrating the target and on resume. A claim also keeps the mod's barriers on until
-[Ending the run](#ending-the-run). Before starting a slice whose Owned paths a peer's claims, edits or conflicts
+[Ending the run](#ending-the-run). Before starting a slice whose Owned paths a peer's claims or edits
 touch, name the peer and the path.
 
 ## The loop

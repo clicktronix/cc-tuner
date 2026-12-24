@@ -162,7 +162,7 @@ A wide mechanical change that cannot stay green slice by slice goes **expand →
 beside the old, migrate consumers in checked batches, remove the old form last.
 
 Before asking for approval, call `mcp__cc-tuner__peers_report`, if listed, with the target repository's path and name each
-peer whose claims, edits or merge conflicts touch the slices' Owned paths.
+peer whose claims or edits touch the slices' Owned paths.
 
 Present one concise review: the spec decisions and new seams, then each slice's title, delivery, owned paths and
 blockers. Add the card's Priority when a board is named and neither the issue nor `sdlc.local.md` sets one. Ask the
