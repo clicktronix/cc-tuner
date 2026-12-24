@@ -319,12 +319,13 @@ rm -rf "$T"
 
 # --- MCP probe: only runs in full mode, and reads connection state not mere presence -------------
 mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
-printf '#!/bin/sh\ncat <<EOF\ncontext7: https://mcp.context7.com/mcp (HTTP) - OK Connected\nchrome-devtools: npx chrome-devtools-mcp - X Failed to connect\nEOF\n' > "$STUB/mcpfix"
+printf '#!/bin/sh\ncat <<EOF\ncontext7: https://mcp.context7.com/mcp (HTTP) - OK Connected\nchrome-devtools: npx chrome-devtools-mcp --api-key sekret-key - X Failed to connect\nEOF\n' > "$STUB/mcpfix"
 chmod +x "$STUB/mcpfix"
 OUT="$( cd "$R" && PATH="$STUB" HOME="$FAKE_HOME" CC_TUNER_HOME="$H" CLAUDE_CONFIG_DIR="$PROFILE" \
         CC_TUNER_MCP_CMD="mcpfix" bash "$DOCTOR" full 2>&1 )"
 check  "mcp-connected-ok"      "ok   MCP 'context7' connected"                 "$OUT"
-check  "mcp-not-connected"     "WARN MCP 'chrome-devtools' configured but not" "$OUT"
+check  "mcp-not-connected"     "WARN MCP 'chrome-devtools' configured but not connected: X Failed to connect" "$OUT"
+absent "mcp-command-line-not-printed" "sekret-key"                              "$OUT"
 absent "mcp-not-a-blocker"     "^MISS "                                          "$OUT"
 
 # A server a plugin supplies is listed as plugin:<plugin>:<server>; it is the same server.
@@ -1155,56 +1156,6 @@ OUT="$(run)"
 check  "sdlc-formatter-plus-real-change-warns" "WARN SDLC rule v[0-9.]* differs from the plugin's v" "$OUT"
 sed -e 's/\*previous\*/_previous_/' "$TEMPLATE" > "$R/.claude/rules/sdlc.md"; printf '%s' "$(cat "$R/.claude/rules/sdlc.md")" > "$R/.claude/rules/sdlc.md"
 check  "sdlc-formatter-lost-final-newline-warns" "WARN SDLC rule .* differs" "$(run)"
-rm -rf "$T"
-
-# --- hook commands with a missing path ---
-# stokli/frontend: a Stop hook "cd /Users/<other laptop>/... && bun run lint | head -30".
-hooks_json() { # hooks_json <event> <command>
-  jq -n --arg e "$1" --arg c "$2" '{hooks: {($e): [{hooks: [{type: "command", command: $c}]}]}}'
-}
-mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
-mkdir -p "$R/.claude" "$R/My Project"
-hooks_json Stop 'cd /Users/nobody-here/proj && bun run lint | head -30 && bun run typecheck | head -30' > "$R/.claude/settings.json"
-OUT="$(run)"; rc=$?
-check  "hook-missing-abs-path-warns"  "WARN Stop hook in .claude/settings.json — /Users/nobody-here/proj does not exist" "$OUT"
-absent "hook-pipe-head-quiet"         "discards the check's exit status" "$OUT"
-check  "hook-path-fix-named"          "use \$CLAUDE_PROJECT_DIR"                                                           "$OUT"
-absent "hook-finding-is-not-miss"     "^MISS "                                                                              "$OUT"
-[ $rc -eq 0 ] && echo "PASS hook-findings-do-not-block" || { echo "FAIL hook-findings-do-not-block (rc=$rc)"; fails=1; }
-hook_quiet() { # hook_quiet <name> <event> <command>: no finding
-  hooks_json "$2" "$3" > "$R/.claude/settings.json"; absent "$1" "hook in" "$(run)"
-}
-hook_warns() { # hook_warns <name> <event> <command> <text>
-  hooks_json "$2" "$3" > "$R/.claude/settings.json"; check "$1" "WARN $2 hook in .claude/settings.json — $4" "$(run)"
-}
-hook_quiet "hook-existing-abs-path-quiet"   Stop "cd $RP && bun run lint"
-hook_warns "hook-missing-executable-warns"  Stop '/opt/team-nobody/check.sh --all' "/opt/team-nobody/check.sh does not exist"
-hook_warns "hook-missing-path-after-and-warns" Stop 'git status && cd /opt/team-nobody && ./guard' "/opt/team-nobody does not exist"
-hook_quiet "hook-existing-executable-quiet" Stop '/bin/sh -c true'
-hook_warns "hook-project-dir-braced-path-checked" Stop 'cd /opt/team-nobody && "${CLAUDE_PROJECT_DIR}/guard"' "/opt/team-nobody does not exist"
-hook_quiet "hook-project-dir-quiet"         Stop 'cd "$CLAUDE_PROJECT_DIR" && ./guard'
-hook_quiet "hook-project-dir-executable-quiet" Stop '"$CLAUDE_PROJECT_DIR/.claude/guard.sh"'
-# forms it does not read give no warning
-hook_quiet "hook-quoted-missing-path-skipped"  Stop "cd '$RP/Missing Dir' && bun run lint"
-hook_quiet "hook-quoted-existing-path-skipped" Stop "cd \"$RP/My Project\" && bun run lint"
-hook_quiet "hook-quoted-argument-with-cd-and-pipe-skipped" Stop "echo 'Example; cd /opt/missing | head' && ./guard"
-hook_quiet "hook-quoted-argument-with-echo-status-skipped" Stop "./guard 'example; echo \$?'"
-hook_quiet "hook-escaped-space-skipped"     Stop 'cd /opt/nobody/My\ Project && ./guard'
-hook_quiet "hook-mkdir-skipped"             Stop 'mkdir -p /home/nobody-here/cache && cd /home/nobody-here/cache && ./guard'
-hook_quiet "hook-other-variable-skipped"    Stop 'cd /opt/nobody/$TEAM && ./guard'
-hook_quiet "hook-substitution-skipped"      Stop 'cd /opt/nobody/$(whoami) && ./guard'
-hook_quiet "hook-unpaired-quote-skipped"    Stop "cd /opt/nobody && echo 'oops && ./guard"
-hook_quiet "hook-path-in-argument-skipped"  Stop 'bun run lint --config /opt/nobody/x.json'
-hook_quiet "hook-var-in-quoted-argument-skipped" Stop 'echo "$CLAUDE_PROJECT_DIR; cd /opt/missing | head $CLAUDE_PROJECT_DIR" && ./guard'
-hook_quiet "hook-comment-skipped"           Stop './guard # Old version used | head; exit 0'
-hook_quiet "hook-glob-operand-skipped"      Stop 'cd /usr/bi[n] && ./guard'
-hook_quiet "hook-echo-rc-mask-stop-quiet" Stop 'bun run lint; echo rc=$?'
-hook_quiet "hook-or-true-mask-pretooluse-quiet" PreToolUse 'bun run lint || true'
-rm "$R/.claude/settings.json"
-hooks_json Stop 'cd /Users/nobody-here/proj && bun run lint' > "$R/.claude/settings.local.json"
-check  "hook-local-settings-read" "WARN Stop hook in .claude/settings.local.json" "$(run)"
-printf '{"hooks":{"Stop":[{"hooks":[{"type":"prompt","prompt":"cd /Users/nobody-here/x | head"}]}]}}' > "$R/.claude/settings.local.json"
-absent "hook-non-command-ignored" "hook in" "$(run)"
 rm -rf "$T"
 
 # a clean fixture prints none of the new findings

@@ -486,10 +486,13 @@ if [ "$MODE" = "full" ]; then
           chrome-devtools) warn "MCP '$srv' not configured — /cc-tuner:verify has no browser instrument: screen criteria need another browser tool or stay NOT PROVED" ;;
           *) warn "MCP '$srv' not configured — research steps fall back to WebFetch" ;;
         esac
-      elif printf '%s' "$line" | grep -q 'Connected'; then
-        ok "MCP '$srv' connected"
       else
-        warn "MCP '$srv' configured but not connected: $line"
+        # The status only: the rest of the line is the server's command, keys in its arguments included.
+        case "$line" in *" - "*) st="${line##* - }" ;; *) st="status not listed" ;; esac
+        case "$st" in
+          *Connected*) ok "MCP '$srv' connected" ;;
+          *) warn "MCP '$srv' configured but not connected: $st" ;;
+        esac
       fi
     done
   fi
@@ -695,44 +698,6 @@ EOF
       fi
       rm -f "$cx_file" "$cx_file.err"
     fi
-  fi
-
-  # --- 5g. hook commands with a missing path -------------------------------------------------------
-  # WARN only. Skips a command with quotes, escapes, #, $ (other than $CLAUDE_PROJECT_DIR) or mkdir.
-  if command -v jq >/dev/null 2>&1; then
-    for hk_rel in .claude/settings.json .claude/settings.local.json; do
-      [ -f "$REPO_ROOT/$hk_rel" ] || continue
-      hk_rows="$(jq -r '(.hooks // {}) | to_entries[] | .key as $ev
-                        | (.value[]? | .hooks[]? | select(.type == "command")
-                           | [$ev, ((.command // "") | gsub("\r?\n"; " ; "))] | join("\u001f"))' \
-                   "$REPO_ROOT/$hk_rel" 2>/dev/null)" \
-        || { say "     $hk_rel is not valid hook JSON — hook check skipped"; continue; }
-      while IFS="$(printf '\037')" read -r hk_ev hk_cmd; do
-        [ -n "$hk_ev" ] || continue
-        hk_warn() { warn "$hk_ev hook in $hk_rel — $1"; }
-        # $CLAUDE_PROJECT_DIR (also braced) is the one accepted variable, only as a complete word.
-        hk_pd='(\$CLAUDE_PROJECT_DIR|\$\{CLAUDE_PROJECT_DIR\})'
-        hk_plain="$(printf '%s' "$hk_cmd" | sed -E -e "s/(^|[[:space:];&|])\"$hk_pd(\/[^\"[:space:]]*)?\"(\$|[[:space:];&|])/\1PD\3\4/g" \
-                                                  -e "s/(^|[[:space:];&|])$hk_pd(\/[^\"'[:space:];&|\$]*)?(\$|[[:space:];&|])/\1PD\3\4/g")"
-        hk_chk="${hk_plain//\$\?/}"   # a status read is not a variable
-        case "$hk_chk" in
-          *'"'*|*"'"*|*'\'*|*'$'*|*'`'*|*'#'*|*mkdir*) ;;
-          *) # Missing path: the operand of a literal cd, or a literal absolute executable, at the start or after && or ;.
-             hk_gone=""
-             hk_found="$(printf '%s' "$hk_plain" | grep -Eo '(^|&&|;)[[:space:]]*(cd[[:space:]]+[^[:space:];&|<>]+|/[^[:space:];&|<>]+)')"
-             while IFS= read -r hk_p; do
-               [ -n "$hk_p" ] || continue
-               hk_p="$(printf '%s' "$hk_p" | sed -E 's/^(&&|;)?[[:space:]]*(cd[[:space:]]+)?//')"
-               case "$hk_p" in *[*?[]*) continue ;; /*) [ -e "$hk_p" ] || { hk_gone="$hk_p"; break; } ;; esac
-             done <<EOP
-$hk_found
-EOP
-             [ -z "$hk_gone" ] || hk_warn "$hk_gone does not exist (for repository paths use \$CLAUDE_PROJECT_DIR)" ;;
-        esac
-      done <<EOF
-$hk_rows
-EOF
-    done
   fi
 else
   warn "not inside a git repository — repo-level checks skipped"
