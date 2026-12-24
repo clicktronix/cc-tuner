@@ -234,7 +234,14 @@ absent "done-slices-ask-for-no-rebuild"    "TaskCreate"                   "$C8"
 equals "done-slices-output-is-json" "0" "$(fire "$R8" | jq -e . >/dev/null 2>&1; echo $?)"
 # Nothing open anywhere is still silence.
 R9="$(repo_with_plan feature/alldone 2026-01-01-feature-alldone.md "$DONE_SLICES$(printf '%s' "$TAIL" | sed 's/- \[ \] /- [x] /g')")"
-equals "all-ticked-everywhere-is-silent" "" "$(fire "$R9")"
+equals "all-ticked-with-no-known-default-branch-is-silent" "" "$(fire "$R9")"
+# Every slice done and the plan not on the default branch: delivery is still owed, said in one line.
+( cd "$R9" && git update-ref refs/remotes/origin/main HEAD^ && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main )
+C9="$(context "$R9")"
+check  "all-ticked-unlanded-names-delivery" "docs/task-plans/2026-01-01-feature-alldone.md is not in the default branch: /cc-tuner:delivery continues it" "$C9"
+equals "all-ticked-unlanded-is-one-line" "1" "$(printf '%s\n' "$C9" | wc -l | tr -d ' ')"
+( cd "$R9" && git update-ref refs/remotes/origin/main HEAD )
+equals "all-ticked-landed-is-silent" "" "$(fire "$R9")"
 
 # A plan already present in the remote default branch is finished work: a branch reused after its
 # merge must not be told to rebuild it (field: a finished epic's plan was pushed into a new session).
