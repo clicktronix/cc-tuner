@@ -42,7 +42,7 @@ The template carries no substitution tokens; it installs verbatim, byte for byte
 
 Run the steps in order.
 
-1. **An unfinished rename.** When doctor reports `leftover .claude/rules/…`, report its fix and end this node.
+1. **An unfinished rename.** When node 0 reports `leftover .claude/rules/…`, report its fix and end this node.
    A new pair written beside the old files would hide the repository's own overrides.
 2. **`sdlc.md`.**
    - Missing → write it with the block below.

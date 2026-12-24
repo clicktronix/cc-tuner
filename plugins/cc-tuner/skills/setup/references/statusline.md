@@ -1,7 +1,6 @@
 # Node: the statusline
 
-Read this for the statusline node of `/cc-tuner:setup`. Offer it once; install only after the user
-agrees. It writes to the active Claude profile. Run after session env and re-read settings before
+Read this for the statusline node of `/cc-tuner:setup`. It writes to the active Claude profile. Run after session env and re-read settings before
 patching, as [SKILL.md](../SKILL.md#the-nodes) requires.
 
 ## Locate the bundled script
@@ -37,7 +36,7 @@ fi
 
 ## install
 
-Show a different existing statusline command before replacing it. Preserve other settings and back
+Show a different existing statusline command and ask before replacing it. Preserve other settings and back
 up before patching. When the command and a refresh interval are already set, refresh only the script.
 The interval re-runs the line while the session waits, which keeps the subagent models current.
 

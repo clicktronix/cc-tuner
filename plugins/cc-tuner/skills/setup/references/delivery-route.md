@@ -1,6 +1,6 @@
 # Node: the delivery route
 
-Procedure for the **delivery route** node of `/cc-tuner:setup`. On GitHub `/cc-tuner:run` merges through
+Procedure for the **delivery route** node of `/cc-tuner:setup`. On GitHub `/cc-tuner:delivery` merges through
 `merge.sh`. On other hosts it follows a route text in the plugin (`skills/run/references/route-gitlab.md`,
 `route-local.md`), where a candidate cannot edit it. The repository holds only a short key block in
 `.claude/rules/sdlc.local.md`, between two markers. `scripts/setup/route.sh` alone writes and checks
@@ -77,10 +77,10 @@ exit code matches:
      (AskUserQuestion: overwrite / keep). Say that hand edits inside the block would be lost; they belong
      outside the markers. On **keep**, report "kept existing block, not updated"; the other nodes still run.
 5. **Write.** `route.sh write` replaces only the block and an older file's legacy header comment, writes
-   atomically and checks its own result:
+   atomically and checks its own result. For `other`, add the description file's path at the end:
 
    ```bash
-   bash "$ROUTE" write "$HOST" "$LOCAL" <description file, for other only>    # prints written | replaced | unchanged
+   bash "$ROUTE" write "$HOST" "$LOCAL"    # prints written | replaced | unchanged
    ```
 
    Exit 3 is a malformed existing block (step 2) or a symlinked `sdlc.local.md`; stderr says which. Exit 2 is a

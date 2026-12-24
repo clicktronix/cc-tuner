@@ -93,12 +93,12 @@ In `install`:
 1. Go through every target of `Makefile` and `justfile`, script of `package.json` and runner of `pyproject.toml`,
    whatever its name. Propose each one that starts a heavy check, a slow whole-project lint or type check included.
    Leave out what finishes in seconds. Keep every existing entry.
-2. Show the diff and ask with `AskUserQuestion`: write as shown, write after the owner's edits, or leave unwritten.
+2. Show the diff and ask with `AskUserQuestion`: write as shown, write after the user's edits, or leave unwritten.
 3. Verify with `doctor.sh`'s `heavy-command list` line.
 
 ### 0c. Companions
 
-Installs, enables or updates the plugins `/cc-tuner:spec` and `/cc-tuner:run` use. Read
+Installs, enables or updates the plugins `/cc-tuner:spec`, `/cc-tuner:run` and `/cc-tuner:delivery` use. Read
 [companions.md](references/companions.md) and run it in the current mode.
 
 ### 1. Agent-rules discovery
@@ -151,7 +151,7 @@ Installs the always-on repository rule. Read [sdlc-rule.md](references/sdlc-rule
 
 ### 3b. Delivery route
 
-Names the plugin's route text (`skills/run/references/route-<host>.md`) that `/cc-tuner:run` follows outside GitHub,
+Names the plugin's route text (`skills/run/references/route-<host>.md`) that `/cc-tuner:delivery` follows outside GitHub,
 in a short block that `scripts/setup/route.sh` writes. Read [delivery-route.md](references/delivery-route.md) and run
 it in the current mode.
 
@@ -163,7 +163,7 @@ reports the path missing, show the line and replace it only after the user confi
 
 ### 4. Session env
 
-Offer both keys once. After the user agrees, patch the `env` block of `$SETTINGS` in one write that preserves the rest
+Naming the node is the user's yes; under a bare `install`, offer both keys once. Then patch the `env` block of `$SETTINGS` in one write that preserves the rest
 of the file. Both apply to every session of this profile.
 
 - **Task tools:** `"CLAUDE_CODE_ENABLE_TODO_TOOLS": "1"`, when node 0 reports it unset and `TaskCreate` is not in your
@@ -180,7 +180,7 @@ session's tool list.
 
 ### 5. Statusline
 
-Mention it once and apply it only after the user says yes in this run. Read [statusline.md](references/statusline.md);
+Naming the node is the user's yes; under a bare `install`, offer it once. Read [statusline.md](references/statusline.md);
 `/cc-tuner:setup remove statusline` runs its **remove** section.
 
 Also offer the `Mechanism First` output style once: `/config` → Output style → `Mechanism First`, then `/clear`. Never

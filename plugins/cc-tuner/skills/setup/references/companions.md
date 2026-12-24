@@ -1,7 +1,7 @@
 # Node: the companion plugins
 
-Procedure for the **companions** node of `/cc-tuner:setup`. `/cc-tuner:spec` and `/cc-tuner:run` use skills
-from `mattpocock-skills`, and `/cc-tuner:run` reaches Codex through `cc-codex-triage`. This node installs,
+Procedure for the **companions** node of `/cc-tuner:setup`. `/cc-tuner:spec`, `/cc-tuner:run` and
+`/cc-tuner:delivery` use skills from `mattpocock-skills`, and delivery reaches Codex through `cc-codex-triage`. This node installs,
 enables or updates them after one question that lists each plugin. It writes user-global plugin state, so it is
 **offered, never assumed**: `doctor` writes nothing.
 
