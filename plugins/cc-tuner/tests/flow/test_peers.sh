@@ -420,11 +420,11 @@ end "$PT"
 rm -rf "$LOCK" "$LOCK.lock"
 
 # On a CI-only failure, what the session itself printed is the only evidence of why it stopped.
-diag_rm() { grep -q "cannot be saved: foreign.txt" "$W/api.log" || { tail -n 25 "$W/claude.out" | sed "s/^/FAIL diag $1: /"; grep -o '"tool_result"[^]]\{0,400\}' "$W/api.log" | sed "s/^/FAIL diag $1 result: /"; echo "FAIL diag $1 requests: $(grep -c '"role"' "$W/api.log")"; }; }
+diag_rm() { grep -q "cannot be saved: uncommitted files" "$W/api.log" || { tail -n 25 "$W/claude.out" | sed "s/^/FAIL diag $1: /"; grep -o '"tool_result"[^]]\{0,400\}' "$W/api.log" | sed "s/^/FAIL diag $1 result: /"; echo "FAIL diag $1 requests: $(grep -c '"role"' "$W/api.log")"; }; }
 
 # A recursive removal reaches every checkout under its target, not only a target that is itself a checkout root. The
 # parent holds a checkout a record of a finished session names (a tombstone) with a file nobody here edited; the session
-# runs in another repository. The control removes the same parent once the checkout is clean.
+# runs in another repository. The control removes the same parent once the checkout is clean and pushed.
 RP="$W/rmparent"; mkdir -p "$RP"; git init -q -b main "$RP/r"; commit_file "$RP/r" a one; RP="$(cd "$RP" && pwd -P)"
 printf 'precious\n' > "$RP/r/foreign.txt"
 RO="$(repo)"
@@ -432,9 +432,9 @@ peer; PRM=$SP; fixture prm "$PRM" "$RP/r" null; end "$PRM"
 script "$(jq -nc --arg c "rm -rf $RP" '{when: "", calls: [{name: "Bash", input: {command: $c}}]}')"
 e2e "$RO" go
 diag_rm rmparent
-check  "remove-a-parent-of-a-checkout-with-a-foreign-file-stops" "deletes the repository of $RP/r, so what is not committed there cannot be saved: foreign.txt" "$(cat "$W/api.log")"
+check  "remove-a-parent-of-a-checkout-with-a-foreign-file-stops" "deletes the repository of $RP/r with what only it holds, which cannot be saved: uncommitted files (foreign.txt), commits on no remote" "$(cat "$W/api.log")"
 equals "remove-a-parent-keeps-the-foreign-file" "precious" "$(cat "$RP/r/foreign.txt")"
-rm -f "$RP/r/foreign.txt"
+rm -f "$RP/r/foreign.txt"; git -C "$RP/r" update-ref refs/remotes/origin/main HEAD
 e2e "$RO" go
 equals "remove-a-parent-of-a-clean-checkout-runs" "no" "$([ -e "$RP" ] && echo yes || echo no)"
 
@@ -446,7 +446,7 @@ peer; PRX=$SP; fixture prx "$PRX" "$RX/r" null; end "$PRX"
 script "$(jq -nc --arg c "rm -rf $RX/r" '{when: "", calls: [{name: "Bash", input: {command: $c}}]}')"
 e2e "$W/nonrepo" go
 diag_rm rmabs
-check  "remove-from-a-non-repository-cwd-stops" "deletes the repository of $RX/r, so what is not committed there cannot be saved: foreign.txt" "$(cat "$W/api.log")"
+check  "remove-from-a-non-repository-cwd-stops" "deletes the repository of $RX/r with what only it holds, which cannot be saved: uncommitted files (foreign.txt), commits on no remote" "$(cat "$W/api.log")"
 equals "remove-from-a-non-repository-cwd-keeps-the-foreign-file" "precious" "$(cat "$RX/r/foreign.txt")"
 
 # --- a destructive command that recurses into submodules stops: status ignores them, so their edits are not inspected ---
