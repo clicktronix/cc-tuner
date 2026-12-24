@@ -65,8 +65,9 @@ jobs:
           ref: ${{ steps.release-pr.outputs.sha }}
           persist-credentials: false
 
-      # As in validate.yml: test_saved.sh needs node --experimental-transform-types.
-      - uses: actions/setup-node@v4
+      - name: Set up Node
+        # As in validate.yml: test_saved.sh needs node --experimental-transform-types.
+        uses: actions/setup-node@v4
         if: ${{ steps.release-pr.outputs.sha != '' }}
         with:
           node-version: '24'
