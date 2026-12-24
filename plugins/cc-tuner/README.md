@@ -211,8 +211,8 @@ git -C <checkout> restore --source=refs/cc-tuner/saved/<id> -- <file>
 ```
 
 A removed worktree comes back with `git worktree add`, a dropped stash entry with `git stash apply`; the note has the command.
-One save takes every tracked change and then the untracked files that fit in 5000 files and 200 MB. When git cannot read
-one, only the tracked changes go in. The note names what was left out.
+One save takes every tracked change and then the untracked files that fit in 5000 files and 200 MB. A file
+that cannot be read stays out. A note names what was left out, at every call.
 The same content keeps its ref for a day. A new save deletes refs older than 14 days and keeps, of the others, those a note
 named in the last day, the newest 50 it named, and the newest 10 it did not (`-own`). List them with
 `git for-each-ref refs/cc-tuner/saved`.

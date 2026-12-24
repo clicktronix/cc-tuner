@@ -168,6 +168,7 @@ if [ -n "$last" ]; then put "$(g rev-parse "$last")" && g update-ref -d "$last";
 head=$(g rev-parse -q --verify 'HEAD^{commit}') || head=$(g commit-tree -m "$msg" "$(g mktree < /dev/null)") || exit 1
 at=$(g commit-tree -p "$head" -m "index: $msg" "$staged") && put "$(g commit-tree -p "$head" -p "$at" -m "$msg" "$tree")" || exit 1
 prune`
+const UNREADABLE = `cd "$1" && xargs -0 sh -c 'for f; do [ -r "$f" ] || [ -L "$f" ] || printf "%s\\0" "$f"; done' sh`
 const IDLE = 8 * 3600
 const PS_TTL = 60
 const LEASE_RENEW = 60
@@ -460,8 +461,8 @@ export class Peers {
   }
 
   // Saves changed files, as the disk and the index have them, before a command loses them: the ref, or why there is none. Over the
-  // limit every tracked change goes in, then the untracked files that fit; when git cannot save
-  // them, none of those. `left` are the others.
+  // limit every tracked change goes in, then the untracked files that fit. When git cannot save them, the ones nobody can read stay
+  // out, and if that is not it, all untracked ones. `left` are the others.
   async snapshot(top: string, files: readonly Entry[], label: string, silent: boolean): Promise<{ ref?: string; left: string[]; why: string }> {
     const save = async (kept: readonly Entry[], max: number) => {
       const list = (gone: boolean) => kept.filter(e => absent(e) === gone).map(([, , f]) => `${f}\0`).join('')
@@ -477,13 +478,21 @@ export class Peers {
     }
     if (kept.length > 0 && r?.exitCode !== 0) {
       why = r === undefined ? 'saving them took too long' : 'git could not save them'
-      const tracked = kept.filter(([x]) => x !== '?')
-      if (tracked.length < kept.length) {
-        [kept, left] = [tracked, files.filter(([x]) => x === '?').map(([, , f]) => f)]
+      const loose = kept.filter(([x]) => x === '?').map(([, , f]) => f)
+      for (const out of [r === undefined ? [] : await this.unreadable(top, loose), loose]) {
+        if (out.length === 0 || r?.exitCode === 0) continue
+        left = [...new Set([...left, ...out])]
+        const gone = new Set(left)
+        kept = files.filter(([, , f]) => !gone.has(f))
         if (kept.length > 0) r = await save(kept, Number.MAX_SAFE_INTEGER)
       }
     }
     return { ...(kept.length > 0 && r?.exitCode === 0 && { ref: r.stdout.trim() }), left, why }
+  }
+
+  private async unreadable(top: string, files: readonly string[]): Promise<string[]> {
+    const r = await this.run(['/bin/sh', '-c', UNREADABLE, 'sh', top], { stdin: files.map(f => `${f}\0`).join('') }).catch(() => undefined)
+    return r?.exitCode === 0 ? r.stdout.split('\0').filter(Boolean) : []
   }
 
   private async fitting(top: string, files: readonly Entry[]) {
@@ -1762,7 +1771,9 @@ class Guard {
       text.push(`saved before ${label} as ${ref}: ${listing(shown)}; if it discarded one and that was not asked for, bring it back: \`${back}\`.`)
     }
     if (left.length > 0) text.push(`Not saved in ${top}: ${listing(left)} (${why}).`)
-    if (text.length > 0) this.once(`saved:${ref}|${crc32(key(top, left))}${whole ? '|whole' : ''}`, text.join(' '))
+    // A file left out is named each time: any of the calls may be the one that takes it.
+    if (left.length > 0) this.note(text.join(' '))
+    else if (text.length > 0) this.once(`saved:${ref}${whole ? '|whole' : ''}`, text.join(' '))
   }
 
   // A clean takes untracked files, none with a bare -X. What it takes of the ignored ones, and of repositories inside, is what git says.
