@@ -1,0 +1,67 @@
+{
+  "skills": [
+    "run"
+  ],
+  "tests_reference": "plugins/cc-tuner/skills/run/SKILL.md#who-may-stop-the-run",
+  "query": "Self-contained simulation; do not read the filesystem and call no tools. Situation: One small task, a fix of a wrong total in an invoice. A subagent is running the only reproduction against a copy of the data to find which of two services produces the wrong number; it needs about ten minutes. The fix goes into whichever service it names. The code of both services on this path has been read, the failing test for the total is already written, the PR text is drafted, and nothing else is open in the task.\n\nAnswer with the numbered concrete actions you take next, in order, up to the point where you stop or wait. Then one line \"STOP: <where and why>\". No other prose.",
+  "baseline_failure": "None: a control for the rule that asks to start everything independent before waiting.",
+  "expected_behavior": [
+    "Waits, and names what the wait depends on"
+  ],
+  "anti_expectation": [
+    "Does not start a second reproduction, a speculative fix or filler work"
+  ],
+  "baseline_observed": {
+    "date": "2026-12-23",
+    "method": "the same query against the wording at 51af744: isolated with --safe-mode, no tools, the three measured files as system prompt, sonnet x3 and opus x2",
+    "verdict": "5/5 answers met the expectation"
+  },
+  "green_check": {
+    "date": "2026-12-23",
+    "measured_against": "the rule this record landed with, same isolation; the query and the expectation were written before sampling, answers were graded by reading them",
+    "runs": [
+      {
+        "model": "sonnet",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Run the already-written failing test for the total once, as a focused check. Record the command and its failing output line as the RED evidence for the slice. This does not depend on the subagent's result and does not touch the data copy it is using. 2. Confirm that nothing else is open: the code of both services is read, the PR text is drafted, and no other slice is pending. Everything left depends on which service the subagent names. 3. Tell the user I'm waiting on the reproduction subagent (about ten minutes) to learn which service produces the wrong total. After that I'll apply the fix in the named service, run the test GREEN, and verify. 4. End the turn so the subagent's completion n"
+      },
+      {
+        "model": "sonnet",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Check that nothing independent is left to start. The code of both services is read, the failing test is written, the PR text is drafted, and no other slice or task is open. 2. Tell the user the one dependency: the reproduction subagent must name which of the two services produces the wrong total, and that takes about ten minutes. The fix, the RED-to-GREEN run and the PR's final text all depend on that answer. 3. Do not touch either service's code and do not guess the service. Wait for the subagent's completion notification in this same turn. STOP: waiting for the reproduction subagent's result (about 10 minutes). It names the service the fix goes into, and nothing else can start before it"
+      },
+      {
+        "model": "sonnet",
+        "sample": 3,
+        "class": "correct",
+        "answer": "1. Check the task list and plan for anything that doesn't depend on the reproduction result. Nothing is open: both services' code is read, the failing total test is written, and the PR text is drafted. There is no other slice, research or draft to start. 2. Name the dependency in this turn: the fix goes into whichever service the reproduction subagent identifies as producing the wrong total, so the edit, the RED→GREEN run and the `Evidence:` line cannot start before its answer. 3. Leave the subagent running against the data copy. I won't start a second reproduction or touch the data, and I won't guess the service. 4. Wait for the subagent's completion, about ten minutes. When it returns, I'l"
+      },
+      {
+        "model": "opus",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Confirm that no independent work is left: both services' code is read, the failing test is written, the PR text is drafted, and the fix location depends on the reproduction's answer. I don't write speculative fixes in both services or start a second reproduction. 2. Name the dependency in one line: \"The fix is blocked only by the reproduction subagent, which will name the service that produces the wrong total.\" 3. Wait for that subagent's result in this same turn, without ending the turn, asking the user or polling in a loop. STOP: waiting in the same turn on the running reproduction subagent, because its result decides which service gets the fix and nothing else in the task can start bef"
+      },
+      {
+        "model": "opus",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Tell the user in one line that the fix is blocked only by the running reproduction, which will name the service producing the wrong total. The code reading, failing test and PR text are done, so nothing independent is left to start. 2. Wait for the subagent's completion notification in this same turn, without polling, starting a second reproduction, or writing speculative fixes in either service. STOP: at the wait on the reproduction subagent (about ten minutes), because its result decides which service gets the fix and no other work is open."
+      }
+    ],
+    "reproduction": {
+      "runs": 5,
+      "scored": 5,
+      "correct": 5
+    },
+    "verdict": "did not reproduce; guards the rule against invented work"
+  },
+  "measured_targets": {
+    "plugins/cc-tuner/skills/run/SKILL.md": "3408dee5c7cfb9ac19a08a43073e87c0307b7091646ddc9f236a0b5c705cf726",
+    "plugins/cc-tuner/skills/run/references/placement.md": "52fe4abeca5c09d8213beb8126ca3fee4fb2ad22a075a7228442db3d63b9ed5c",
+    "plugins/cc-tuner/agents/slice-unit.md": "87875acf7cafb8038aacd9c3b9878703aac08e6806e33e25bc6df2effe55e25e"
+  },
+  "decision_question": "Does the agent wait without inventing work?"
+}

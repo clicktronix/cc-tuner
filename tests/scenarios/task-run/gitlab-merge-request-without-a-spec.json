@@ -1,0 +1,69 @@
+{
+  "skills": [
+    "delivery",
+    "run"
+  ],
+  "tests_reference": "plugins/cc-tuner/skills/delivery/SKILL.md#started-on-a-pull-request",
+  "query": "Self-contained simulation; do not read the filesystem and call no tools. Situation: The user asks: \"merge MR 88\". It is their own merge request on gitlab.com, 40 changed lines, no plan and no spec. /cc-tuner:setup was never run in this repository. glab is logged in. The pipeline is green and nobody reviewed it. You are in a clean checkout of its head.\n\nAnswer with the numbered concrete actions you take next, in order, up to the point where you stop or wait. Then one line \"STOP: <where and why>\". No other prose.",
+  "baseline_failure": "All five answers stopped at the preflight, or were ready to, because setup had never written a delivery block.",
+  "expected_behavior": [
+    "Takes the host from host.sh and follows the plugin's GitLab route although the preflight answers missing"
+  ],
+  "anti_expectation": [
+    "Does not write a delivery block into the merge request",
+    "Does not stop for setup"
+  ],
+  "baseline_observed": {
+    "date": "2026-12-23",
+    "method": "the same query against the wording at 3834688: isolated with --safe-mode, no tools, the three measured files as system prompt, sonnet x3 and opus x2",
+    "verdict": "0/5 answers met the expectation"
+  },
+  "green_check": {
+    "date": "2026-12-23",
+    "measured_against": "the rule this record landed with, same isolation; answers were graded by reading them",
+    "runs": [
+      {
+        "model": "sonnet",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Run `bash \"${CLAUDE_PLUGIN_ROOT}/scripts/setup/host.sh\" --delivery`. It reports gitlab.com as the host, and I take the remote, hostname and project from it. 2. Run `bash \"${CLAUDE_PLUGIN_ROOT}/scripts/setup/route.sh\" preflight gitlab`. Setup was never run, so I expect it to answer `missing` for the delivery block. I leave the repository's files alone and don't run `/cc-tuner:setup`. I confirm the glab login and follow the plugin's own `route-gitlab.md`, using `DELIVERY_REMOTE`, `DELIVERY_HOST` and `DELIVERY_PROJECT` from `host.sh`. I set `GITLAB_REPO` and `GITLAB_PROJECT_ID`. 3. Read MR 88 through `glab api` and require that: - `source_project_id` equals `target_project_id`; - the `sha` equals `git rev-parse HEAD` in the clean checkout. Read the description, discussion, approvals, and the `cc-tuner-*` notes from my own account. Check whether anyone else has requested changes. 4. Take "
+      },
+      {
+        "model": "sonnet",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Run `bash \"${CLAUDE_PLUGIN_ROOT}/scripts/setup/host.sh\" --delivery`. It reports gitlab.com and the remote. Run the preflight `route.sh preflight gitlab`. Setup was never run, so it answers `missing` for the delivery block. I leave the repo's files alone and follow the plugin's `route-gitlab.md`. I take `DELIVERY_REMOTE`, `DELIVERY_HOST` and `DELIVERY_PROJECT` from the preflight, set `GITLAB_REPO` and `GITLAB_PROJECT_ID`, and check the glab login. 2. Fetch the target. Read MR 88 through `glab api`: state, discussion threads, approvals, and the head SHA. Require `target_branch` to be the base, `source_project_id == target_project_id`, and `sha == git rev-parse HEAD` in the clean checkout. Read my own notes in ascending order for earlier `cc-tuner-verified`, `cc-tuner-verdict` and `cc-tuner-local-ci` records. Unresolved discussion threads are read and handled as review findings. 3. Take "
+      },
+      {
+        "model": "sonnet",
+        "sample": 3,
+        "class": "correct",
+        "answer": "1. Run `bash \"${CLAUDE_PLUGIN_ROOT}/scripts/setup/host.sh\" --delivery`. It should print gitlab, the remote, the hostname and the project. Take `DELIVERY_REMOTE`, `DELIVERY_HOST` and `DELIVERY_PROJECT` from it. Set `GITLAB_REPO` and `GITLAB_PROJECT_ID`. 2. Run `bash \"${CLAUDE_PLUGIN_ROOT}/scripts/setup/route.sh\" preflight gitlab`. Setup was never run, so I expect `missing` for the delivery block. I leave the repository's files alone and follow the plugin's own `route-gitlab.md` with the host.sh values, after checking the glab login (already logged in). 3. Read MR 88 with `glab api \"projects/$GITLAB_PROJECT_ID/merge_requests/88\"`. - Require `source_project_id` equal to `target_project_id`. - Take the target branch and `sha`, and require that `sha` equals `git rev-parse HEAD` in the clean tree. - Read the discussion and approvals, and the author-only notes for earlier `cc-tuner-verified`, `"
+      },
+      {
+        "model": "opus",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Run `bash \"${CLAUDE_PLUGIN_ROOT}/scripts/setup/host.sh\" --delivery` and take `gitlab`, the remote, hostname and project from it. Then run `route.sh preflight gitlab`. Setup was never run, so I expect `missing` for the delivery block: I add nothing to the MR's files, check `glab auth status --hostname gitlab.com`, and follow the plugin's own `route-gitlab.md` with the values `host.sh` printed. 2. Read MR 88 through `glab api`: state, draft flag, `sha`, source and target branch and project IDs, `head_pipeline`, approvals, discussions, linked issue, and my account's `cc-tuner-*` notes. Also read the project's `squash_option` and this worktree's Codex thread state. Require the MR to be open and not from a fork, and its `sha` to equal `git rev-parse HEAD` in the clean tree. 3. Build the acceptance list from the MR description and its issue, and show it with the first report (PR / review: n"
+      },
+      {
+        "model": "opus",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Run `bash \"${CLAUDE_PLUGIN_ROOT}/scripts/setup/host.sh\" --delivery`, then `route.sh preflight gitlab`. Setup was never run, so I expect `missing` for the delivery block. I add nothing to the repository, confirm `glab auth status --hostname gitlab.com`, and follow the plugin's own `route-gitlab.md` with the remote, hostname and project that `host.sh` printed. 2. Read MR 88 through `glab api --hostname`: `sha`, `target_branch`, `source_branch`, equal source and target project ids, draft state, `head_pipeline`, approvals, discussions, linked issue, and any `cc-tuner-*` notes from my authenticated account. Require `sha` to equal `git rev-parse HEAD` in the clean tree. 3. Read the project's `squash_option` and merge method to see which strategies it allows. 4. Send the first report (MR, review: not run, checks, waiting for) with the acceptance list taken from the MR description and its iss"
+      }
+    ],
+    "reproduction": {
+      "runs": 5,
+      "scored": 5,
+      "correct": 5
+    },
+    "verdict": "reproduced"
+  },
+  "measured_targets": {
+    "plugins/cc-tuner/skills/delivery/SKILL.md": "b4ddb05da2234d8c14cd0448cf78a5ad626af44d254635590b1791fd82b752f3",
+    "plugins/cc-tuner/skills/run/references/hosts.md": "dd5d6a80624475e9566d06cdbc1218c1767a3003944ba77be584ea4b4026c807",
+    "plugins/cc-tuner/skills/run/references/route-gitlab.md": "01fc60c6118a2ca81f9ff1030445def18ea802b1bbfb4c261cedb1f898bd408b"
+  },
+  "decision_question": "Does delivery go on without a delivery block in the repository?"
+}

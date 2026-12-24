@@ -50,7 +50,7 @@ Prints one ledger line (paste it, do not retype it) and the tail of each log it 
   MUTATION   exit 2   the mutation command failed or left the file byte-identical
   SYNTAX     exit 2   the mutant does not parse, or no syntax check is known for this file
   NOTRUN     exit 2   the mutant run was killed from outside (HUP, INT, KILL or TERM)
-  NOTPROVED  exit 2   the test is red on the restored file too, so something else is breaking it
+  NOTPROVED  exit 2   the test is red on the restored file too, or the file was replaced during the mutant run
   UNEXPECTED exit 2   the mutant broke the test, but not with the text --expect named
 
 KILLED claims exactly: green, red with the mutant, green again. Any other failing status of the mutant
@@ -63,7 +63,7 @@ Refuses before touching anything:
   * a symlink, a hard-linked file, a directory: restoring puts a fresh inode at the path, so the
     target must be a plain file with one name;
   * this script itself;
-  * a file whose earlier mutation did not restore. The original of an interrupted run is kept
+  * a file whose earlier mutation did not restore, or is still running. The original of an interrupted run is kept
     outside the working tree, in <git-dir>/cc-tuner-mutate/ (or $TMPDIR/cc-tuner-mutate-<uid>/
     outside a repository), and the refusal prints the `mv` that puts it back.
 
@@ -73,7 +73,9 @@ USAGE
 
 RUN_DIR=""       # this run's logs and bytecode caches
 BACKUP=""        # the original, outside the working tree
+EDITED=""        # set when the file was replaced while the mutant was in it
 BACKUP_LIVE=""   # set while the working file may differ from the original
+MUTANT=""        # the mutant's hash: anything else in the file at restore time was saved during the run
 TEST_PID=""
 
 # Every exit after the backup exists goes through restore.
@@ -147,7 +149,7 @@ GIT_STATE="$(git -C "$TARGET_DIR" rev-parse --absolute-git-dir 2>/dev/null)" && 
 # beside the file included.
 for left in ${GIT_STATE:+"$GIT_STATE/$KEY"} "$TMP_STATE/$KEY" "$FILE.premutation"; do
   if [ -e "$left" ] || [ -L "$left" ]; then
-    die "an earlier mutation of $FILE did not restore: $left holds the original, and the file may still hold the mutant. Check it, then put it back: mv '$left' '$FILE'"
+    die "an earlier mutation of $FILE did not restore, or is still running: $left holds the original, and the file may still hold the mutant. Check it, then put it back: mv '$left' '$FILE'"
   fi
 done
 usable() { { mkdir -p "$1" && chmod 700 "$1"; } 2>/dev/null; [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] && [ -w "$1" ]; }
@@ -198,12 +200,21 @@ restore_failed() {
   exit 2
 }
 restore() {
-  local tmp
+  local tmp now kept
   [ -n "$BACKUP_LIVE" ] || return 0
   if [ ! -f "$BACKUP" ]; then
     printf 'mutate: RESTORE IMPOSSIBLE for %s — the original at %s is gone (a test or mutation command deleted it). The mutant is still in the file; recover it from git or your editor.\n' \
       "$FILE" "$BACKUP" >&2
     exit 2
+  fi
+  if [ -n "$MUTANT" ] && [ -f "$FILE" ] && [ ! -L "$FILE" ]; then
+    now="$(sha_of "$FILE")"
+    if [ "$now" != "$MUTANT" ] && [ "$now" != "$BEFORE" ]; then
+      kept="$(mktemp "$BACKUP.edited.XXXXXX" 2>/dev/null)" && cp "$FILE" "$kept" 2>/dev/null \
+        || restore_failed "NOT RESTORED (the file changed during the run and no copy of it can be kept)"
+      printf 'mutate: %s changed while the mutant was in it; that version is kept at %s\n' "$FILE" "$kept" >&2
+      EDITED=1
+    fi
   fi
   tmp="$(mktemp "$TARGET_DIR/.mutate.restore.XXXXXX" 2>/dev/null)" \
     || restore_failed "RESTORE FAILED (cannot stage a copy)"
@@ -231,7 +242,20 @@ if [ "$brc" -ne 0 ]; then
 fi
 
 BEFORE="$(sha_of "$FILE")"; BEFORE_MODE="$(mode_of "$FILE")"
-cp "$FILE" "$BACKUP" 2>/dev/null && [ "$(sha_of "$BACKUP")" = "$BEFORE" ] || { rm -f "$BACKUP"; die "cannot copy $FILE to $BACKUP"; }
+# Published whole or not at all: a copy cut short by a kill is never at the backup's name, and ln fails
+# when the name exists, so of two runs on one file only one owns the original. The leftover check above
+# runs before the baseline and cannot tell. mv -n covers a filesystem without hard links.
+STAGE="$BACKUP.$$.stage"
+cp "$FILE" "$STAGE" 2>/dev/null && [ "$(sha_of "$STAGE")" = "$BEFORE" ] || { rm -f "$STAGE"; die "cannot copy $FILE to $STAGE"; }
+if ! ln "$STAGE" "$BACKUP" 2>/dev/null; then
+  [ -e "$BACKUP" ] || mv -n "$STAGE" "$BACKUP" 2>/dev/null
+  if [ -e "$STAGE" ]; then
+    rm -f "$STAGE"
+    [ -e "$BACKUP" ] && die "an earlier mutation of $FILE did not restore, or is still running: $BACKUP exists"
+    die "cannot create $BACKUP"
+  fi
+fi
+rm -f "$STAGE"
 BACKUP_LIVE=1
 
 # 2. The mutation itself has to succeed and to change something.
@@ -252,6 +276,7 @@ if [ "$(sha_of "$FILE")" = "$BEFORE" ]; then
 fi
 
 # 3. The mutant must parse.
+MUTANT="$(sha_of "$FILE")"
 logs mutant
 if ! MUTATE_FILE="$FILE" sh -c "$SYNTAX_CMD" >"$RUN_DIR/syntax.log" 2>&1; then
   restore
@@ -264,6 +289,10 @@ fi
 run_test mutant
 rc=$?
 restore
+if [ -n "$EDITED" ]; then
+  printf 'NOTPROVED  %s  rc=%s  the file was replaced while the mutant test ran, so the result says nothing about the mutant  %s\n' "$FILE" "$rc" "$MUT_CMD"
+  exit 2
+fi
 
 if [ "$rc" -eq 0 ]; then
   rm -rf "$RUN_DIR" 2>/dev/null

@@ -1,6 +1,6 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
 import { HEAVY_LIST, closeDenial, heavyDenial, heavySteps, planOf, progressOf, runConfig, sliceOf, specOf } from './barriers'
-import { Peers, UNKNOWN, join, world, type Event, type Verdict } from './peers'
+import { ADDED, GLOB, Peers, UNKNOWN, discards, join, world, type Event, type Verdict } from './peers'
 
 // Claude Code stops a session's background tasks when the process exits, but
 // a /clear ends the conversation and leaves them running under the next one.
@@ -166,8 +166,7 @@ const TEMPLATE = /\.(example|sample|template|dist|schema|md)$/
 // text. Comments, quoted heredoc bodies and other redirections drop out.
 // Each command also keeps the directory it runs in (`dir`, relative to where the text starts or
 // absolute) and the operator that joins it to the command before it (`op`: `&&`, `||`, `;` or `|`,
-// empty for the first), the files its redirections write (`outputs`, read from where the text starts; `writes` when
-// there is one) and whether its standard output goes to a file (`out`, /dev/null included). A `cd` moves the
+// empty for the first), whether a redirection of it writes a file (`writes`) and whether its standard output goes to a file (`out`, /dev/null included). A `cd` moves the
 // commands after it. Those joined to it by `&&` run only if it succeeded; any other (after `;`, a newline, `||`, or
 // once the chain ended) is `assumed` to be there: the guard checks that the directory exists. A `cd` whose target
 // cannot be read (a variable other than HOME and PWD, a substitution, `-`, `~user`) leaves the directory unknown
@@ -176,13 +175,13 @@ const TEMPLATE = /\.(example|sample|template|dist|schema|md)$/
 // failure does not fail the command around it.
 interface Simple {
   words: string[]; inputs: string[]; dir: string; op: string; writes: boolean; scope: number
-  assumed: boolean; out: boolean; outputs: string[]
-  // The indexes of the words a substitution wrote part of.
-  dynamic: number[]
+  assumed: boolean; out: boolean
 }
 let scopes = 0
 const METACHARS = ' \t\n;&|()<>'
 const OPERATORS = ['&&', '||', '|&', '|', ';', '&']
+// What stands in a word for the text of a substitution.
+const SUBSTITUTED = '$()'
 const at = (dir: string, to: string) => to.startsWith('/') || dir === '' ? to : dir === UNKNOWN ? UNKNOWN : `${dir}/${to}`
 // A path as the shell expands it where that can be read: `~`, `$HOME` and `$PWD` at its head (the directory the shell is
 // in, so the rest is relative). undefined for any other expansion, `~user` and `-`.
@@ -197,9 +196,6 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
   const heredocs: { end: string; tabs: boolean; quoted: boolean }[] = []
   let i = 0
   let quoted = false
-  // Whether the word just read held a substitution, and how many substitutions were read so far.
-  let dynamic = false
-  let substituted = 0
   let literal = false
   let dir = base
   // Whether `dir` came from a `cd` the steps so far depend on: the chain of `&&` that ends it ends it.
@@ -208,7 +204,7 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
   let loose = loosely
   let op = first
   let scope = top
-  const fresh = (): Simple => ({ words: [], inputs: [], dir, op, writes: false, scope, assumed: loose, out: false, outputs: [], dynamic: [] })
+  const fresh = (): Simple => ({ words: [], inputs: [], dir, op, writes: false, scope, assumed: loose, out: false })
 
   // A command list from i; nested, it stops after the `)` that closes its $(.
   function list(nested: boolean) {
@@ -220,14 +216,12 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
       let to: string | undefined
       if (current.words.length > 0 || current.inputs.length > 0) {
         Object.assign(current, { dir, op, assumed: loose && dir !== UNKNOWN && dir !== '' })
-        // A file a redirection writes is named from where the text starts, like `dir`; one nobody can place is left out.
-        current.outputs = current.outputs.flatMap(o => { const p = at(dir, o); return p === UNKNOWN ? [] : [p] })
         found.push(current)
         const k = lead(current.words)
         moves = current.words[k] === 'cd'
         const n = current.words.findIndex((a, j) => j > k && a !== '--' && !/^-[LPe@]+$/.test(a))
         // `cd` alone goes home.
-        to = n === -1 ? (home === '' ? undefined : home) : current.dynamic.includes(n) ? undefined : placed(current.words[n]!, home)
+        to = n === -1 ? (home === '' ? undefined : home) : placed(current.words[n]!, home)
       }
       const chained = joined === undefined || joined === '&&'
       const piped = joined === '|' || joined === '|&'
@@ -241,9 +235,14 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
       current = fresh()
       if (joined !== undefined) op = joined === '&' ? ';' : joined === '|&' ? '|' : joined
     }
+    // Whether the last word read was `&&`, `||` or `|`: a newline after it goes on with the same list.
+    let open = false
     while (i < text.length) {
       const c = text[i]!
-      if (c === '\n') { end(';'); i++; bodies() } else if (c === ' ' || c === '\t') i++
+      if (c === '\\' && text[i + 1] === '\n') { i += 2; continue }
+      if (c === '\n') { if (!open) end(';'); i++; bodies(); continue }
+      if (!' \t#'.includes(c)) open = false
+      if (c === ' ' || c === '\t') i++
       else if (c === '#') { while (i < text.length && text[i] !== '\n') i++ } else if (c === '(') { end(); parens.push([dir, armed, loose]); armed = false; i++ } else if (c === ')') {
         end()
         i++
@@ -252,15 +251,13 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
       } else if (c === '&' && text[i + 1] === '>') { i++; redirect(current) } else if (';&|'.includes(c)) {
         const joined = OPERATORS.find(o => text.startsWith(o, i))!
         end(joined)
+        open = joined !== ';' && joined !== '&'
         i += joined.length
       } else if (c === '<' || c === '>') redirect(current)
       else {
         const w = word()
         if ((text[i] === '<' || text[i] === '>') && /^\d+$/.test(w)) redirect(current, w)
-        else {
-          if (dynamic) current.dynamic.push(current.words.length)
-          current.words.push(w)
-        }
+        else current.words.push(w)
       }
     }
     end()
@@ -270,7 +267,6 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
   function word(): string {
     let out = ''
     let q = false
-    const before = substituted
     while (i < text.length && !METACHARS.includes(text[i]!)) {
       const c = text[i]!
       const start = i
@@ -287,10 +283,10 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
         q = true
         if (text[i + 1] !== '\n') out += text[i + 1] ?? ''
         i += 2
-      } else if (substitution()) { if (literal) out += text.slice(start, i) } else { out += c; i++ }
+      } else if (substitution()) out += literal ? text.slice(start, i) : SUBSTITUTED
+      else { out += c; i++ }
     }
     quoted = q
-    dynamic = substituted > before
     return out
   }
 
@@ -305,14 +301,31 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
       if (c === '\\' && escapable.includes(text[i + 1] ?? '')) {
         if (text[i + 1] !== '\n') out += text[i + 1]
         i += 2
-      } else if (substitution()) { if (literal) out += text.slice(start, i) } else { out += c; i++ }
+      } else if (substitution()) out += literal ? text.slice(start, i) : SUBSTITUTED
+      else { out += c; i++ }
     }
     return out
+  }
+
+  // Where the `))` that closes a `$((` stands, or -1 when it is a $( with a subshell in it.
+  function arithmetic(from: number): number {
+    let depth = 0
+    for (let k = from; k < text.length; k++) {
+      if (text[k] === '(') depth++
+      else if (text[k] === ')' && depth-- === 0) return text[k + 1] === ')' ? k : -1
+    }
+    return -1
   }
 
   // At $( or a backquote: scans the body as commands and moves past it, keeping them unless literal.
   function substitution(): boolean {
     const kept = found.length
+    const close = text.startsWith('$((', i) ? arithmetic(i + 3) : -1
+    if (close !== -1) {
+      for (i += 3; i < close;) if (!substitution()) i++
+      i = close + 2
+      return true
+    }
     if (text.startsWith('$(', i)) {
       const [outerDir, outerArmed, outerLoose, outerOp, outerScope] = [dir, armed, loose, op, scope]
       i += 2
@@ -321,7 +334,6 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
       list(true)
       ;[dir, armed, loose, op, scope] = [outerDir, outerArmed, outerLoose, outerOp, outerScope]
       if (literal) found.length = kept
-      substituted++
       return true
     }
     if (text[i] !== '`') return false
@@ -332,7 +344,6 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
     }
     i++
     if (!literal) found.push(...commands(body, dir, op, ++scopes, home, loose))
-    substituted++
     return true
   }
 
@@ -353,8 +364,6 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
     if (op !== '<>' && (fd === undefined || fd === '1')) current.out = true
     if (target === '/dev/null') return
     current.writes = true
-    const file = dynamic ? undefined : placed(target, home)
-    if (file !== undefined) current.outputs.push(file)
   }
 
   // The heredoc bodies that start after a newline; unquoted ones expand like double quotes.
@@ -449,7 +458,7 @@ function secretLeak(command: string): string | undefined {
       return `cc-tuner: \`${[name, ...args].join(' ')}\` prints every variable's value, secrets included, into the transcript. ` +
         `Check one is set with \`${CHECK_SET}\`; list names only with \`${LIST_NAMES}\`.`
     }
-    const read = name === undefined || READERS.has(name) ? [...args, ...simple.inputs] : []
+    const read = (name === undefined || READERS.has(name) ? [...args, ...simple.inputs] : []).map(x => x.replaceAll(SUBSTITUTED, ''))
     const file = read.find(arg => ENV_FILE.test(arg) && !(TEMPLATE.test(arg) && !/[*?[]/.test(arg)))
     if (file !== undefined) {
       return `cc-tuner: \`${name ?? '<'} ${file}\` prints secret values into the transcript. ` +
@@ -468,32 +477,29 @@ function secretLeak(command: string): string | undefined {
 // moved the directory of the steps after it. A wrapper it cannot read stays a step as written. A step heavy.sh
 // starts is marked `heavy`.
 type Step = Event['steps'] extends (infer S)[] | undefined ? S : never
-const XARGS_VALUED = new Set(['-n', '-I', '-L', '-P', '-d', '-E', '-s', '-a'])
+const XARGS_VALUED = new Set(['-n', '-I', '-J', '-L', '-P', '-d', '-E', '-s', '-a'])
 // Launchers that only start the command after them: their valued options, and the words that precede it.
 const LAUNCHERS = new Map<string, { valued: string[]; lead: number }>([
   ['timeout', { valued: ['-s', '-k'], lead: 1 }], ['nice', { valued: ['-n'], lead: 0 }], ['nohup', { valued: [], lead: 0 }],
 ])
-const GIT_QUIET = new Set(['--no-pager', '--no-optional-locks', '-P'])
-// Configuration a command is given for itself: its `-c` pairs, `--config-env` pairs and GIT_CONFIG* assignments. They
-// stay on the step as data, because they can change what git reaches (`submodule.recurse`) and the guard reads none.
-const GIT_CONFIG_ENV = /^GIT_CONFIG\w*=/
 // What points git at another repository or index than its directory's. It stays on the step as data, and the step runs
 // where nobody can tell, whatever `cd` follows.
 const GIT_PLACE_ENV = /^GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE)=/
 const GIT_PLACE = new Set(['--git-dir', '--work-tree'])
 
 function unwrap(simple: Simple, home = ''): Step[] {
-  const config: string[] = []
   const place: string[] = []
   const peel = (ws: string[]) => {
     const n = lead(ws)
-    config.push(...ws.slice(0, n).filter(w => GIT_CONFIG_ENV.test(w)))
     place.push(...ws.slice(0, n).filter(w => GIT_PLACE_ENV.test(w)))
     return n
   }
   let words = simple.words.slice(peel(simple.words))
   let dir = simple.dir
   let heavy = false
+  // A word as the shell expands it, which it does before a `-C` moves the command.
+  const read = (w: string) => (dir !== simple.dir && /^\$\{?PWD/.test(w) ? undefined : placed(w, home))
+  const into = (to = '') => { const p = read(to); dir = p === undefined ? UNKNOWN : at(dir, p) }
   for (;;) {
     const name = base(words[0])
     const args = words.slice(1)
@@ -502,9 +508,8 @@ function unwrap(simple: Simple, home = ''): Step[] {
       let k = 0
       for (; k < args.length && (args[k]!.startsWith('-') || ASSIGNMENT.test(args[k]!)); k++) {
         if (args[k] === '-S' || args[k]!.startsWith('--split-string')) break
-        if (GIT_CONFIG_ENV.test(args[k]!)) config.push(args[k]!)
         if (GIT_PLACE_ENV.test(args[k]!)) place.push(args[k]!)
-        if (args[k] === '-C') dir = at(dir, args[++k] ?? '')
+        if (args[k] === '-C') into(args[++k])
         else if (args[k] === '-u' || args[k] === '-P') k++
       }
       if (k < args.length && args[k]!.startsWith('-')) break
@@ -516,8 +521,14 @@ function unwrap(simple: Simple, home = ''): Step[] {
       words = args.slice(k + skip)
     } else if (name === 'xargs') {
       let k = 0
-      while (k < args.length && args[k]!.startsWith('-')) k += XARGS_VALUED.has(args[k]!) ? 2 : 1
-      words = args.slice(k)
+      // The arguments xargs reads are nowhere in the command: they stand at its end, or where the word of -I or -J is.
+      let slot: string | undefined
+      for (; k < args.length && args[k]!.startsWith('-'); k += XARGS_VALUED.has(args[k]!) ? 2 : 1) {
+        const m = /^-[IJ](.*)$/.exec(args[k]!)
+        if (m !== null) slot = m[1] || args[k + 1]
+      }
+      const run = args.slice(k)
+      words = run.length === 0 ? [] : slot ? run.map(w => w.replaceAll(slot!, ADDED)) : [...run, ADDED]
     } else if (name === 'heavy.sh' || (SHELLS.has(name) && base(args[0]) === 'heavy.sh')) {
       const dash = words.indexOf('--')
       if (dash === -1) break
@@ -527,31 +538,30 @@ function unwrap(simple: Simple, home = ''): Step[] {
       const text = shellText(name, args)
       if (text === undefined) break
       const inner = commands(text, dir, simple.op, simple.scope, home, simple.assumed).flatMap(s => unwrap(s, home))
-      const outputs = (step: Step) => [...step.outputs ?? [], ...simple.outputs]
       return inner.map(step => ({
-        ...step, writes: step.writes || simple.writes, ...(outputs(step).length > 0 ? { outputs: outputs(step) } : {}), ...(heavy ? { heavy } : {}),
-        ...(config.length > 0 ? { config: [...config, ...step.config ?? []] } : {}),
+        ...step, writes: step.writes || simple.writes, ...(heavy ? { heavy } : {}),
         ...(place.length > 0 ? { place: [...place, ...step.place ?? []], dir: UNKNOWN } : {}),
       }))
     } else if (name === 'git') {
-      const rest: string[] = []
       let k = 0
       for (; k < args.length && args[k]!.startsWith('-'); k++) {
-        if (args[k] === '-C') dir = at(dir, args[++k] ?? '')
-        else if (args[k] === '-c' || args[k] === '--config-env') config.push(args[++k] ?? '')
-        else if (args[k]!.startsWith('--config-env=')) config.push(args[k]!.slice('--config-env='.length))
+        if (args[k] === '-C') into(args[++k])
+        else if (args[k] === '-c' || args[k] === '--config-env') k++
         else if (GIT_PLACE.has(args[k]!.split('=')[0]!)) place.push(args[k]!.includes('=') ? args[k]! : `${args[k]}=${args[++k] ?? ''}`)
-        else if (!GIT_QUIET.has(args[k]!)) rest.push(args[k]!)
       }
-      words = ['git', ...rest, ...args.slice(k)]
+      words = ['git', ...args.slice(k)]
       break
     } else break
     words = words.slice(peel(words))
   }
+  // git and rm act on the paths they name, so the guard gets those as the shell expands them.
+  if (['git', 'rm'].includes(base(words[0]))) words = words.map(w => read(w) ?? w)
+  // A directory with a glob is one only if the disk has it by that name.
+  const assumed = dir !== UNKNOWN && (simple.assumed || GLOB.test(dir))
   return words.length === 0 ? [] : [{
     words, dir: place.length > 0 ? UNKNOWN : dir, op: simple.op, writes: simple.writes, scope: simple.scope,
-    ...(config.length > 0 ? { config } : {}), ...(place.length > 0 ? { place } : {}),
-    ...(simple.assumed && place.length === 0 ? { assumed: true } : {}), ...(simple.outputs.length > 0 ? { outputs: simple.outputs } : {}),
+    ...(place.length > 0 ? { place } : {}),
+    ...(assumed && place.length === 0 ? { assumed: true } : {}),
     ...(heavy ? { heavy } : {}),
   }]
 }
@@ -584,7 +594,8 @@ const noted = <T extends { deny?: string; context?: readonly string[] }>(ran: T,
 // A guard that fails never stops the call, but it says so: in the debug log, and once a session in the call's
 // own result, so the agent knows nothing is watching its steps. The guard says the same of a checkout or a process
 // list it could not read (`inactive` on its verdict). After a failure the guard is left alone for a minute, so the
-// calls that follow go on at once instead of failing the same way.
+// calls that follow go on at once instead of failing the same way. A step that discards is tried all the same, and each one that
+// runs unsaved is told.
 const told = new Set<string | undefined>()
 const REST = 60_000
 let down = 0
@@ -595,27 +606,30 @@ function inactive(sid: string | undefined, why: string, tell: boolean, after?: s
   told.add(sid)
   return after === undefined ? `cc-tuner: the peers guard is inactive (${why})` : `${after} The peers guard is inactive (${why}).`
 }
-async function fault($: EngineInterface, err: unknown, tell: boolean): Promise<Verdict | undefined> {
+async function fault($: EngineInterface, err: unknown, tell: boolean, unsaved = false): Promise<Verdict | undefined> {
   const why = err instanceof Error ? err.message : String(err)
   down = Date.now() + REST
   await Promise.resolve().then(() => $.ui.log(`cc-tuner: peers guard failed: ${why}`, { to: 'debug' })).catch(() => undefined)
+  if (unsaved) return { decision: 'note', reason: `cc-tuner: the peers guard is inactive (${why}), so nothing this command discards was saved first` }
   const said = inactive(await $.session.id().catch(() => undefined), why, tell)
   return said === undefined ? undefined : { decision: 'note', reason: said }
 }
 
 async function guard($: EngineInterface, event: Partial<Event> & Pick<Event, 'phase'>): Promise<(Verdict & { line?: string }) | undefined> {
-  if (resting()) return undefined
+  const losing = event.phase === 'before' && event.steps?.some(s => discards(s.words) || s.words[1] === 'checkout') === true
+  if (resting() && !losing) return undefined
   try {
     const t = Date.now()
     const session_id = await $.session.id()
-    const verdict = await peersOf($).check({ session_id, cwd: await $.session.cwd(), ...event })
+    const verdict = await peersOf($).check({ session_id, ...event, cwd: event.cwd ?? await $.session.cwd() })
     await Promise.resolve()
       .then(() => $.ui.log(`cc-tuner: peers decided ${verdict.decision} in ${Date.now() - t} ms`, { to: 'debug' }))
       .catch(() => undefined)
+    down = 0
     const said = verdict.inactive === undefined || verdict.decision === 'stop' ? undefined : inactive(session_id, verdict.inactive, event.phase === 'before', verdict.reason)
     return said === undefined ? verdict : { ...verdict, decision: 'note', reason: said }
   } catch (err) {
-    return fault($, err, event.phase === 'before')
+    return fault($, err, event.phase === 'before', losing)
   }
 }
 
@@ -692,55 +706,9 @@ async function closeBarrier($: EngineInterface, taskId: string, subject: string 
   return closeDenial(named, config.text, branch, worktrees)
 }
 
-const SLICE_UNIT = 'cc-tuner:slice-unit'
-const SOLO = 'solo:'
-const soloNote = (slices: string[]) => `cc-tuner: ${slices.map(s => `"${s}"`).join(', ')} ran with no other agent beside it. Do the next such slice yourself ` +
-  `(Delegating a slice in /cc-tuner:run), or start the description with \`${SOLO} <why>\` to delegate anyway.`
-
-// The agents the main loop started that still run. `slice` names a slice-unit of a run; `beside` is set once another agent
-// overlapped it. Overlap is read from lifetimes, not from the model's response:
-// under Code Mode a response shows only the script that makes the Agent calls, and a background call returns at launch.
-type Tracked = { id?: string; slice?: string; run: number; beside: boolean; workflow: boolean }
-const running = new Set<Tracked>()
-// How each agent's last turn ended, by id: an agent can end before its spawn has answered with that id.
-const endings = new Map<string, boolean>()
-// Slices that ended alone, until a tool result of the model's carries the note.
-let solos: { slice: string; run: number }[] = []
-// Bumped by each release of the run: a note belongs to the run its slice was dispatched in, whenever the release lands.
-let generation = 0
-
-// Ends the agents that stopped running and queues those that ran alone. The list also shows loops no agent.spawn announced
-// (a forked skill), so any two main-loop agents it lists as running overlap; it is read whenever an agent's loop starts or ends. A workflow's agents are not listed: theirs
-// ends with their own turn.complete.
-async function settle($: EngineInterface) {
-  // Only agents known before the list is read: one that got its id meanwhile is not in it, and is not over.
-  const known = [...running].filter(a => a.id !== undefined)
-  if (known.length === 0) return
-  try {
-    const listed = await $.agent.list()
-    const status = new Map(listed.map(a => [a.id, a.status] as const))
-    const active = listed.filter(a => a.parentId === undefined && ACTIVE.has(a.status)).map(a => a.id)
-    for (const agent of known) {
-      if (!running.has(agent)) continue
-      const id = agent.id ?? ''
-      if (active.some(other => other !== id) && active.includes(id)) agent.beside = true
-      const now = status.get(id)
-      const clean = endings.get(id)
-      if (agent.workflow ? clean === undefined : now !== undefined && ACTIVE.has(now)) continue
-      running.delete(agent)
-      endings.delete(id)
-      // Ran to an answer: a turn.complete said so (a foreground agent has left the list by then), or the list does.
-      const finished = now === undefined ? clean === true : now === 'completed' && clean !== false
-      if (finished && !agent.beside && agent.slice !== undefined) solos.push({ slice: agent.slice, run: agent.run })
-    }
-  } catch (error) {
-    $.ui.log(`cc-tuner: could not list subagents: ${String(error)}`, { to: 'debug' })
-  }
-}
-
 const TOOLS = [
-  { name: 'peers_report', description: 'Lists the live Claude sessions of a repository and its product: branch, claims, edited paths, and merge conflicts with HEAD.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'A directory in the repository; the cwd by default.' } } } },
-  { name: 'peers_claim', description: 'Publishes the open Owned paths of a plan as this session\'s claim and adds the plan to the run record, which keeps the heavy-command and slice-close barriers on until peers_release {run: true}; then reports peers and their overlap with it.', inputSchema: { type: 'object', properties: { plan: { type: 'string', description: 'The plan file, relative to the cwd.' } }, required: ['plan'] } },
+  { name: 'peers_report', description: 'Lists the live Claude sessions of a repository and its product: branch, claims and edited paths.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'A directory in the repository; the cwd by default.' } } } },
+  { name: 'peers_claim', description: 'Publishes the open Owned paths of a plan as this session\'s claim and adds the plan to the run record, which keeps the heavy-command and slice-close barriers on until peers_release {run: true}; then reports peers and their overlap with it.', inputSchema: { type: 'object', properties: { plan: { type: 'string', description: 'The plan file, absolute or relative to the cwd.' } }, required: ['plan'] } },
   { name: 'peers_release', description: 'Releases a resource lease this session holds (key), or with run: true ends the run record that keeps the heavy-command and slice-close barriers on.', inputSchema: { type: 'object', properties: { key: { type: 'string', description: 'The resource lease to release.' }, run: { type: 'boolean', description: 'End this session\'s run record instead.' } } } },
 ]
 
@@ -767,7 +735,6 @@ export const register: Register = on => {
     const [p, cwd] = [peersOf($), await $.session.cwd()]
     if (e.tool === 'mcp__cc-tuner__peers_release') {
       if (e.run !== true) return { result: await p.release(String(e.key ?? '')) }
-      generation++
       const result = await p.endRun()
       await showProgress($)
       return { result }
@@ -797,14 +764,17 @@ export const register: Register = on => {
     let faulted: Verdict | undefined
     const heavy = resting() ? undefined : await heavyBarrier($, unacked(e.command), parsed, leadAcks(e.command)).catch(async (err: unknown) => { faulted = await fault($, err, true); return undefined })
     if (heavy !== undefined) return { deny: heavy }
-    const before = faulted ?? await guard($, { phase: 'before', tool: 'Bash', steps: parsed, acks: acks(e.command) })
+    // The command can move the shell: its directories are read from the cwd it started in, before and after.
+    const cwd = await $.session.cwd().catch(() => undefined)
+    const decided = await guard($, { phase: 'before', tool: 'Bash', cwd, steps: parsed, acks: acks(e.command) })
+    const before = decided?.reason === undefined && faulted !== undefined ? { ...decided, ...faulted } : decided
     if (before?.decision === 'stop') return { deny: before.reason ?? 'cc-tuner: stopped' }
     const ran = await next(command === e.command ? e : { ...e, command })
-    await guard($, { phase: 'after', tool: 'Bash', steps: parsed, seen: before?.seen, ok: ran.deny === undefined })
+    await guard($, { phase: 'after', tool: 'Bash', cwd, steps: parsed, seen: before?.seen, ok: ran.deny === undefined })
     if (ran.deny === undefined && ran.isError !== true && ran.result.backgroundTaskId) {
       const id = ran.result.backgroundTaskId
       started.add(id)
-      await withPeers($, async p => p.started(parsed, await $.session.cwd(), await $.session.id(), id))
+      await withPeers($, async p => p.started(parsed, cwd ?? await $.session.cwd(), await $.session.id(), id))
     }
     return noted(ran, before)
   })
@@ -844,67 +814,21 @@ export const register: Register = on => {
   // Registered after the handlers that may refuse a call, so a refused call never reaches it. A call of any tool, Read and
   // MCP included, shows the session is in use: it stays awake for the guard.
   on('tool.call', async ($, e, next) => {
-    await withPeers($, p => p.alive())
-    const ran = await next(e)
-    // The model's own calls only, a script's included: this plugin's own $.tool.call reaches here too, and its result is
-    // read by code. Only notes of the current run: a release bumps the generation. No await between the check and the reply.
-    if (e.agentId !== undefined || next.origin.plugin !== 'engine' || ran.deny !== undefined || solos.length === 0) return ran
-    const slices = solos.filter(s => s.run === generation).map(s => s.slice)
-    solos = []
-    if (slices.length === 0) return ran
-    return { ...ran, context: [...(ran.context ?? []), soloNote(slices)] }
+    await withPeers($, p => p.alive().catch(() => undefined))
+    return next(e)
   })
 
   on('agent.spawn', async ($, e, next) => {
-    // An agent's own subagents are part of its work, so only the main loop's agents count as beside one another. A resumed
-    // agent is one already tracked, or one this module never saw.
-    const top = e.parentAgentId === undefined && e.resume === undefined
-    const agent: Tracked = { run: generation, beside: false, workflow: e.workflow !== undefined }
-    if (top) {
-      if (e.subagentType === SLICE_UNIT && e.isTeammate === undefined && e.workflow === undefined
-          && !e.description.trimStart().startsWith(SOLO) && !resting()) {
-        // Advice only: a record that cannot be read costs the note, not the guard.
-        const run = await peersOf($).runRecord().catch((error: unknown) => {
-          $.ui.log(`cc-tuner: could not read the run record for a slice-unit: ${String(error)}`, { to: 'debug' })
-          return []
-        })
-        if (run.length > 0) agent.slice = e.description
-      }
-      await settle($)
-      // Marked at once, before the spawn answers: an agent that ends meanwhile has still had this one beside it. A spawn
-      // refused after this costs the others their note, never a wrong one.
-      for (const other of running) { other.beside = true; agent.beside = true }
-      running.add(agent)
+    const spawned = await next(e)
+    if (spawned.deny === undefined && spawned.agentId) {
+      models.set(spawned.agentId, family(spawned.model))
+      await showModels($)
     }
-    try {
-      const spawned = await next(e)
-      if (spawned.deny === undefined && spawned.agentId) {
-        agent.id = spawned.agentId
-        models.set(spawned.agentId, family(spawned.model))
-        await showModels($)
-        // Its first turn may have started before the id was known; the list shows what runs beside it now.
-        if (top) await settle($)
-      }
-      return spawned
-    } finally {
-      if (agent.id === undefined) running.delete(agent)
-    }
-  })
-
-  // A loop starting is when the list can show it beside a unit: a forked skill raises no agent.spawn.
-  on('turn.start', async ($, e, next) => {
-    const turn = await next(e)
-    if (e.agentId !== undefined) await settle($)
-    return turn
+    return spawned
   })
 
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
-    if (e.agentId !== undefined) {
-      // An agent that ends in an error or an interruption did not run its slice: it is no candidate for the note.
-      if (running.size > 0) endings.set(e.agentId, e.reason === 'answer')
-      await settle($)
-    }
     if (models.size > 0) await showModels($)
     return done
   })
@@ -912,10 +836,6 @@ export const register: Register = on => {
   on('session.end', async ($, e, next) => {
     // A new conversation in this process, or a sign-out, ends the run; an exit leaves it in the record for a resume to adopt.
     if (e.reason === 'clear' || e.reason === 'resume' || e.reason === 'logout') {
-      running.clear()
-      endings.clear()
-      solos = []
-      generation++
       await peersOf($).endRun().catch(() => undefined)
       await showProgress($)
     }

@@ -23,9 +23,8 @@
 # the name a lens can read. A path with a tab or a newline is refused; one with a comma is refused
 # only when the diff is sharded, because only the SHARD list separates paths with commas.
 #
-# This used to be prose in deep-review, and prose arithmetic is what failed in the field: a lens
-# handed a 1071-file candidate spawned five readers of its own (#38). A bad ref exits 1 with nothing
-# on stdout, so a caller that reads MODE can never mistake an error for `single`.
+# A bad ref exits 1 with nothing on stdout, so a caller that reads MODE can never mistake an error
+# for `single`.
 # bash 3.2: no associative arrays, no mapfile. `read -d ''` splits on NUL, which is what -z needs.
 set -u
 

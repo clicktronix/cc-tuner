@@ -13,6 +13,9 @@
 # bash 3.2: no associative arrays, no mapfile.
 set -u
 
+# No developer's git configuration (signing, hooks) in any case.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
 FLOW_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FLOW_FIXTURES="$FLOW_LIB_DIR/fixtures"
 FLOW_PLUGIN="$(cd "$FLOW_LIB_DIR/../.." && pwd)"
@@ -47,7 +50,7 @@ equals() {
 # Registering it inside flow_workdir instead does not work, and the self-test caught it on the first
 # run: callers say `d="$(flow_workdir)"`, which is a subshell, so the subshell exits the instant the
 # function returns, fires its own EXIT trap, and deletes the directory before the caller can use it.
-FLOW_ROOT="$(mktemp -d)" || { printf 'FATAL: mktemp failed\n'; exit 1; }
+FLOW_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/cc-tuner.XXXXXX")" || { printf 'FATAL: mktemp failed\n'; exit 1; }
 trap 'rm -rf "$FLOW_ROOT"' EXIT
 
 # Session records the hooks module writes (any `claude -p` a test starts) stay inside the suite, never in

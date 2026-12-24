@@ -18,7 +18,7 @@ blocker. This procedure records work outside that obligation.
 For independent future work, check current code and work in flight, then search existing issues and
 epics for the same cause or deliverable. Add evidence and remaining work to a matching item; group
 related findings into one schedulable change. Create a new issue only for a distinct piece of work
-that is still needed. An optional suggestion with no planned outcome can remain a review note.
+that is still needed. An optional suggestion with no planned outcome stays a review note.
 
 Include the observed problem, the intended result and its source review. Follow
 [board.md](board.md) when a board is configured; otherwise create or update the issue
@@ -35,7 +35,8 @@ It owns location, persistence and closing for primary issues, groom comments and
 
 Finishing is the merge plus a clean machine. Preserve local tracker files through
 [Local issue files](#local-issue-files) before removing any worktree. For a remote delivery use the remote, host and project from the
-[delivery preflight](hosts.md) throughout cleanup:
+[delivery preflight](hosts.md) throughout cleanup. Switch only a checkout that is on the merged branch; leave any other
+where it is, and there only fetch and remove what this delivery created:
 
 ```bash
 git switch <target> && git pull --ff-only "$DELIVERY_REMOTE" <target>
@@ -62,8 +63,7 @@ Other hosts check the same fact. On GitLab, `glab mr view <iid> --repo "https://
 sha equal to the local tip. With no remote, `git rev-parse refs/heads/<target>` must equal the merged
 head, and the local tip must equal it too.
 
-On host `local` (no remote) skip `git pull` and `git fetch --prune`, and sync the target in the
-worktree that holds it (`git worktree list`).
+On host `local` (no remote) skip `git pull` and `git fetch --prune`: the route already moved the target.
 
 When cc-tuner's guard stops the switch or the pull, take a worktree instead of overriding it: sync
 the target in the one that holds it (`git worktree list`), or `git worktree add <path> <target>`.
@@ -82,9 +82,12 @@ record the answer in `sdlc.local.md`: the generated `sdlc.md` is rewritten on ev
 
 ## Merge strategies
 
-- Feature → `<target>`: **squash** — linear trunk, WIP chain collapses. The branch goes in After the merge.
-- Stacked PRs: **merge-commit inside the chain** (preserves ancestry), squash only when the top of
-  the stack lands on `<target>`. Squashing mid-chain orphans the SHAs of every PR above it.
+The spec's `merge:` decides. Choose it, or the strategy of a PR without a spec, from these:
+
+- Among the strategies the repository allows, the one its rules name, else the one its merged PRs used. Host `local`
+  only fast-forwards: `ff`.
+- A PR whose base is another open PR's branch takes a **merge commit**; squashing mid-chain orphans the SHAs of every
+  PR above it. Only the top of the stack follows the rule above.
 - Re-check the base of each stacked PR after the one below merges.
 
 ## Spec lifecycle (`PLANS/`)
@@ -94,15 +97,8 @@ plan is a different artifact (`task-plans/`): it stays where `plan-path.sh creat
 as work lands, and merges with the task. It is never moved or archived: `plan-path.sh`, SessionStart
 and `merge.sh` all find it there.
 
-1. Keep optional drafts in the repo's documented ignored scratch space; do not assume a companion
-   plugin path.
-2. Worth keeping → promote to `$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-path.sh" spec-dir)/YYYY-MM-DD-<slug>.md`
-   (the script picks `wiki/` or `docs/` and the repository's own spelling of the plans directory).
-   Minimum header: `Goal:`, `Issue:`, and `Architecture:`. Slices, owned paths, and blockers live in
-   the separate execution plan that links back to this spec.
-3. When an issue exists, the first paragraph links it and the issue body links the spec back.
-4. A PR completing the task moves the spec to `<plans-root>/ARCHIVE/PLANS/` before its first
-   candidate review, following Prepare the candidate below — never as a standalone doc PR.
+A PR completing the task moves the spec to `ARCHIVE/PLANS/` under the same `docs/` or `wiki/` before its first
+candidate review, following Prepare the candidate below — never as a standalone doc PR.
 
 ## Anti-patterns (case studies)
 
@@ -126,10 +122,8 @@ for resume; record later DoD evidence on the PR. For shared tasks, update compan
 - [ ] Issue is linked (`Closes #N` / `Refs #N`), or the PR explains why none is needed; when a board
       is configured, the card has Status and Priority
 - [ ] A new regression check was observed failing as specified, or the approved non-code baseline
-      was recorded. Read formatter/autofix diffs. If checked inputs changed, verify affected criteria
-      with relevant checks on the resulting state; reuse an existing result only if it was obtained
-      after those edits. A no-op or unaffected check can reuse earlier evidence. Do not require
-      typecheck and lint universally.
+      was recorded; formatter/autofix diffs were read. [verify](../../verify/SKILL.md#3-choose-the-proof-per-behaviour)
+      says which earlier results still count
 - [ ] Findings follow the scope contract in `.claude/rules/sdlc.md`, including regressions
       and older dependencies needed for acceptance; independent improvements remain optional
 - [ ] The verification steps and CI mode for the candidate are known. After creating or reusing the PR,

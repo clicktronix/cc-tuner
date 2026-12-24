@@ -10,6 +10,7 @@
 #   companion.sh state <plugin-id> [repo-root]
 #   companion.sh root  <plugin-id> [repo-root]
 #   companion.sh hint  <plugin-id> [repo-root]
+#   companion.sh missing-skills <plugin-id> [repo-root]
 #   companion.sh commands <plugin-id>
 #
 #   table   TSV, one row per companion: <id> <marketplace> <source> <needed-by> <also>. <id> names the
@@ -19,7 +20,9 @@
 #   codex   ready on success of `codex login status`, config on a configuration error, nologin on other failures,
 #           absent when codex is not on PATH.
 #   codex-error  first configuration error line with $HOME as ~; exit 1 if none.
-#   review  Prints the spec value (codex or none:<reason>), exit 0. With usable Codex but an
+#   review  Prints the spec value (codex or none:<reason>), exit 0. The bridge counts only when its usage
+#           line carries what delivery calls: begin --integration and --closing, check, renew --by and
+#           --rounds. With usable Codex but an
 #           unavailable bridge, prints setup:<state>, exit 2; settle setup before approving a spec.
 #   why     Explains an unavailable or declined review.
 #   optout  the reason this repository recorded for declining Codex review, exit 0; exit 1 when it did
@@ -31,22 +34,21 @@
 #           the resolver's own; an enabled copy under any accepted id wins over a disabled one.
 #   root    the install path of the enabled copy, exit 0; nothing and exit 1 when there is none
 #           (absent or disabled), 2 when it cannot be told.
+#   missing-skills  one line `<skill><TAB><what needs it>` for each skill the flow calls that the installed copy
+#           lacks; every one when it is not installed. A skill is found by its directory name under skills/.
 #   commands  the two `/plugin` lines that install the companion from nothing, from the table alone.
 #   hint    the one command that fixes the state, in `/plugin` form: `/plugin enable <found-id>` for a
 #           disabled copy; `/plugin install <id>` when the marketplace is configured from the expected
-#           repository; `/plugin marketplace add <source> && /plugin install <id>` when it is not
-#           configured at all. Nothing for an installed plugin. A marketplace of that name configured
+#           repository; the two lines `/plugin marketplace add <source>` and `/plugin install <id>` when
+#           it is not configured at all (a slash command takes the rest of its line as arguments, so the
+#           two are never joined). Nothing for an installed plugin. A marketplace of that name configured
 #           from a DIFFERENT repository is exit 3 with `CONFLICT: ...` on stderr and nothing on stdout.
 #
 # Exit 2 on a usage error or when the question cannot be answered (no `jq`, no plugin list).
 #
-# **One owner, and that is the whole point.** The companion table (id, marketplace, source), the codex
-# test with its two reason strings, the opt-out and the install hint were restated in doctor.sh,
-# prereq-check.sh and the setup node's prose, and the copies had already diverged: the node's
-# marketplace test matched a marketplace by name only, so a same-named marketplace from another
-# repository got a one-yes, user-scope install of whatever it carried. A marketplace counts as
-# configured only when its name AND its repo match; a name match from another repo is a stop that
-# names both sources, not an install.
+# One owner for the companion table, the codex test with its two reason strings, the opt-out and the
+# install hint. A marketplace counts as configured only when its name AND its repo match; a name match
+# from another repo is a stop that names both sources, not an install.
 #
 # An unreadable marketplace list counts as "not configured": the add step is the safe one to repeat.
 # `marketplace update` and `plugin update` presuppose both a marketplace and an install, so offering
@@ -54,7 +56,7 @@
 #
 # Seams: CC_TUNER_PLUGIN_LIST_CMD (read by plugin-here.sh) and CC_TUNER_MARKETPLACE_LIST_CMD (default
 # `claude plugin marketplace list --json`) stand in for the real commands in tests.
-# Only bash, git, jq, grep, sed and head: doctor runs this on a minimal PATH. bash 3.2 compatible:
+# Only bash, git, jq, find, grep, sed and head: doctor runs this on a minimal PATH. bash 3.2 compatible:
 # macOS ships 3.2.57.
 set -u
 
@@ -64,11 +66,11 @@ TAB="$(printf '\t')"
 table() {
   printf '%s\t%s\t%s\t%s\t%s\n' \
     'mattpocock-skills@mattpocock' 'mattpocock' 'mattpocock/skills' \
-    'grilling + domain-modeling + codebase-design in /cc-tuner:spec; pr, code-review + diagnosing-bugs in /cc-tuner:run' \
+    'grilling + domain-modeling + codebase-design in /cc-tuner:spec; pr, code-review + diagnosing-bugs in /cc-tuner:delivery' \
     'mattpocock-skills@claude-plugins-official'
   printf '%s\t%s\t%s\t%s\t%s\n' \
     'cc-codex-triage@cc-codex-triage' 'cc-codex-triage' 'clicktronix/cc-codex-triage' \
-    'required-review gate in /cc-tuner:run' \
+    'required-review gate in /cc-tuner:delivery' \
     ''
 }
 
@@ -88,7 +90,7 @@ EOF
   return 1
 }
 
-usage() { printf 'companion: usage: companion.sh table [plugin-id] | codex | codex-error | review|why|optout [repo-root] | state|root|hint <plugin-id> [repo-root] | commands <plugin-id>\n' >&2; exit 2; }
+usage() { printf 'companion: usage: companion.sh table [plugin-id] | codex | codex-error | review|why|optout [repo-root] | state|root|hint|missing-skills <plugin-id> [repo-root] | commands <plugin-id>\n' >&2; exit 2; }
 
 root_of() { # root_of [repo-root]
   local r="${1:-}"
@@ -155,7 +157,7 @@ cmd_review() { # review <repo-root>; $2 = reason | sentence
              grep -qF -- '--required' "$root/commands/review.md" 2>/dev/null; then
             # With no arguments the companion prints its public CLI usage without opening a thread.
             usage="$(bash "$root/scripts/review-state.sh" 2>&1)"
-            if [[ "$usage" == *--integration* ]] &&
+            if [[ "$usage" == *--integration* && "$usage" == *--closing* && "$usage" == *--rounds* ]] &&
                printf '%s\n' "$usage" | grep -Eq '(^|[[:space:]|])check <thread>' &&
                printf '%s\n' "$usage" | grep -Eq '(^|[[:space:]|])renew <thread> --by'; then
               [ "$2" != reason ] || echo codex
@@ -226,6 +228,33 @@ cmd_root() { # root <id> <repo-root>
   printf '%s\n' "${row%%$TAB*}"
 }
 
+# required_skills <id>: `<skill>|<what needs it>` per line, for a companion whose skills the flow calls.
+required_skills() {
+  case "$1" in
+    mattpocock-skills@mattpocock) printf '%s\n' \
+      'grilling|/spec grilling pass' \
+      'domain-modeling|/spec vocabulary pass' \
+      'codebase-design|/spec design step' \
+      'code-review|the review layer /cc-tuner:delivery requires' \
+      'diagnosing-bugs|the fix-the-class step of delivery' ;;
+  esac
+}
+
+cmd_missing_skills() { # missing-skills <id> <repo-root>
+  local root skill what
+  [ -n "$(col "$1" 2)" ] || { printf 'companion: %s is not a companion plugin\n' "$1" >&2; exit 2; }
+  root="$(resolve "$1" "$2")"; case $? in 0|1) ;; *) return 2 ;; esac
+  case "$root" in *"${TAB}disabled${TAB}"*) root="" ;; *) root="${root%%$TAB*}" ;; esac
+  while IFS='|' read -r skill what; do
+    [ -n "$skill" ] || continue
+    if [ -z "$root" ] || [ -z "$(find "$root/skills" -path "*/$skill/SKILL.md" -print 2>/dev/null | head -n 1)" ]; then
+      printf '%s\t%s\n' "$skill" "$what"
+    fi
+  done <<EOF
+$(required_skills "$1")
+EOF
+}
+
 cmd_hint() { # hint <id> <repo-root>
   local id="$1" mkt src st repo mkts
   mkt="$(col "$id" 2)"; src="$(col "$id" 3)"
@@ -251,7 +280,7 @@ cmd_hint() { # hint <id> <repo-root>
       "$mkt" "$repo" "$src" >&2
     exit 3
   else
-    printf '/plugin marketplace add %s && /plugin install %s\n' "$src" "$id"
+    printf '/plugin marketplace add %s\n/plugin install %s\n' "$src" "$id"
   fi
 }
 
@@ -284,6 +313,10 @@ case "$SUB" in
     [ -n "${1:-}" ] || usage
     command -v jq >/dev/null 2>&1 || { printf 'companion: jq is required\n' >&2; exit 2; }
     cmd_root "$1" "$(root_of "${2:-}")"; exit $? ;;
+  missing-skills)
+    [ -n "${1:-}" ] || usage
+    command -v jq >/dev/null 2>&1 || { printf 'companion: jq is required\n' >&2; exit 2; }
+    cmd_missing_skills "$1" "$(root_of "${2:-}")"; exit $? ;;
   hint)
     [ -n "${1:-}" ] || usage
     command -v jq >/dev/null 2>&1 || { printf 'companion: jq is required\n' >&2; exit 2; }

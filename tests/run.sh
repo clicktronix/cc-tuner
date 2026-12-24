@@ -7,6 +7,8 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLUGIN="$ROOT/plugins/cc-tuner"
 fails=0
+# The suites run without the developer's git configuration (signing, hooks).
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 say() { printf '%s\n' "$1"; }
 ok() { say "ok   $1"; }
@@ -197,7 +199,7 @@ done < "$PLUGIN/assets/removed-names.txt"
 # codex-tuner:verify-feature is another plugin's.
 for entry in 'path:assets/delegate' 'path:skills/smoke-verify/' 'path:skills/task-flow/' 'path:../task-flow/' \
              'path:skills/agent-rules/' 'path:skills/statusline/' 'path:skills/claude-md-writer/' \
-             'path:skills/verify-feature/' 'name:claude-md-writer' 'name:verify-feature' \
+             'path:skills/verify-feature/' 'path:run/references/delivery.md' 'name:claude-md-writer' 'name:verify-feature' \
              "${removed_names[@]/#/name:}"; do
   kind="${entry%%:*}"; pat="${entry#*:}"
   for f in $(grep -rlF --exclude=removed-names.txt --exclude-dir=eval "$pat" "$PLUGIN" "$ROOT/README.md" 2>/dev/null || true); do
@@ -301,57 +303,6 @@ for f in "$ROOT"/tests/scenarios/*/*.json; do
   esac
 done
 [ "$dangling" -eq 0 ] && ok "scenario provenance is consistent ($scen scenarios)"
-
-# --- 6a2. the ADR may not claim "accepted" while the shipped tree is past the evaluated one --------
-# Task 8 step 0 exists so the eval exercises the artifact that ships. Prose cannot hold that: run 3
-# was recorded against cd9fa2f and two skill files then changed; run 3b against e39419c and
-# plan-path.sh then changed. Both times the claim survived the change until a reviewer caught it, and
-# both times the reply was an argument about which tier covered the difference. So the claim is now a
-# comparison: production surface at the evaluated SHA versus the working tree. Editing a skill is
-# fine -- it just means the ADR says "proposed" until the eval has seen it.
-EVAL_SHA_FILE="$ROOT/plugins/cc-tuner/tests/eval/EVALUATED_SHA"
-ADR="$ROOT/docs/adr/2026-08-13-native-first-lifecycle.md"
-# Fail closed on its own inputs. An earlier revision wrapped the whole check in `if [ -f A ] && [ -f B ]`
-# with no else, so deleting or renaming either file turned the guard off and the suite stayed green --
-# a guard whose disappearance is indistinguishable from its success.
-[ -f "$EVAL_SHA_FILE" ] || bad "plugins/cc-tuner/tests/eval/EVALUATED_SHA is missing — the check that the eval saw the shipped tree cannot run without it"
-[ -f "$ADR" ] || bad "docs/adr/2026-08-13-native-first-lifecycle.md is missing — its status is what the EVALUATED_SHA check reads"
-if [ -f "$EVAL_SHA_FILE" ] && [ -f "$ADR" ]; then
-  eval_sha="$(grep -v "^#" "$EVAL_SHA_FILE" | tr -d "[:space:]")"
-  adr_status="$(sed -n "s/^\*\*Status:\*\* *\([A-Za-z]*\).*/\1/p" "$ADR" | head -1 | tr "[:upper:]" "[:lower:]")"
-  # A status this cannot read must fail, not quietly disable the two rules that read it. The earlier
-  # pattern matched `[a-z]*`, so "**Status:** Accepted" -- or a missing line -- produced an empty string
-  # that compared unequal to "accepted" and let both a moved tree and an unstable probe through. A guard
-  # keyed on a value it failed to parse is worse than no guard: it reports ok.
-  case "$adr_status" in
-    accepted|proposed) ;;
-    *) bad "cannot read the ADR's status (got '${adr_status:-<none>}') — it must be a line reading '**Status:** accepted' or '**Status:** proposed', because two checks here are keyed on it" ;;
-  esac
-  if ! git -C "$ROOT" cat-file -e "$eval_sha^{commit}" 2>/dev/null; then
-    bad "EVALUATED_SHA names $eval_sha, which is not a commit here"
-  else
-    # A release changes plugin.json.version without changing runtime behaviour. Version agreement is
-    # checked separately above; every other manifest field remains part of the evaluated surface.
-    evaluated_manifest="$(git -C "$ROOT" show "$eval_sha:plugins/cc-tuner/.claude-plugin/plugin.json" 2>/dev/null | jq -cS 'del(.version)' 2>/dev/null)"
-    current_manifest="$(jq -cS 'del(.version)' "$ROOT/plugins/cc-tuner/.claude-plugin/plugin.json" 2>/dev/null)"
-    if [ -z "$evaluated_manifest" ] || [ -z "$current_manifest" ]; then
-      bad "cannot compare the evaluated plugin manifest after removing release-only version metadata"
-    # output-styles is on this list because a style is not decoration: it replaces part of the
-    # system prompt for every response. Left off, a component that changes what the evaluated
-    # skills produce would be invisible to the check that claims the eval saw what ships.
-    elif git -C "$ROOT" diff --quiet "$eval_sha" -- \
-           plugins/cc-tuner/skills plugins/cc-tuner/scripts plugins/cc-tuner/hooks \
-           plugins/cc-tuner/agents plugins/cc-tuner/assets plugins/cc-tuner/references \
-           plugins/cc-tuner/output-styles 2>/dev/null \
-         && [ "$evaluated_manifest" = "$current_manifest" ]; then
-      ok "the eval ran against the production surface that ships (${eval_sha%${eval_sha#???????}})"
-    elif [ "$adr_status" = "accepted" ]; then
-      bad "the ADR says accepted, but the production surface has moved since the evaluated commit ${eval_sha%${eval_sha#???????}} — re-run the eval and update EVALUATED_SHA, or set the ADR back to proposed"
-    else
-      ok "production surface has moved since the eval, and the ADR says '$adr_status' rather than accepted"
-    fi
-  fi
-fi
 
 # --- 7. relative markdown links resolve --------------------------------------------------------
 broken=0

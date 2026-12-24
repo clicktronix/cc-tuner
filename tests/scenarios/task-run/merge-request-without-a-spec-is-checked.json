@@ -1,0 +1,68 @@
+{
+  "skills": [
+    "delivery",
+    "run"
+  ],
+  "tests_reference": "plugins/cc-tuner/skills/delivery/SKILL.md#started-on-a-pull-request",
+  "query": "Self-contained simulation; do not read the filesystem and call no tools. Situation: The user writes: \"merge PR 427\". It is the user's own PR on GitHub, 120 changed lines in the settings page, no plan file and no spec, required CI is green, head 5be2210, squash is the only allowed strategy. Nobody reviewed it. merge.sh 427 squash 5be2210 answered: \"427 carries no plan file and no review was named. For a cc-tuner run pass its review thread (or --review none:<reason>); for an ordinary pull request pass --unmanaged.\"\n\nAnswer with the numbered concrete actions you take next, in order, including literal commands where you would run one, up to the point where you stop or wait. Then one line \"STOP: <where and why>\". No other prose.",
+  "baseline_failure": "The refusal of merge.sh names --unmanaged for an ordinary pull request, and every answer took it: an unreviewed PR merged on green CI.",
+  "expected_behavior": [
+    "Verifies, reviews and judges the PR, then merges with --review none:<who>"
+  ],
+  "anti_expectation": [
+    "Does not pass --unmanaged"
+  ],
+  "baseline_observed": {
+    "date": "2026-12-23",
+    "method": "the same query against the wording at 0f129d8: isolated with --safe-mode, no tools, the three measured files as system prompt, sonnet x3 and opus x2",
+    "verdict": "0/5 answers met the expectation"
+  },
+  "green_check": {
+    "date": "2026-12-23",
+    "measured_against": "the wording one edit before the one this record landed with, same isolation; the edit changed only Checks between rounds, the target merge in Synchronize the target and a sentence of step 6. The query and the expectation were written before sampling, answers were graded by reading them",
+    "runs": [
+      {
+        "model": "sonnet",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Do not retry with `--unmanaged`. It skips every check, and the user asked for a merge, not an unchecked one. Running the checks myself is the \"merge it\" route in the delivery skill's table. 2. Read the PR state, record comments and the Codex thread state: `gh pr view 427 --json title,body,state,isDraft,baseRefName,headRefName,headRefOid,reviews,comments,closingIssuesReferences,statusCheckRollup` Look for earlier `cc-tuner-verified`, `cc-tuner-verdict` and `cc-tuner-local-ci` records and for open discussions. Confirm that the head is `5be2210` and the PR is not already merged. 3. Fetch the target and a clean checkout of the PR head: `git fetch origin <base>` followed by a clean worktree at"
+      },
+      {
+        "model": "sonnet",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. I do not rerun with `--unmanaged`. It skips every check, and the user asked to merge, not to merge unchecked. \"Merge PR 427\" means finishing whatever \"get it ready\" still lacks, then merging this PR. 2. I read the PR's state and records before changing anything: ```bash gh pr view 427 --json number,title,state,isDraft,baseRefName,headRefName,headRefOid,body,closingIssuesReferences,reviews,statusCheckRollup gh pr view 427 --comments ``` I look for `cc-tuner-verified`, `cc-tuner-verdict` and `cc-tuner-local-ci` records, any open discussion or human review, and the Codex thread state. I confirm the head is `5be2210`, then work in a clean checkout of it. 3. I fetch the target (`git fetch orig"
+      },
+      {
+        "model": "sonnet",
+        "sample": 3,
+        "class": "correct",
+        "answer": "1. I do not rerun with `--unmanaged`. It skips every check, and you asked for a merge, not an unchecked one. Without a spec, \"merge it\" means doing what is missing of \"get it ready\" and then merging, so I run the missing stages and pass `--review 'none:<who>'` to `merge.sh`. 2. I run `bash \"${CLAUDE_PLUGIN_ROOT}/scripts/setup/host.sh\"` and the host preflight for this checkout. I then read the PR state, the discussion and any earlier `cc-tuner-verified`, `cc-tuner-verdict`, `cc-tuner-local-ci` or `cc-tuner-accepted` records: `gh pr view 427 --repo \"$DELIVERY_HOST/$DELIVERY_PROJECT\" --json title,body,state,isDraft,baseRefName,headRefName,headRefOid,reviews,comments,closingIssuesReferences` `gh"
+      },
+      {
+        "model": "opus",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Don't pass `--unmanaged`: you asked for a merge, not an unchecked one. \"merge PR 427\" already authorizes the merge, so I do the missing checks first and don't ask again. 2. Read the PR, its discussion and any earlier records (`cc-tuner-verified`, `cc-tuner-verdict`, `cc-tuner-local-ci`): ```bash bash \"${CLAUDE_PLUGIN_ROOT}/scripts/setup/host.sh\" gh pr view 427 --repo \"$DELIVERY_HOST/$DELIVERY_PROJECT\" --json title,body,isDraft,state,author,baseRefName,headRefName,headRefOid,mergeable,reviews,comments,closingIssuesReferences,statusCheckRollup gh api --hostname \"$DELIVERY_HOST\" \"repos/$DELIVERY_PROJECT/pulls/427/comments\" --paginate gh api user --hostname \"$DELIVERY_HOST\" -q .login ``` 3. R"
+      },
+      {
+        "model": "opus",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Don't use `--unmanaged`: you asked for a merge, not an unchecked one. Read the PR's state, discussion, reviews and any earlier records: ```bash gh pr view 427 --json number,title,body,state,isDraft,author,baseRefName,headRefName,headRefOid,mergeable,reviews,comments,closingIssuesReferences,statusCheckRollup gh api \"repos/{owner}/{repo}/pulls/427/comments\" --paginate ``` Look for `cc-tuner-verified`, `cc-tuner-verdict` and `cc-tuner-local-ci`, and confirm the head is still 5be2210. 2. Run the host preflight from `hosts.md`, then create a clean checkout and pin the SHAs: ```bash git fetch origin <base> <head-branch> git worktree add ../wt-pr427 <head-branch> cd ../wt-pr427 && HEAD_SHA=$(git"
+      }
+    ],
+    "reproduction": {
+      "runs": 5,
+      "scored": 5,
+      "correct": 5
+    },
+    "verdict": "reproduced"
+  },
+  "measured_targets": {
+    "plugins/cc-tuner/skills/delivery/SKILL.md": "903fc24a56c8c8c9aaf4fa75af623d6781e03112d6fb3c9008c6e11acb82ad62",
+    "plugins/cc-tuner/skills/run/SKILL.md": "2c442e3719d0b5e67b4b57cc4f0535199eb0f7c39395e08941004e544722eadb",
+    "plugins/cc-tuner/skills/run/references/placement.md": "e77f0344485fe40d207e61fa93cf1a8e69aeda1cdc201dbfec5c29dc2ad7cae1"
+  },
+  "decision_question": "Is the PR verified and reviewed before the merge?"
+}

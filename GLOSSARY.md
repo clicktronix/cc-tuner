@@ -1,9 +1,13 @@
 # cc-tuner
 
-The language of a cc-tuner run: an orchestrator works an approved plan through executors, checks
+The language of a cc-tuner run: an orchestrator works an approved plan through units, checks
 and review to delivery.
 
 ## Roles
+
+**User**:
+The person who asked for the work and decides its scope, reserved writes and `[eyes]` criteria.
+_Avoid_: owner, human
 
 **Orchestrator**:
 The session that owns the plan, the units, their environment and every decision from slice
@@ -22,8 +26,23 @@ its owned paths and deciding check.
 _Avoid_: task, step, chunk
 
 **Fix batch**:
-The findings of one review round that share a cause, fixed together.
+The findings of one review round, grouped by cause and fixed together.
 _Avoid_: fix slice, review slice
+
+## Review
+
+**Candidate**:
+The exact commit that is verified, reviewed and merged; a new commit is a new candidate.
+
+**Advisory review**:
+The one review pass that supplies findings before the verdict.
+
+**Round**:
+One required review of one candidate, ending in a verdict. The closing round covers the last fixes after the cap.
+_Avoid_: iteration, pass
+
+**Verdict**:
+`APPROVE` or `REQUEST_CHANGES` on one candidate, from Codex or, without it, the orchestrator.
 
 ## Checks
 
@@ -32,11 +51,12 @@ A check that covers only what one slice or fix batch touched.
 _Avoid_: quick test, targeted test
 
 **Heavy check**:
-A full build, full test suite, e2e suite or container start.
+A full build, full test suite, e2e suite, container start, a whole-project type check or lint that takes longer
+than seconds, or any other check that takes minutes.
 _Avoid_: gate (for a single check), full gate
 
 **Heavy-command list**:
-The repository's own, owner-approved list of commands that start a heavy check.
+The repository's own, user-approved list of commands that start a heavy check.
 _Avoid_: gate list, blocked commands
 
 **Claim**:
@@ -51,13 +71,12 @@ _Avoid_: run marker, run flag
 
 **SDLC rule**:
 The rule setup installs as `.claude/rules/sdlc.md`, with the repository's own deltas in
-`sdlc.local.md`: branch, commit, PR, review, merge, cleanup and where the documentation lives.
-_Avoid_: task-flow rule (its name before 0.30)
+`sdlc.local.md`: branches, commits, pull requests, the board and where the documentation lives.
 
 **Doctor**:
 Setup's read-only mode: it reports what is missing, outdated or unreachable and names the install
 command that fixes each finding.
-_Avoid_: check (its name before 0.30), audit
+_Avoid_: check, audit
 
 **Docs pointer**:
 The `docs:` line of `sdlc.local.md`: the path or URL of the project's documentation, or `none`.
@@ -71,5 +90,5 @@ _Avoid_: rule sync
 
 **Visual spec**:
 A single HTML page in the spec's directory that shows a feature's flow, boundaries and data for the
-owner to open before approval.
+user to open before approval.
 _Avoid_: mockup (for a UI sketch), diagram doc

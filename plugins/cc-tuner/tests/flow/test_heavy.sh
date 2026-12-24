@@ -10,15 +10,17 @@ HEAVY="$FLOW_PLUGIN/scripts/heavy.sh"
 # This file is shared with codex-tuner (plugins/codex-tuner/scripts/heavy.sh in the codex-tuner
 # repository): both plugins lock the same slot directory, so both copies must run one protocol.
 # Change them together, byte for byte, and update this pin and codex-tuner's in the same change.
-HEAVY_SHA256=b8ea3190329c0b9a5c617e43b6915a8b3aca9fd8165bab71571b7ed5d7b78156
+HEAVY_SHA256=b9fc4e604e3790660bf5f21f20b814dca333c7a367f2b38976e768ca468b5006
 equals "helper-matches-codex-tuner" "$HEAVY_SHA256" \
   "$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$HEAVY")"
 W="$(flow_workdir)"
 # The machine's RAM must not decide any case: capacity is derived from this seam (16 GB -> 2 slots)
 # unless a case sets CC_TUNER_HEAVY_SLOTS itself.
 # Memory pressure is pinned to normal the same way: no case may depend on how loaded this machine is.
+# Both waits are bounded for every case, so a leaked slot ends as a failed case instead of a hung suite.
 export CC_TUNER_HEAVY_DIR="$W/slots" CC_TUNER_HEAVY_POLL=0.1 CC_TUNER_HEAVY_TOTAL_MB=16384 CC_TUNER_HEAVY_PRESSURE=normal
-unset CC_TUNER_HEAVY_HELD CC_TUNER_HEAVY_SLOTS CC_TUNER_HEAVY_PROC CC_TUNER_HEAVY_MEM_WAIT CC_TUNER_HEAVY_WAIT
+export CC_TUNER_HEAVY_MEM_WAIT=60 CC_TUNER_HEAVY_WAIT=60
+unset CC_TUNER_HEAVY_HELD CC_TUNER_HEAVY_SLOTS CC_TUNER_HEAVY_PROC
 
 # until_logged <file> <marker>: wait until the work under test has started, instead of guessing a
 # delay (the supervisor's start-up time is not a constant).
@@ -32,6 +34,15 @@ until_logged() {
   until grep -q "$2" "$1" 2>/dev/null; do
     sleep 0.05; n=$((n + 1))
     [ "$n" -lt 1200 ] || { fail "timed out waiting for $2"; return 1; }
+  done
+}
+
+# until_status <text>: wait until `status` shows it.
+until_status() {
+  local n=0
+  until bash "$HEAVY" status | grep -q "$1"; do
+    sleep 0.1; n=$((n + 1))
+    [ "$n" -lt 300 ] || { fail "timed out waiting for status: $1"; return 1; }
   done
 }
 
@@ -143,14 +154,38 @@ sleep 0.3
 touch "$W/e.release"
 wait "$B"
 equals "clean-launcher-work-finishes-first" "E-start E-end B-start" "$(tr '\n' ' ' < "$LOG" | sed 's/ $//')"
-until bash "$HEAVY" status | grep -q "all slots free"; do sleep 0.1; done
+until_status "all slots free"
+
+# Work that left the group and kept the lock holds the slot: status says so instead of "nothing runs".
+: > "$LOG"; rm -f "$W/g.release"
+CC_TUNER_HEAVY_SLOTS=1 bash "$HEAVY" --label daemoniser -- python3 -c "
+import subprocess
+subprocess.Popen(['sh', '-c', 'echo G-start >> $LOG; i=0; while [ ! -f $W/g.release ] && [ \$i -lt 200 ]; do sleep 0.05; i=\$((i + 1)); done'], start_new_session=True, close_fds=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+" 2>/dev/null
+until_logged "$LOG" G-start
+check "empty-group-held-slot-names-a-detached-process" "slot-1.lock is held by a detached process" "$(bash "$HEAVY" status)"
+touch "$W/g.release"
+until_status "all slots free"
+
+# Without --label the other sessions see the program's name, never its arguments.
+rm -f "$W/l.release"
+CC_TUNER_HEAVY_SLOTS=1 bash "$HEAVY" -- /usr/bin/env TOKEN=sekret sh -c "i=0; while [ ! -f '$W/l.release' ] && [ \$i -lt 200 ]; do sleep 0.05; i=\$((i + 1)); done" &
+A=$!
+until_status "slot-1:"
+STATUS="$(bash "$HEAVY" status)"
+check  "default-label-is-the-program-name" "slot-1: env weight=1" "$STATUS"
+absent "default-label-drops-the-arguments" "sekret" "$STATUS"
+touch "$W/l.release"; wait "$A"
 
 # Interrupting heavy.sh stops its whole group and frees the slot; nothing is left running.
 : > "$LOG"
 CC_TUNER_HEAVY_SLOTS=1 bash "$HEAVY" -- sh -c "echo D-start >> '$LOG'; sleep 2; echo D-end >> '$LOG'" &
 A=$!
 until_logged "$LOG" D-start
+T0=$(python3 -c 'import time; print(time.time())')
 kill -TERM "$A"; wait "$A" 2>/dev/null
+if python3 -c "import sys,time; sys.exit(0 if time.time() - $T0 < 4 else 1)"; then pass "interrupt-does-not-wait-for-an-ended-child"
+else fail "interrupt-does-not-wait-for-an-ended-child"; fi
 sleep 2.2
 equals "interrupt-stops-the-group" "D-start" "$(tr '\n' ' ' < "$LOG" | sed 's/ $//')"
 check  "interrupt-frees-slot" "all slots free" "$(bash "$HEAVY" status)"
@@ -160,7 +195,8 @@ check  "interrupt-frees-slot" "all slots free" "$(bash "$HEAVY" status)"
 # the work itself is killed as well.
 CC_TUNER_HEAVY_SLOTS=1 bash "$HEAVY" --label doomed -- sleep 30 &
 A=$!
-until [ -n "$(pgrep -P "$A" sleep)" ]; do sleep 0.05; done
+n=0
+until [ -n "$(pgrep -P "$A" sleep)" ] || [ "$n" -ge 200 ]; do sleep 0.05; n=$((n + 1)); done
 check "status-names-holder" "doomed" "$(bash "$HEAVY" status)"
 DOOMED="$(pgrep -P "$A" sleep)"
 kill -9 "$A" $DOOMED; wait "$A" 2>/dev/null
@@ -324,15 +360,26 @@ if kill -0 "$X" 2>/dev/null; then fail "orphaned-waiter-leaves-queue"; kill -9 "
 absent "orphaned-waiter-not-listed" "pid=$X " "$(bash "$HEAVY" status)"
 touch "$W/a.release"; wait "$A"
 equals "orphaned-waiter-never-ran" "A-start A-end" "$(order)"
-until bash "$HEAVY" status | grep -q "all slots free"; do sleep 0.1; done
+until_status "all slots free"
 
 
 # --- Memory pressure ----------------------------------------------------------------------------
 # The head of the queue holds its slots and waits while the OS reports pressure; the wait is bounded.
 rm -f "$W/slots/memory-deficit"
+# Under warn it waits only for another heavy check: alone it starts at once, and says why.
+OUT="$(CC_TUNER_HEAVY_PRESSURE=warn CC_TUNER_HEAVY_MEM_WAIT=60 bash "$HEAVY" -- echo alone-ran 2>&1)"
+check "warn-alone-starts" "alone-ran" "$OUT"
+check "warn-alone-says-so" "heavy.sh: memory pressure warn (" "$OUT"
+absent "warn-alone-does-not-wait" "waiting" "$OUT"
+OUT="$(CC_TUNER_HEAVY_PRESSURE=warn CC_TUNER_HEAVY_MEM_WAIT=60 bash "$HEAVY" --weight 2 -- echo both-ran 2>&1)"
+absent "warn-holding-every-slot-does-not-wait-for-itself" "waiting" "$OUT"
+# neighbour: another heavy check that holds one of the two slots until it is killed.
+neighbour() { bash "$HEAVY" --label neighbour -- sleep 60 2>/dev/null & NB=$!; until_status neighbour; }
+neighbour_gone() { kill "$NB" 2>/dev/null; wait "$NB" 2>/dev/null; until_status "all slots free"; }
 for LEVEL in warn critical; do
   : > "$LOG"
   : > "$W/p.err"
+  [ "$LEVEL" = critical ] || neighbour
   CC_TUNER_HEAVY_PRESSURE=$LEVEL CC_TUNER_HEAVY_MEM_WAIT=60 bash "$HEAVY" --label pressured -- sh -c "echo P-start >> '$LOG'" 2> "$W/p.err" &
   P=$!
   until_waiting_or_started "$W/p.err" "$LOG" P-start
@@ -342,7 +389,14 @@ for LEVEL in warn critical; do
   STATUS="$(CC_TUNER_HEAVY_PRESSURE=$LEVEL bash "$HEAVY" status)"
   check "pressure-$LEVEL-shown-by-status" "memory pressure: $LEVEL" "$STATUS"
   check "pressure-$LEVEL-head-keeps-its-slot" "pressured" "$STATUS"
-  kill "$P" 2>/dev/null; wait "$P" 2>/dev/null
+  if [ "$LEVEL" = warn ]; then
+    kill "$NB" 2>/dev/null; wait "$NB" 2>/dev/null
+    until_logged "$LOG" P-start
+    wait "$P"
+    equals "warn-starts-when-the-other-check-ends" "P-start" "$(order)"
+  else
+    kill "$P" 2>/dev/null; wait "$P" 2>/dev/null
+  fi
 done
 
 # A reading that turns normal lets the head start; the reason is printed once. Driven through the real
@@ -350,6 +404,7 @@ done
 mkdir -p "$W/linux/proc/pressure"
 psi() { printf 'some avg10=%s avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n' "$1" > "$W/linux/proc/pressure/memory"; }
 linux_env() { env -u CC_TUNER_HEAVY_PRESSURE PATH="$W/linux/bin:$PATH" CC_TUNER_HEAVY_PROC="$W/linux/proc" "$@"; }
+neighbour
 : > "$LOG"; psi 25.00
 : > "$W/p.err"
 linux_env CC_TUNER_HEAVY_MEM_WAIT=60 bash "$HEAVY" -- sh -c "echo P-start >> '$LOG'" 2> "$W/p.err" &
@@ -363,6 +418,7 @@ wait "$P"
 equals "pressure-gone-head-starts" "P-start" "$(order)"
 equals "pressure-reason-printed-once" "1" "$(grep -c 'waiting for memory pressure' "$W/p.err")"
 absent "pressure-gone-no-forced-line" "started under memory pressure" "$(cat "$W/p.err")"
+neighbour_gone
 
 # Normal pressure does not wait or say anything; an unreadable signal starts and says so.
 OUT="$(bash "$HEAVY" -- echo normal-ran 2>&1)"
@@ -374,7 +430,7 @@ check "unreadable-pressure-says-so" "pressure not measured" "$OUT"
 
 # The wait honours the caller going away.
 : > "$LOG"
-CC_TUNER_HEAVY_PRESSURE=warn CC_TUNER_HEAVY_MEM_WAIT=60 sh -c "bash '$HEAVY' --label orphanpressure -- sh -c 'echo Y-start >> $LOG' 2> '$W/y.err' & echo \$! > '$W/y.pid'; wait" &
+CC_TUNER_HEAVY_PRESSURE=critical CC_TUNER_HEAVY_MEM_WAIT=60 sh -c "bash '$HEAVY' --label orphanpressure -- sh -c 'echo Y-start >> $LOG' 2> '$W/y.err' & echo \$! > '$W/y.pid'; wait" &
 P=$!
 until_waiting_or_started "$W/y.err" "$LOG" Y-start
 Y="$(cat "$W/y.pid")"
@@ -438,23 +494,45 @@ sleep 0.3
 equals "expired-deficit-mark-waits-again" "" "$(order)"
 kill "$P" 2>/dev/null; wait "$P" 2>/dev/null
 rm -f "$W/slots/memory-deficit"
-until bash "$HEAVY" status | grep -q "all slots free"; do sleep 0.1; done
+until_status "all slots free"
 
 # The deficit mark lasts 600 s whatever the wait bound was: a 1 s bound still leaves the next ten
 # minutes free of pressure waits.
-CC_TUNER_HEAVY_PRESSURE=warn CC_TUNER_HEAVY_MEM_WAIT=1 bash "$HEAVY" -- true 2>/dev/null
+CC_TUNER_HEAVY_PRESSURE=critical CC_TUNER_HEAVY_MEM_WAIT=1 bash "$HEAVY" -- true 2>/dev/null
 LEFT="$(CC_TUNER_HEAVY_PRESSURE=warn bash "$HEAVY" status | sed -n 's/.*deficit mark: active, \([0-9]*\)s left.*/\1/p')"
 if [ -n "$LEFT" ] && [ "$LEFT" -gt 590 ]; then pass "deficit-mark-lasts-600s"; else fail "deficit-mark-lasts-600s (left: '$LEFT')"; fi
 rm -f "$W/slots/memory-deficit"
 
 # The bound is kept even when the poll interval is longer than the time left.
 T0=$(python3 -c 'import time; print(time.time())')
-OUT="$(CC_TUNER_HEAVY_POLL=3 CC_TUNER_HEAVY_PRESSURE=warn CC_TUNER_HEAVY_MEM_WAIT=1 bash "$HEAVY" -- true 2>&1)"
+OUT="$(CC_TUNER_HEAVY_POLL=3 CC_TUNER_HEAVY_PRESSURE=critical CC_TUNER_HEAVY_MEM_WAIT=1 bash "$HEAVY" -- true 2>&1)"
 T1=$(python3 -c 'import time; print(time.time())')
 check "forced-start-at-the-bound" "started under memory pressure after 1s" "$OUT"
 if python3 -c "import sys; sys.exit(0 if $T1 - $T0 < 2.5 else 1)"; then pass "pressure-wait-keeps-its-bound"
 else fail "pressure-wait-keeps-its-bound (took $(python3 -c "print(round($T1 - $T0, 2))")s)"; fi
 rm -f "$W/slots/memory-deficit"
+
+# --log keeps the whole output in a file, prints its end, and passes the exit code through.
+OUT="$(bash "$HEAVY" --log "$W/full.log" -- sh -c 'i=0; while [ $i -lt 100 ]; do echo "line $i"; i=$((i+1)); done; echo broke >&2; exit 7' 2>&1; printf 'rc=%s' "$?")"
+check "log-passes-exit-code" "rc=7" "$OUT"
+check "log-prints-the-end" "broke" "$OUT"
+absent "log-spares-the-start" "line 3
+" "$OUT"
+check "log-names-the-file" "heavy.sh: exit 7; all 101 lines are in $W/full.log" "$OUT"
+equals "log-prints-forty-lines-of-a-failure" "40" "$(printf '%s\n' "$OUT" | grep -cE '^(line [0-9]+|broke)$')"
+equals "log-holds-everything" "101" "$(wc -l < "$W/full.log" | tr -d ' ')"
+OUT="$(CC_TUNER_HEAVY_HELD=slot-1 bash "$HEAVY" --log "$W/inner.log" -- echo nested 2>&1)"
+check "log-works-inside-a-slot" "lines are in $W/inner.log" "$OUT"
+OUT="$(bash "$HEAVY" --log "$W/passed.log" -- sh -c 'i=0; while [ $i -lt 100 ]; do echo "line $i"; i=$((i+1)); done' 2>&1)"
+equals "log-prints-five-lines-of-a-success" "5" "$(printf '%s\n' "$OUT" | grep -cE '^line [0-9]+$')"
+bash "$HEAVY" --slots 1 -- sh -c "touch '$W/holding'; while [ ! -f '$W/release' ]; do sleep 0.1; done" >/dev/null 2>&1 &
+n=0; until [ -f "$W/holding" ] || [ "$n" -ge 100 ]; do sleep 0.1; n=$((n + 1)); done
+bash "$HEAVY" --slots 1 --log "$W/full.log" -- true >/dev/null 2>"$W/queued.err" &
+n=0; until grep -q "waiting for one of" "$W/queued.err" 2>/dev/null || [ "$n" -ge 100 ]; do sleep 0.1; n=$((n + 1)); done
+equals "log-keeps-the-last-run-while-the-next-one-waits" "101" "$(wc -l < "$W/full.log" | tr -d ' ')"
+touch "$W/release"; wait
+equals "log-is-new-once-the-check-starts" "0" "$(wc -l < "$W/full.log" | tr -d ' ')"
+check "log-unwritable-refused" "cannot write the log" "$(bash "$HEAVY" --log "$W/no/such/dir/x.log" -- true 2>&1)"
 
 check "no-command-refused" "no command" "$(bash "$HEAVY" -- 2>&1)"
 check "bad-slots-refused" "positive integer" "$(bash "$HEAVY" --slots 0 -- true 2>&1)"
@@ -491,7 +569,7 @@ check  "waiting-restates-holders"    "still waiting after"                  "$OU
 check  "bounded-wait-passes-code"    "rc=7"                                 "$OUT"
 # A heavy.sh inside that work must not queue again behind the same holder.
 check  "unslotted-work-nests"        "held=none"                            "$OUT"
-until bash "$HEAVY" status | grep -q "all slots free"; do sleep 0.1; done
+until_status "all slots free"
 
 # A slot directory that cannot be written (a sandboxed HOME) is the same case as a missing python3:
 # the check cannot be limited, and it still runs. It used to end in a Python traceback.
@@ -499,7 +577,7 @@ until bash "$HEAVY" status | grep -q "all slots free"; do sleep 0.1; done
 OUT="$(CC_TUNER_HEAVY_DIR="$W/not-a-dir/slots" bash "$HEAVY" --label nodir -- sh -c 'echo ran-anyway; exit 5' 2>&1; printf 'rc=%s' "$?")"
 check  "unwritable-dir-runs-command"  "ran-anyway"                                 "$OUT"
 check  "unwritable-dir-says-so"       "cannot write the slot directory"            "$OUT"
-check  "unwritable-dir-names-label"   "running without a slot: nodir"              "$OUT"
+check  "unwritable-dir-names-label"   "started without a slot: cannot write the slot directory $W/not-a-dir/slots: nodir" "$OUT"
 check  "unwritable-dir-passes-code"   "rc=5"                                       "$OUT"
 absent "unwritable-dir-no-traceback"  "Traceback"                                  "$OUT"
 OUT="$(CC_TUNER_HEAVY_DIR="$W/not-a-dir/slots" bash "$HEAVY" status 2>&1; printf 'rc=%s' "$?")"
@@ -525,5 +603,31 @@ if python3 "$(dirname "$0")/test_heavy_caller.py"; then
 else
   fail "caller-exit-and-detached-launch"
 fi
+
+# A setting that is not a number is heavy.sh's own refusal (64), before the command starts. A bad
+# POLL used to end in a Python traceback with exit 1, which the caller reads as the command failing;
+# a lone "." passed the shell check and failed the same way.
+for var in CC_TUNER_HEAVY_POLL CC_TUNER_HEAVY_WAIT CC_TUNER_HEAVY_MEM_WAIT CC_TUNER_HEAVY_DEFICIT; do
+  for bad in 2s .; do
+    OUT="$(env "$var=$bad" bash "$HEAVY" -- echo ran 2>&1; printf 'rc=%s' "$?")"
+    check  "bad-$var-'$bad'-refused" "$var must be a number of seconds" "$OUT"
+    check  "bad-$var-'$bad'-rc64"    "rc=64"                          "$OUT"
+    absent "bad-$var-'$bad'-no-run"  "ran"                            "$OUT"
+    absent "bad-$var-'$bad'-no-traceback" "Traceback"                 "$OUT"
+  done
+done
+OUT="$(CC_TUNER_HEAVY_POLL=.5 CC_TUNER_HEAVY_WAIT=1.5 bash "$HEAVY" -- echo ran 2>&1; printf 'rc=%s' "$?")"
+check "fractional-settings-still-run" "rc=0" "$OUT"
+
+# A count of zeros is zero, however many digits it has: it would run with no capacity at all.
+for flag in --slots --weight; do
+  for bad in 0 00 000; do
+    OUT="$(bash "$HEAVY" $flag $bad -- echo ran 2>&1; printf 'rc=%s' "$?")"
+    check  "zero-$flag-$bad-refused" "must be a positive integer" "$OUT"
+    check  "zero-$flag-$bad-rc64"    "rc=64"                      "$OUT"
+    absent "zero-$flag-$bad-no-run"  "ran"                        "$OUT"
+  done
+done
+check "leading-zero-count-still-runs" "rc=0" "$(bash "$HEAVY" --slots 02 --weight 01 -- true 2>&1; printf 'rc=%s' "$?")"
 
 exit $fails

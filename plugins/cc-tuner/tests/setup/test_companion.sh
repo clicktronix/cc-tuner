@@ -25,7 +25,7 @@ CT='cc-codex-triage@cc-codex-triage'
 # PATH with the utilities companion.sh uses and no codex; BIN_IN / BIN_OUT put a logged-in / logged-out
 # codex in front of it.
 NOCODEX="$W/nocodex"; mkdir -p "$NOCODEX"
-for u in bash git jq grep sed head dirname cat tr; do ln -s "$(command -v "$u")" "$NOCODEX/$u"; done
+for u in bash git jq grep sed head dirname cat tr find; do ln -s "$(command -v "$u")" "$NOCODEX/$u"; done
 mkcodex() { mkdir -p "$W/$1"; printf '#!/bin/sh\nif [ "$1" = login ]; then\n  exit %s\nfi\nexit 0\n' "$2" > "$W/$1/codex"; chmod +x "$W/$1/codex"; }
 mkcodex codex-in 0; mkcodex codex-out 1
 # Stub a configuration error from `codex login status`.
@@ -221,9 +221,11 @@ eq "hint-installed-is-silent" "" "$OUT"; eq "hint-installed-rc0" 0 "$RC"
 comp "$NOCODEX" "$DIS" "$MKT_NONE" hint "$MATT" "$REPO"
 eq "hint-disabled-enables" "/plugin enable $MATT" "$OUT"
 comp "$NOCODEX" "$LIST_NONE" "$MKT_NONE" hint "$MATT" "$REPO"
-eq "hint-no-marketplace-adds" "/plugin marketplace add mattpocock/skills && /plugin install $MATT" "$OUT"
+eq "hint-no-marketplace-adds" "/plugin marketplace add mattpocock/skills
+/plugin install $MATT" "$OUT"
 comp "$NOCODEX" "$LIST_NONE" "$MKT_NONE" hint "$CT" "$REPO"
-eq "hint-triage-no-marketplace-adds" "/plugin marketplace add clicktronix/cc-codex-triage && /plugin install $CT" "$OUT"
+eq "hint-triage-no-marketplace-adds" "/plugin marketplace add clicktronix/cc-codex-triage
+/plugin install $CT" "$OUT"
 comp "$NOCODEX" "$LIST_NONE" "$MKT_MATT" hint "$MATT" "$REPO"
 eq "hint-configured-installs" "/plugin install $MATT" "$OUT"
 comp "$NOCODEX" "$LIST_NONE" "$MKT_CT" hint "$CT" "$REPO"
@@ -231,11 +233,14 @@ eq "hint-triage-configured-installs" "/plugin install $CT" "$OUT"
 comp "$NOCODEX" "$LIST_NONE" "$MKT_MATT_UPPER" hint "$MATT" "$REPO"
 eq "hint-repo-match-ignores-case" "/plugin install $MATT" "$OUT"
 comp "$NOCODEX" "$LIST_NONE" "$MKT_OTHER_NAME" hint "$MATT" "$REPO"
-eq "hint-other-marketplace-name-still-adds" "/plugin marketplace add mattpocock/skills && /plugin install $MATT" "$OUT"
+eq "hint-other-marketplace-name-still-adds" "/plugin marketplace add mattpocock/skills
+/plugin install $MATT" "$OUT"
 comp "$NOCODEX" "$LIST_NONE" "false" hint "$MATT" "$REPO"
-eq "hint-unreadable-marketplace-list-adds" "/plugin marketplace add mattpocock/skills && /plugin install $MATT" "$OUT"
+eq "hint-unreadable-marketplace-list-adds" "/plugin marketplace add mattpocock/skills
+/plugin install $MATT" "$OUT"
 comp "$NOCODEX" "$LIST_NONE" "$(as_json '{not-json')" hint "$MATT" "$REPO"
-eq "hint-unparsable-marketplace-list-adds" "/plugin marketplace add mattpocock/skills && /plugin install $MATT" "$OUT"
+eq "hint-unparsable-marketplace-list-adds" "/plugin marketplace add mattpocock/skills
+/plugin install $MATT" "$OUT"
 
 # Same marketplace name, another repository: a stop that names both sources, and nothing on stdout.
 comp "$NOCODEX" "$LIST_NONE" "$MKT_MATT_FORK" hint "$MATT" "$REPO"
@@ -266,6 +271,25 @@ eq "hint-disabled-ignores-conflict" "/plugin enable $MATT" "$OUT"
 
 comp "$NOCODEX" "false" "$MKT_NONE" hint "$MATT" "$REPO"
 eq "hint-unlistable-rc2" 2 "$RC"; eq "hint-unlistable-prints-nothing" "" "$OUT"
+
+# --- missing-skills: the skills the flow calls, asked of the installed copy -----------------------------
+mkroot() { # mkroot <dir> [skill to omit]: a copy carrying every required skill, one per category folder
+  local s; for s in grilling domain-modeling codebase-design code-review diagnosing-bugs; do
+    [ "$s" != "${2:-}" ] || continue
+    mkdir -p "$W/$1/skills/cat/$s"; : > "$W/$1/skills/cat/$s/SKILL.md"
+  done
+}
+mkroot matt-full; mkroot matt-partial codebase-design
+row() { as_json "[{\"id\":\"$MATT\",\"version\":\"1.0.0\",\"scope\":\"user\",\"enabled\":true,\"installPath\":\"$W/$1\"}]"; }
+comp "$NOCODEX" "$(row matt-full)" "$MKT_NONE" missing-skills "$MATT" "$REPO"
+eq "missing-skills-complete-copy-prints-nothing" "" "$OUT"; eq "missing-skills-complete-copy-rc0" 0 "$RC"
+comp "$NOCODEX" "$(row matt-partial)" "$MKT_NONE" missing-skills "$MATT" "$REPO"
+case "$OUT" in "codebase-design$TAB"*) pass "missing-skills-names-the-skill-and-its-use" ;; *) fail "missing-skills-names-the-skill-and-its-use ($OUT)" ;; esac
+eq "missing-skills-one-line-per-skill" 1 "$(printf '%s\n' "$OUT" | grep -c .)"
+comp "$NOCODEX" "$LIST_NONE" "$MKT_NONE" missing-skills "$MATT" "$REPO"
+eq "missing-skills-uninstalled-names-all-five" 5 "$(printf '%s\n' "$OUT" | grep -c .)"
+comp "$NOCODEX" "$LIST_NONE" "$MKT_NONE" missing-skills "$CT" "$REPO"
+eq "missing-skills-of-a-plugin-with-none-is-silent" "" "$OUT"
 
 # --- usage ----------------------------------------------------------------------------------------------
 comp "$NOCODEX" "$LIST_NONE" "$MKT_NONE"

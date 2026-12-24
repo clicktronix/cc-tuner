@@ -43,8 +43,9 @@
 # reach `ssh` as an option or a caller's command line.
 #
 # SSH aliases: `ssh -G` resolves aliases (`Host github-work` / `HostName github.com`) from ssh_config.
-# Setup accepts a known literal host directly. Delivery compares resolved endpoints too, treating
-# GitHub's alternate SSH endpoint ssh.github.com as GitHub.
+# Setup accepts a known literal host directly. Delivery compares resolved endpoints too, and keeps
+# a known host whose alias resolves to a name nothing recognises. GitHub's alternate SSH endpoint
+# ssh.github.com is GitHub and GitLab's altssh.gitlab.com is GitLab, in both modes.
 #
 # glab `ssh_host`: a GitLab whose SSH endpoint differs from its web/API host (`ssh.forge.example` for
 # `forge.example`) records it under that host, and glab resolves remotes through it. So does this
@@ -128,8 +129,8 @@ GLAB_SSH="$(printf '%s\n' "$GLAB_ROWS" | sed -n 's/^s //p')"
 classify() {
   C_HOST=other; C_VIA=none; C_NAME="$1"
   case "$1" in
-    github.com) C_HOST=github; C_VIA=url; return ;;
-    gitlab.com) C_HOST=gitlab; C_VIA=url; return ;;
+    github.com|ssh.github.com) C_HOST=github; C_VIA=url; C_NAME=github.com; return ;;
+    gitlab.com|altssh.gitlab.com) C_HOST=gitlab; C_VIA=url; C_NAME=gitlab.com; return ;;
   esac
   local ssh to mapped=""
   while read -r ssh to; do
@@ -173,9 +174,9 @@ fi
 
 # resolve_url <effective Git URL> -> forge classification and CLI project path.
 resolve_url() {
-  local url="$1" kind=path rhost="" scheme="" rest auth="" before resolved
+  local url="$1" kind=path rhost="" scheme="" rest auth="" before resolved known_host known_via known_name
   local ssh_cmd="${CC_TUNER_SSH_CMD:-ssh}"
-  PROJECT=""
+  PROJECT=""; SAME_PATH=""
   case "$url" in
     file://*) ;;
     *://*)
@@ -197,26 +198,29 @@ resolve_url() {
   case "$rhost" in ''|-*|*[!a-z0-9._-]*) C_HOST=other; C_VIA=none; C_NAME=""; PROJECT=""; return ;; esac
 
   classify "$rhost"
+  known_host="$C_HOST"; known_via="$C_VIA"; known_name="$C_NAME"
   if [ "$kind" = ssh ] && { [ "$C_HOST" = other ] || [ "$DELIVERY" = yes ]; } &&
       command -v "${ssh_cmd%% *}" >/dev/null 2>&1; then
     resolved="$(lower "$($ssh_cmd -G -- "$rhost" 2>/dev/null | sed -n 's/^hostname //p;/^hostname /q')")"
     case "$resolved" in ''|-*|*[!a-z0-9._-]*) ;; *) classify "$resolved" ;; esac
+    if [ "$C_HOST" = other ] && [ "$known_host" != other ]; then
+      C_HOST="$known_host"; C_VIA="$known_via"; C_NAME="$known_name"
+    fi
   fi
   [ "$DELIVERY" = yes ] || return 0
 
+  PROJECT="${PROJECT%/}"; PROJECT="${PROJECT%.git}"
+  case "$PROJECT" in *[!a-zA-Z0-9._/-]*) PROJECT="" ;; esac
+  case "/$PROJECT/" in *//*|*/./*|*/../*) PROJECT="" ;; esac
   # A web port identifies a distinct service, while the forge CLI targets the login hostname.
-  # GitHub's hosted alternate SSH endpoint is a transport for the same API repository.
-  case "$kind:$C_NAME" in ssh:ssh.github.com) classify github.com ;; esac
   case "$scheme:$auth" in
     http:*:80|https:*:443|git:*:9418|ssh:*|git+ssh:*|ssh+git:*|:*) ;;
     *:*:*) PROJECT="" ;;
     http:*|https:*|git:*) ;;
     *) PROJECT="" ;;
   esac
-
-  PROJECT="${PROJECT%/}"; PROJECT="${PROJECT%.git}"
-  case "$PROJECT" in *[!a-zA-Z0-9._/-]*) PROJECT="" ;; esac
-  case "/$PROJECT/" in *//*|*/./*|*/../*) PROJECT="" ;; esac
+  # Another host has no forge project: its repository is the URL path, compared as it is.
+  SAME_PATH="$PROJECT"
   case "$C_HOST:$PROJECT" in
     github:*/*/*) PROJECT="" ;;
     github:*/*|gitlab:*/*) ;;
@@ -243,11 +247,15 @@ case "$PUSH_URL" in
 esac
 
 if [ "$URL" != "$PUSH_URL" ]; then
-  FETCH_HOST="$C_HOST"; FETCH_VIA="$C_VIA"; FETCH_NAME="$C_NAME"; FETCH_PROJECT="$PROJECT"
+  FETCH_HOST="$C_HOST"; FETCH_VIA="$C_VIA"; FETCH_NAME="$C_NAME"; FETCH_PROJECT="$PROJECT"; FETCH_PATH="$SAME_PATH"
   resolve_url "$PUSH_URL"
   PUSH_PROJECT="$PROJECT"; CHECK_PROJECT="$FETCH_PROJECT"
+  if [ "$FETCH_HOST" = other ]; then PUSH_PROJECT="$SAME_PATH"; CHECK_PROJECT="$FETCH_PATH"; fi
   if [ "$FETCH_HOST" = github ]; then
     PUSH_PROJECT="$(lower "$PUSH_PROJECT")"; CHECK_PROJECT="$(lower "$CHECK_PROJECT")"
+  fi
+  if [ "$FETCH_HOST" = other ] && { [ -z "$CHECK_PROJECT" ] || [ -z "$PUSH_PROJECT" ] || [ -z "$FETCH_NAME" ]; }; then
+    delivery_fail 'fetch and push URLs cannot be compared (no host or no repository path); select a remote that uses one URL'
   fi
   [ -n "$CHECK_PROJECT" ] && [ "$FETCH_HOST:$FETCH_NAME:$CHECK_PROJECT" = "$C_HOST:$C_NAME:$PUSH_PROJECT" ] ||
     delivery_fail 'fetches and pushes to different repositories; select a remote that uses one repository'

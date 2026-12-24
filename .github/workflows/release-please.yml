@@ -16,6 +16,7 @@ permissions:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    timeout-minutes: 75
     steps:
       - id: release
         uses: googleapis/release-please-action@v4
@@ -63,8 +64,13 @@ jobs:
         with:
           ref: ${{ steps.release-pr.outputs.sha }}
           persist-credentials: false
-          # tests/run.sh compares the accepted production surface with EVALUATED_SHA.
-          fetch-depth: 0
+
+      - name: Set up Node
+        # As in validate.yml: test_saved.sh needs node --experimental-transform-types.
+        uses: actions/setup-node@v4
+        if: ${{ steps.release-pr.outputs.sha != '' }}
+        with:
+          node-version: '24'
 
       - name: Install the pinned Claude Code
         # tests/run.sh validates and tests the hooks module with the claude CLI, as validate.yml does.

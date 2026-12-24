@@ -30,10 +30,8 @@ The branch and PR attach to the **sub-issue**. The epic closes when its children
 
 ## Board recipes (GitHub Projects)
 
-Boards are GitHub-only: outside GitHub the spec says `board: none`. Use these recipes only when the
-repository has a configured board and the user permits updates. For local-only work, `board: none`
-or tasks without an issue, skip project commands, fields and project-scope setup. Omit `--project`
-when creating an issue without a board.
+Boards are GitHub-only: outside GitHub the spec says `board: none`. Without a board omit `--project` when
+creating an issue.
 
 **Create an issue directly on the board (preferred):**
 
@@ -75,8 +73,15 @@ they are stable per board.
 The `gh project *` commands need the `project` token scope; without it they fail with an opaque
 GraphQL error. Fix once per machine: `gh auth refresh -s project`.
 
-**Card lifecycle:** on the board when the spec is approved; In Progress when implementation opens
-after recording the prior status; In review when the PR opens, where the board has that option; Done
-after the merge that **fully completes** the issue (`Closes`/`Fixes` link). A partial `Refs #N` merge
-returns the card to In Progress. An epic's card follows its first and last sub-issue. `/cc-tuner:spec` and
-`/cc-tuner:run` name each moment; outside them, follow the same sequence.
+## Card lifecycle
+
+Skip every board step for `board: none`, local-only work, a task without an issue, or board writes reserved for a
+person. Otherwise add a missing card and set its status:
+
+1. **Todo** when the issue is filed or its spec approved, with its parent epic. Set an unset Priority to the approved one.
+2. **In Progress** when implementation starts; an unstarted parent epic moves with it.
+3. **In review** when the PR opens, where the board has that status.
+4. **Done** after the merge that fully completes the issue (`Closes`/`Fixes`). An epic follows its last sub-issue.
+5. Back to **In Progress** after a partial `Refs` merge. No other step moves a card back.
+
+Report a failed move and continue.

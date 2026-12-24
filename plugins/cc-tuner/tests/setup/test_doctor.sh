@@ -10,6 +10,7 @@
 # gh and glab keep. The gh and glab stubs log every call to $CALLS, which is how "doctor passed the
 # remote's host to the CLI" and "doctor never asked the network which host this is" are asserted.
 set -u
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 DOCTOR="$(cd "$(dirname "$0")/../../scripts/setup" && pwd)/doctor.sh"
 fails=0
 
@@ -24,6 +25,8 @@ mkenv() { # builds $STUB (PATH) + $H (home) + $R (repo, physical path in $RP)
   T="$(mktemp -d)" || { echo "FATAL: mktemp failed"; exit 1; }
   STUB="$T/bin"; FAKE_HOME="$T/plugin-home"; H="$T/home"; R="$T/repo"
   mkdir -p "$STUB" "$FAKE_HOME" "$H/.claude" "$R"
+  MATT_DIR="$T/matt"   # an installed mattpocock-skills copy carrying every skill the flow calls
+  for s in grilling domain-modeling codebase-design code-review diagnosing-bugs; do mkdir -p "$MATT_DIR/skills/cat/$s"; : > "$MATT_DIR/skills/cat/$s/SKILL.md"; done
   MKT="$T/marketplaces.json"; printf '[]' > "$MKT"   # `claude plugin marketplace list --json`: none configured
   GH_AUTH_RC=0; GLAB_AUTH_RC=0; GLAB_HELP=both; PROFILE=""
   CALLS="$T/calls"; : > "$CALLS"
@@ -80,20 +83,20 @@ prompt_input() {
 }
 # Stand in for `claude plugin marketplace list --json`: $1 is the JSON array it prints.
 marketplaces() { printf '%s' "$1" > "$MKT"; }
-matt_only() { claude_plugins '[{"id":"mattpocock-skills@mattpocock","version":"1.0.0","scope":"user","enabled":true}]'; }
+matt_only() { claude_plugins '[{"id":"mattpocock-skills@mattpocock","version":"1.0.0","scope":"user","enabled":true,"installPath":"__MATT__"}]'; }
 # Stand in for `claude plugin list --json`; $1 is the JSON array it prints, with `__REPO__` standing
 # for this fixture's repo path. Pass it as a single-quoted literal: bash 3.2 brace-expands a quoted
 # command substitution used as a function argument, which shreds JSON objects into separate words.
 claude_plugins() {
   { printf '#!/bin/sh\ncat <<%s\n' "'PLUGINS_EOF'"
-    printf '%s\n' "$1" | sed "s|__REPO__|$RP|g"
+    printf '%s\n' "$1" | sed -e "s|__REPO__|$RP|g" -e "s|__MATT__|$MATT_DIR|g"
     printf 'PLUGINS_EOF\n'
   } > "$STUB/claude"
   chmod +x "$STUB/claude"
 }
 plugins_ok() {   # both companions installed user-wide
   claude_plugins '[
-    {"id":"mattpocock-skills@mattpocock","version":"1.0.0","scope":"user","enabled":true},
+    {"id":"mattpocock-skills@mattpocock","version":"1.0.0","scope":"user","enabled":true,"installPath":"__MATT__"},
     {"id":"cc-codex-triage@cc-codex-triage","version":"0.10.0","scope":"user","enabled":true}
   ]'
 }
@@ -115,9 +118,15 @@ check   "heavy-list-absent-warns"   "WARN heavy-command list not written — /cc
 absent  "heavy-list-absent-not-ok"  "ok   heavy-command list" "$OUT"
 mkdir -p "$R/.claude/cc-tuner" && printf '# commands that start a heavy check\nmake check\n' > "$R/.claude/cc-tuner/heavy-commands"
 OUT="$(run)"
-check   "heavy-list-present-ok"     "ok   heavy-command list (.claude/cc-tuner/heavy-commands)" "$OUT"
+check   "heavy-list-present-ok"     "ok   heavy-command list: 1 entry (.claude/cc-tuner/heavy-commands)" "$OUT"
 absent  "heavy-list-present-no-warn" "heavy-command list not written" "$OUT"
 check   "heavy-list-present-no-blockers" "doctor: no blockers" "$OUT"
+printf '# only a comment\n\n' > "$R/.claude/cc-tuner/heavy-commands"
+OUT="$(run)"
+check   "heavy-list-empty-warns"    "WARN heavy-command list has no entries" "$OUT"
+absent  "heavy-list-empty-not-ok"   "ok   heavy-command list" "$OUT"
+printf 'make check\npytest\n' > "$R/.claude/cc-tuner/heavy-commands"
+check   "heavy-list-counts-entries" "ok   heavy-command list: 2 entries" "$(run)"
 rm -rf "$R/.claude/cc-tuner"
 mkdir -p "$R/docs/agents" && : > "$R/docs/agents/issue-tracker.md"
 absent  "matt-setup-present-quiet"  "mattpocock-skills not configured" "$(run)"
@@ -134,7 +143,7 @@ rm -f "$R/AGENTS.md" "$R/CLAUDE.md"
 # The same plugin from the official marketplace is the same plugin: its skills are addressed by
 # plugin name. Listed only as mattpocock-skills@claude-plugins-official it used to be a MISS.
 claude_plugins '[
-  {"id":"mattpocock-skills@claude-plugins-official","version":"1.3.1","scope":"user","enabled":true},
+  {"id":"mattpocock-skills@claude-plugins-official","version":"1.3.1","scope":"user","enabled":true,"installPath":"__MATT__"},
   {"id":"cc-codex-triage@cc-codex-triage","version":"0.14.0","scope":"user","enabled":true}
 ]'
 OUT="$(run)"
@@ -155,6 +164,7 @@ rm -rf "$T"
 mkenv; tool git; tool python3; ghstub "'project'"; plugins_ok
 OUT="$(run)"; rc=$?
 check  "jq-missing-warned"  "WARN jq" "$OUT"
+absent "jq-missing-says-nothing-of-the-test-runner" "test runner" "$OUT"
 absent "jq-missing-no-miss" "^MISS "    "$OUT"
 [ $rc -eq 0 ] && echo "PASS jq-missing-rc0" || { echo "FAIL jq-missing-rc0 (rc=$rc)"; fails=1; }
 rm -rf "$T"
@@ -196,7 +206,7 @@ rm -rf "$T"
 # --- an install scoped to ANOTHER project cannot answer for this repo -----------------------------
 mkenv; tool git; tool jq; ghstub "'project'"
 claude_plugins '[
-  {"id":"mattpocock-skills@mattpocock","version":"9.9.9","scope":"project","enabled":true,"projectPath":"/somewhere/else"},
+  {"id":"mattpocock-skills@mattpocock","version":"9.9.9","scope":"project","enabled":true,"installPath":"__MATT__","projectPath":"/somewhere/else"},
   {"id":"cc-codex-triage@cc-codex-triage","version":"0.10.0","scope":"user","enabled":true}
 ]'
 OUT="$(run)"
@@ -209,9 +219,9 @@ rm -rf "$T"
 # so without this order doctor reports whichever row happens to come first — a coin flip on version.
 mkenv; tool git; tool jq; ghstub "'project'"
 claude_plugins '[
-  {"id":"mattpocock-skills@mattpocock","version":"1.0.0","scope":"user","enabled":true},
-  {"id":"mattpocock-skills@mattpocock","version":"2.0.0","scope":"project","enabled":true,"projectPath":"__REPO__"},
-  {"id":"mattpocock-skills@mattpocock","version":"9.9.9","scope":"project","enabled":true,"projectPath":"/somewhere/else"},
+  {"id":"mattpocock-skills@mattpocock","version":"1.0.0","scope":"user","enabled":true,"installPath":"__MATT__"},
+  {"id":"mattpocock-skills@mattpocock","version":"2.0.0","scope":"project","enabled":true,"installPath":"__MATT__","projectPath":"__REPO__"},
+  {"id":"mattpocock-skills@mattpocock","version":"9.9.9","scope":"project","enabled":true,"installPath":"__MATT__","projectPath":"/somewhere/else"},
   {"id":"cc-codex-triage@cc-codex-triage","version":"0.10.0","scope":"user","enabled":true}
 ]'
 OUT="$(run)"
@@ -225,7 +235,7 @@ rm -rf "$T"
 # would be a false green in the one tool whose job is to say whether the environment works.
 mkenv; tool git; tool jq; ghstub "'project'"
 claude_plugins '[
-  {"id":"mattpocock-skills@mattpocock","version":"1.0.0","scope":"user","enabled":true},
+  {"id":"mattpocock-skills@mattpocock","version":"1.0.0","scope":"user","enabled":true,"installPath":"__MATT__"},
   {"id":"mattpocock-skills@mattpocock","version":"2.0.0","scope":"project","enabled":false,"projectPath":"__REPO__"},
   {"id":"cc-codex-triage@cc-codex-triage","version":"0.10.0","scope":"user","enabled":true}
 ]'
@@ -271,15 +281,70 @@ check  "sdlc-stale-hint"   "/cc-tuner:setup install sdlc" "$OUT"
 absent "sdlc-stale-no-miss" "^MISS " "$OUT"
 rm -rf "$T"
 
+# --- an installed mattpocock-skills copy that lacks a skill the flow calls is not ok --------------------
+mkenv; tool git; tool jq; tool python3; ghstub "'project'"; plugins_ok
+rm -rf "$MATT_DIR/skills/cat/codebase-design"
+OUT="$(run)"; rc=$?
+check  "matt-incomplete-copy-misses"        "MISS mattpocock-skills@mattpocock .*codebase-design"         "$OUT"
+check  "matt-incomplete-copy-names-the-update" "claude plugin update mattpocock-skills@mattpocock"        "$OUT"
+absent "matt-incomplete-copy-not-ok"        "ok   mattpocock-skills@mattpocock"                            "$OUT"
+[ $rc -eq 1 ] && echo "PASS matt-incomplete-copy-blocks" || { echo "FAIL matt-incomplete-copy-blocks (rc=$rc)"; fails=1; }
+rm -rf "$T"
+
+# --- gh: a stale second account does not fail the check, and only the active account's scopes count ----------
+mkenv; tool git; tool jq; tool python3; plugins_ok
+printf '#!/bin/sh\nif [ "$1" = auth ]; then\n  case " $* " in *" --active "*) echo "  - Token scopes: '"'"'gist'"'"', '"'"'project'"'"'"; exit 0 ;; esac\n  exit 1\nfi\nexit 0\n' > "$STUB/gh"; chmod +x "$STUB/gh"
+OUT="$(run)"
+check  "gh-stale-second-account-is-authenticated" "ok   gh (authenticated for github.com)" "$OUT"
+check  "gh-active-account-scope-counts"           "ok   gh token has the 'project' scope"  "$OUT"
+absent "gh-stale-second-account-no-miss"          "^MISS "                                  "$OUT"
+rm -rf "$T"
+
+# --- python3: absent or older than 3.9 names what stops working, and is not a blocker -----------------------
+mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
+OUT="$(run)"; rc=$?
+check  "python3-missing-warned"        "WARN python3"            "$OUT"
+check  "python3-missing-names-spec"    "WARN python3.*/cc-tuner:spec" "$OUT"
+check  "python3-missing-names-verdicts" "WARN python3.*review verdict" "$OUT"
+check  "python3-missing-names-heavy"   "WARN python3.*heavy" "$OUT"
+absent "python3-missing-no-miss"       "^MISS "                  "$OUT"
+[ $rc -eq 0 ] && echo "PASS python3-missing-rc0" || { echo "FAIL python3-missing-rc0 (rc=$rc)"; fails=1; }
+printf '#!/bin/sh\nexit 1\n' > "$STUB/python3"; chmod +x "$STUB/python3"
+OUT="$(run)"
+check  "python3-old-warned"            "WARN python3.*3.9"       "$OUT"
+check  "python3-old-names-spec"        "WARN python3.*/cc-tuner:spec" "$OUT"
+absent "python3-old-not-ok"            "ok   python3"            "$OUT"
+rm -f "$STUB/python3"; tool python3
+check  "python3-current-ok"            "ok   python3"            "$(run)"
+rm -rf "$T"
+
 # --- MCP probe: only runs in full mode, and reads connection state not mere presence -------------
 mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
-printf '#!/bin/sh\ncat <<EOF\ncontext7: https://mcp.context7.com/mcp (HTTP) - OK Connected\nchrome-devtools: npx chrome-devtools-mcp - X Failed to connect\nEOF\n' > "$STUB/mcpfix"
+printf '#!/bin/sh\ncat <<EOF\ncontext7: https://mcp.context7.com/mcp (HTTP) - OK Connected\nchrome-devtools: npx chrome-devtools-mcp --api-key sekret-key - X Failed to connect\nEOF\n' > "$STUB/mcpfix"
 chmod +x "$STUB/mcpfix"
 OUT="$( cd "$R" && PATH="$STUB" HOME="$FAKE_HOME" CC_TUNER_HOME="$H" CLAUDE_CONFIG_DIR="$PROFILE" \
         CC_TUNER_MCP_CMD="mcpfix" bash "$DOCTOR" full 2>&1 )"
 check  "mcp-connected-ok"      "ok   MCP 'context7' connected"                 "$OUT"
-check  "mcp-not-connected"     "WARN MCP 'chrome-devtools' configured but not" "$OUT"
+check  "mcp-not-connected"     "WARN MCP 'chrome-devtools' configured but not connected: X Failed to connect" "$OUT"
+absent "mcp-command-line-not-printed" "sekret-key"                              "$OUT"
 absent "mcp-not-a-blocker"     "^MISS "                                          "$OUT"
+
+# A server a plugin supplies is listed as plugin:<plugin>:<server>; it is the same server.
+printf '#!/bin/sh\ncat <<EOF\nplugin:context7:context7: npx -y @upstash/context7-mcp - OK Connected\nplugin:browser:chrome-devtools: npx chrome-devtools-mcp - OK Connected\nEOF\n' > "$STUB/mcpplugin"
+chmod +x "$STUB/mcpplugin"
+OUT="$( cd "$R" && PATH="$STUB" HOME="$FAKE_HOME" CC_TUNER_HOME="$H" CLAUDE_CONFIG_DIR="$PROFILE" \
+        CC_TUNER_MCP_CMD="mcpplugin" bash "$DOCTOR" full 2>&1 )"
+check  "mcp-plugin-server-connected"        "ok   MCP 'context7' connected"       "$OUT"
+check  "mcp-plugin-browser-server-connected" "ok   MCP 'chrome-devtools' connected" "$OUT"
+absent "mcp-plugin-server-not-unconfigured" "MCP '.*' not configured"                   "$OUT"
+
+# Each missing server says what it costs: research for context7, the browser instrument for chrome-devtools.
+printf '#!/bin/sh\necho "other: x - OK Connected"\n' > "$STUB/mcpnone"; chmod +x "$STUB/mcpnone"
+OUT="$( cd "$R" && PATH="$STUB" HOME="$FAKE_HOME" CC_TUNER_HOME="$H" CLAUDE_CONFIG_DIR="$PROFILE" \
+        CC_TUNER_MCP_CMD="mcpnone" bash "$DOCTOR" full 2>&1 )"
+check  "mcp-context7-missing-costs-research" "WARN MCP 'context7' not configured.*WebFetch" "$OUT"
+check  "mcp-browser-missing-costs-ui-proof"  "WARN MCP 'chrome-devtools' not configured.*NOT PROVED" "$OUT"
+absent "mcp-browser-missing-not-a-research-fallback" "chrome-devtools' not configured.*WebFetch" "$OUT"
 
 # quick mode must NOT probe -- the probe health-checks every server and can hang for 30s each
 OUT="$( cd "$R" && PATH="$STUB" HOME="$FAKE_HOME" CC_TUNER_HOME="$H" CLAUDE_CONFIG_DIR="$PROFILE" \
@@ -341,7 +406,7 @@ OUT="$(run)"
 check "statusline-absent" "statusline not installed" "$OUT"
 SL_SRC="$(dirname "$DOCTOR")/../../assets/statusline/statusline.sh"
 cat "$SL_SRC" > "$H/.claude/cc-tuner-statusline.sh"
-check "statusline-current-ok" "ok   statusline script installed and current" "$(run)"
+check "statusline-current-ok" "ok   statusline script current" "$(run)"
 echo '# older' >> "$H/.claude/cc-tuner-statusline.sh"
 OUT="$(run)"
 check "statusline-differs-warns" "WARN statusline script differs from the plugin's — /cc-tuner:setup install statusline" "$OUT"
@@ -351,7 +416,7 @@ OUT="$(run)"
 check "custom-profile-does-not-use-default-script" "statusline not installed" "$OUT"
 check "custom-profile-env-hint" "$PROFILE/settings.json" "$OUT"
 cat "$SL_SRC" > "$PROFILE/cc-tuner-statusline.sh"
-check "custom-profile-script-present" "ok   statusline script installed and current" "$(run)"
+check "custom-profile-script-present" "ok   statusline script current" "$(run)"
 
 rm -rf "$T"
 
@@ -396,6 +461,8 @@ mkenv; tool git; tool jq; ghstub "'project'"; claude_plugins '[]'
 OUT="$(run)"
 check  "matt-no-marketplace-add"        "/plugin marketplace add mattpocock/skills"  "$OUT"
 check  "matt-no-marketplace-install"    "/plugin install mattpocock-skills@mattpocock" "$OUT"
+absent "matt-no-marketplace-commands-not-chained" "&&" "$OUT"
+check  "matt-no-marketplace-commands-on-own-lines" "^ *\/plugin marketplace add mattpocock/skills$" "$OUT"
 marketplaces '[{"name":"mattpocock","source":"github","repo":"mattpocock/skills"}]'
 OUT="$(run)"
 check  "matt-marketplace-configured-installs" "/plugin install mattpocock-skills@mattpocock" "$OUT"
@@ -413,6 +480,9 @@ check  "triage-installed-not-logged-in-warns"  "WARN cc-codex-triage@cc-codex-tr
 codexstub 0
 OUT="$(run)"
 check  "triage-unusable-install-requires-setup" "review bridge incompatible" "$OUT"
+check  "triage-unusable-install-names-the-update" "claude plugin marketplace update cc-codex-triage" "$OUT"
+check  "triage-unusable-install-names-the-plugin-update" "claude plugin update cc-codex-triage@cc-codex-triage" "$OUT"
+absent "triage-unusable-install-is-not-circular" "run /cc-tuner:setup doctor" "$OUT"
 absent "triage-installed-codex-ready-quiet"     "cannot run"                                        "$OUT"
 rm -rf "$T"
 
@@ -440,7 +510,7 @@ rm -rf "$T"
 # --- a disabled cc-codex-triage with a usable codex needs `enable` -------------------------------------
 mkenv; tool git; tool jq; ghstub "'project'"; codexstub 0
 claude_plugins '[
-  {"id":"mattpocock-skills@mattpocock","version":"1.0.0","scope":"user","enabled":true},
+  {"id":"mattpocock-skills@mattpocock","version":"1.0.0","scope":"user","enabled":true,"installPath":"__MATT__"},
   {"id":"cc-codex-triage@cc-codex-triage","version":"0.10.0","scope":"user","enabled":false}
 ]'
 OUT="$(run)"; rc=$?
@@ -489,7 +559,7 @@ OUT="$(run)"
 check  "host-github-detected"      "ok   host: github (remote origin, github.com)" "$OUT"
 check  "host-github-checks-gh"     "ok   gh"      "$OUT"
 absent "host-github-no-glab"       "glab"         "$OUT"
-check  "host-github-gh-gets-remote-host" "gh auth status --hostname github.com" "$(cat "$CALLS")"
+check  "host-github-gh-gets-remote-host" "gh auth status --active --hostname github.com" "$(cat "$CALLS")"
 absent "host-never-asks-the-network" "repo" "$(cat "$CALLS")"
 GH_AUTH_RC=1; ghstub "'project'"
 OUT="$(run)"; rc=$?
@@ -512,7 +582,7 @@ mkenv; tool git; tool jq; ghstub "'repo'"; plugins_ok
 setremote https://ghe.corp.example/acme/app.git; gh_hosts github.com ghe.corp.example
 OUT="$(run)"
 check  "host-ghe-detected"         "ok   host: github (remote origin, ghe.corp.example)" "$OUT"
-check  "host-ghe-gh-gets-its-host" "gh auth status --hostname ghe.corp.example" "$(cat "$CALLS")"
+check  "host-ghe-gh-gets-its-host" "gh auth status --active --hostname ghe.corp.example" "$(cat "$CALLS")"
 check  "host-ghe-refresh-hint-names-host" "gh auth refresh --hostname ghe.corp.example -s project" "$OUT"
 rm -rf "$T"
 
@@ -783,7 +853,7 @@ PLUGIN_SRC="$(cd "$(dirname "$DOCTOR")/../.." && pwd)"
 OLD_FLOW="cc-tuner:task""-flow"; OLD_EXEC="/cc-tuner:execute""-task"; OLD_WRITER="cc-tuner:claude-md""-writer"; OLD_VERIFY="cc-tuner:verify""-feature"
 tuner() { # tuner <version> <scope>: cc-tuner@cc-tuner installed at that version, plus both companions
   claude_plugins '[
-    {"id":"mattpocock-skills@mattpocock","version":"1.0.0","scope":"user","enabled":true},
+    {"id":"mattpocock-skills@mattpocock","version":"1.0.0","scope":"user","enabled":true,"installPath":"__MATT__"},
     {"id":"cc-codex-triage@cc-codex-triage","version":"0.10.0","scope":"user","enabled":true},
     {"id":"cc-tuner@cc-tuner","version":"'"$1"'","scope":"'"$2"'","enabled":true,"projectPath":"__REPO__","installPath":"/p"}
   ]'
@@ -907,6 +977,9 @@ check  "removed-name-override" "WARN removed name '$OLD_VERIFY' in AGENTS.overri
 check  "removed-name-dot-claude-md" "WARN removed name 'install task""-flow' in .claude/CLAUDE.md:1" "$OUT"
 check  "removed-name-namespaced-setup-mode" "WARN removed name 'cc-tuner:setup che""ck' in .claude/CLAUDE.md:2" "$OUT"
 check  "removed-name-nested-rule" "WARN removed name '$OLD_EXEC' in .claude/rules/deep/er/nested.md:1" "$OUT"
+printf 'Before setup check that Docker runs.\n' > "$R/.claude/rules/prose.md"
+absent "removed-name-ordinary-prose-not-flagged" "prose.md" "$(run)"
+rm "$R/.claude/rules/prose.md"
 absent "removed-name-own-rule-exempt" ".claude/rules/sdlc.md" "$OUT"
 absent "removed-name-only-markdown" "notes.txt" "$OUT"
 absent "removed-name-not-a-blocker" "^MISS " "$OUT"
@@ -1010,7 +1083,7 @@ check  "triage-installed-config-error-review" "review: none:codex-config-error" 
 rm -rf "$T"
 
 # --- leftover task-flow rule, checkout behind origin ---
-gitc() { git -C "$R" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+gitc() { git -C "$R" -c user.name=t -c user.email=t@t "$@"; }
 fx_commit() { # fx_commit <file>...: a commit whose .claude/rules holds exactly these files
   rm -rf "$R/.claude"; mkdir -p "$R/.claude/rules"
   for f in "$@"; do printf 'x\n' > "$R/.claude/rules/$f"; done
@@ -1084,67 +1157,6 @@ OUT="$(run)"
 check  "sdlc-formatter-plus-real-change-warns" "WARN SDLC rule v[0-9.]* differs from the plugin's v" "$OUT"
 sed -e 's/\*previous\*/_previous_/' "$TEMPLATE" > "$R/.claude/rules/sdlc.md"; printf '%s' "$(cat "$R/.claude/rules/sdlc.md")" > "$R/.claude/rules/sdlc.md"
 check  "sdlc-formatter-lost-final-newline-warns" "WARN SDLC rule .* differs" "$(run)"
-rm -rf "$T"
-
-# --- hook commands with a missing path or a masked exit status ---
-# stokli/frontend: a Stop hook "cd /Users/<other laptop>/... && bun run lint | head -30".
-hooks_json() { # hooks_json <event> <command>
-  jq -n --arg e "$1" --arg c "$2" '{hooks: {($e): [{hooks: [{type: "command", command: $c}]}]}}'
-}
-mkenv; tool git; tool jq; ghstub "'project'"; plugins_ok
-mkdir -p "$R/.claude" "$R/My Project"
-hooks_json Stop 'cd /Users/nobody-here/proj && bun run lint | head -30 && bun run typecheck | head -30' > "$R/.claude/settings.json"
-OUT="$(run)"; rc=$?
-check  "hook-missing-abs-path-warns"  "WARN Stop hook in .claude/settings.json — /Users/nobody-here/proj does not exist" "$OUT"
-check  "hook-pipe-head-warns"         "WARN Stop hook in .claude/settings.json — a pipe into head/tail discards the check's exit status" "$OUT"
-check  "hook-path-fix-named"          "use \$CLAUDE_PROJECT_DIR"                                                           "$OUT"
-absent "hook-finding-is-not-miss"     "^MISS "                                                                              "$OUT"
-[ $rc -eq 0 ] && echo "PASS hook-findings-do-not-block" || { echo "FAIL hook-findings-do-not-block (rc=$rc)"; fails=1; }
-hook_quiet() { # hook_quiet <name> <event> <command>: no finding
-  hooks_json "$2" "$3" > "$R/.claude/settings.json"; absent "$1" "hook in" "$(run)"
-}
-hook_warns() { # hook_warns <name> <event> <command> <text>
-  hooks_json "$2" "$3" > "$R/.claude/settings.json"; check "$1" "WARN $2 hook in .claude/settings.json — $4" "$(run)"
-}
-hook_quiet "hook-pipefail-quiet"            Stop 'cd $CLAUDE_PROJECT_DIR && set -o pipefail && bun run lint | head -30'
-hook_quiet "hook-set-eo-pipefail-quiet"     Stop 'set -euo pipefail; bun run lint | tail -5'
-hook_quiet "hook-existing-abs-path-quiet"   Stop "cd $RP && bun run lint"
-hook_warns "hook-missing-executable-warns"  Stop '/opt/team-nobody/check.sh --all' "/opt/team-nobody/check.sh does not exist"
-hook_warns "hook-missing-path-after-and-warns" Stop 'git status && cd /opt/team-nobody && ./guard' "/opt/team-nobody does not exist"
-hook_quiet "hook-existing-executable-quiet" Stop '/bin/sh -c true'
-hook_warns "hook-project-dir-braced-path-checked" Stop 'cd /opt/team-nobody && "${CLAUDE_PROJECT_DIR}/guard"' "/opt/team-nobody does not exist"
-hook_quiet "hook-project-dir-quiet"         Stop 'cd "$CLAUDE_PROJECT_DIR" && ./guard'
-hook_quiet "hook-project-dir-executable-quiet" Stop '"$CLAUDE_PROJECT_DIR/.claude/guard.sh"'
-# forms it does not read give no warning
-hook_quiet "hook-quoted-missing-path-skipped"  Stop "cd '$RP/Missing Dir' && bun run lint"
-hook_quiet "hook-quoted-existing-path-skipped" Stop "cd \"$RP/My Project\" && bun run lint"
-hook_quiet "hook-quoted-argument-with-cd-and-pipe-skipped" Stop "echo 'Example; cd /opt/missing | head' && ./guard"
-hook_quiet "hook-quoted-argument-with-echo-status-skipped" Stop "./guard 'example; echo \$?'"
-hook_quiet "hook-quoted-status-skipped"     Stop 'bun run lint; echo "$?"'
-hook_quiet "hook-escaped-space-skipped"     Stop 'cd /opt/nobody/My\ Project && ./guard'
-hook_quiet "hook-mkdir-skipped"             Stop 'mkdir -p /home/nobody-here/cache && cd /home/nobody-here/cache && ./guard'
-hook_quiet "hook-other-variable-skipped"    Stop 'cd /opt/nobody/$TEAM && ./guard'
-hook_quiet "hook-substitution-skipped"      Stop 'cd /opt/nobody/$(whoami) && ./guard'
-hook_quiet "hook-unpaired-quote-skipped"    Stop "cd /opt/nobody && echo 'oops && ./guard"
-hook_quiet "hook-path-in-argument-skipped"  Stop 'bun run lint --config /opt/nobody/x.json'
-hook_quiet "hook-var-in-quoted-argument-skipped" Stop 'echo "$CLAUDE_PROJECT_DIR; cd /opt/missing | head $CLAUDE_PROJECT_DIR" && ./guard'
-hook_quiet "hook-comment-skipped"           Stop './guard # Old version used | head; exit 0'
-hook_quiet "hook-glob-operand-skipped"      Stop 'cd /usr/bi[n] && ./guard'
-hook_quiet "hook-head-prefix-word-skipped"  Stop './guard | head.sh'
-hook_quiet "hook-set-e-mask-skipped"        Stop 'set -e; ./guard; exit 0'
-hook_warns "hook-echo-rc-masks-stop"        Stop 'bun run lint; echo rc=$?' "ends with '; echo rc=.*: the final command replaces the check's exit status"
-hook_warns "hook-or-true-masks-pretooluse"  PreToolUse 'bun run lint || true' "ends with '|| true': the final command replaces"
-hook_warns "hook-exit-0-masks-taskcompleted" TaskCompleted 'bun run lint; exit 0' "ends with '; exit 0': the final command replaces"
-hook_warns "hook-or-true-masks-userpromptsubmit" UserPromptSubmit './check-prompt || true' "ends with '|| true': the final command replaces"
-hook_warns "hook-exit-1-before-exit-0-warns" Stop './guard || exit 1; exit 0' "ends with '; exit 0': the final command replaces"
-hook_quiet "hook-exit-2-before-exit-0-quiet" Stop './check || exit 2; exit 0'
-hook_quiet "hook-or-true-on-posttooluse-quiet" PostToolUse 'prettier --write "$f" || true'
-hook_quiet "hook-head-on-sessionstart-quiet" SessionStart 'git log | head -5'
-rm "$R/.claude/settings.json"
-hooks_json Stop 'cd /Users/nobody-here/proj && bun run lint' > "$R/.claude/settings.local.json"
-check  "hook-local-settings-read" "WARN Stop hook in .claude/settings.local.json" "$(run)"
-printf '{"hooks":{"Stop":[{"hooks":[{"type":"prompt","prompt":"cd /Users/nobody-here/x | head"}]}]}}' > "$R/.claude/settings.local.json"
-absent "hook-non-command-ignored" "hook in" "$(run)"
 rm -rf "$T"
 
 # a clean fixture prints none of the new findings

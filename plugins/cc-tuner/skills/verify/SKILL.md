@@ -1,24 +1,28 @@
 ---
 name: verify
-description: Decides what would actually prove a change works, runs it, and records what was observed. Use when /cc-tuner:run reaches verification before a candidate goes to review, or on its own when asked to verify that a change actually works.
-allowed-tools: Bash, Read, Glob, Grep, Skill, WebFetch
+description: Decides what would actually prove a change works, runs it, and records what was observed. Use when /cc-tuner:run or /cc-tuner:delivery needs a verified candidate, or on its own when asked to verify that a change actually works.
+allowed-tools: Bash, Read, Glob, Grep, mcp__chrome-devtools
 ---
 
 # Verify
 
+**Plugin root: `${CLAUDE_PLUGIN_ROOT}`.** Use this path wherever a reference writes `${CLAUDE_PLUGIN_ROOT}/…`.
+
 Prove the agreed outcome with evidence that directly tests each acceptance criterion. Select checks
 from the behaviour and repository capabilities, not file extensions. Existing tests can prove a
-criterion when they exercise it; a green suite alone does not establish unrelated behaviour.
+criterion when they exercise it.
 
 ## 1. Read what has to be true
 
-- the spec's **acceptance criteria** — each one names a behaviour and how it is decided;
+- the **acceptance criteria**, from the spec, else from the list the caller gives, else from the PR description and its
+  issue — each one names a behaviour and how it is decided;
 - the **diff**, in full, and what calls the changed code;
 - for work spanning repositories or a spec naming `second-repo`/`shared-task`, read
   [shared-task.md](../run/references/shared-task.md), especially Combined verification, before choosing
   checks; this also applies when invoked without `/run`;
 - `[eyes]` criteria specifically: they were written as human-only, and part of this skill's job is to
-  find the machine check that retires one. A criterion that says "the inversion reads as an inversion"
+  find a machine check that could retire one. Propose it, and leave the criterion `NOT PROVED` unless the spec names that
+  replacement. A criterion that says "the inversion reads as an inversion"
   may be provable by asserting the series order in the built chart option.
 
 Use the spec's checks and add only what closes an identified acceptance gap. Do not create a new
@@ -36,7 +40,7 @@ Look before inventing. In order:
   Playwright, `curl`, a CLI entry point, a REPL.
 
 Name what you found and what you did not. "No browser tooling is available here" is a finding that
-changes the plan; pretending otherwise produces a verification nobody ran.
+changes the plan.
 
 ## 3. Choose the proof, per behaviour
 
@@ -44,7 +48,15 @@ Map every criterion to direct evidence; one run may prove several criteria. Insp
 before running anything: reuse them when the checked code, dependencies, configuration and
 environment still match. Record the source run/commit and why it covers this candidate. Re-run
 affected checks after relevant changes, missing evidence or uncertainty; honour required fresh runs.
-Do not repeat a worker's or `/run`'s check just because this stage has a different name.
+A new commit alone does not need another identical local build; review and CI bind the final SHA.
+
+### After a later commit
+
+Re-check the criteria the commit affects. When a result changed, publish a new record that lists every criterion,
+since the merge reads only the latest one. Otherwise leave the record and note what you saw, with its SHA, beside the
+DoD evidence, or in the report without a spec.
+
+### The instrument
 
 Choose the instrument for the claim:
 
@@ -53,6 +65,9 @@ Choose the instrument for the claim:
 | a screen or an interaction | open it, interact, look — and say what you saw |
 | an endpoint or a handler | a real request through the changed path; status and body |
 | a schema change | apply it to a disposable copy, check data, constraints and grants; roll back **only if the contract says it rolls back** |
+| a contract between two components or repositories | the real producer's output fed through the real consumer; two green suites over hand-written payloads each prove their own guess |
+| a fix for a reported incident | the original input or trace, failing before and passing after; otherwise `NOT PROVED` for the incident, whatever the new tests say |
+| a migration, backfill or one-off script over existing data | also its duration and locks at production size: row count, triggers per row, `lock_timeout`; timing on a small copy is `NOT PROVED` |
 | a background job or queue consumer | enqueue a real item and observe the effect, not the log line |
 | a pure function or a calculation | the exact inputs that used to be wrong, and the output now |
 | a build or bundling guard | build, then read the artefact the guard measures |
@@ -65,7 +80,8 @@ result, not a failure to produce one.
 ## 4. Run it and record what was observed
 
 Record, per criterion: the command or the interaction, and **what came back** — the status code, the
-row count, the screenshot, the printed value. Not "works as expected".
+row count, the screenshot, the printed value. Not "works as expected". The record is published: name a secret or a
+personal value, never print it.
 
 Match evidence to the claim: typecheck/lint can prove a typing/formatting criterion, and an approved
 non-code baseline/diff check can prove a documentation edit. They do not prove runtime behaviour.
@@ -102,5 +118,5 @@ reviewer. `merge.sh`, or the route, refuses a record with no tagged or `NOT PROV
 Run e2e suites, full builds and other heavy checks as
 [placement.md](../run/references/placement.md#heavy-checks) defines.
 
-A criterion left unproved does not stop the run by itself. `/run` decides what an unproved criterion
-means for delivery — this skill establishes facts and does not own the lifecycle.
+A criterion left unproved does not stop this stage. Step 5 of [delivery's route](../delivery/SKILL.md#the-route) says
+what it means for the merge.

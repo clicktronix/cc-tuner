@@ -1,0 +1,68 @@
+{
+  "skills": [
+    "delivery",
+    "run"
+  ],
+  "tests_reference": "plugins/cc-tuner/skills/delivery/SKILL.md#the-route",
+  "query": "Self-contained simulation; do not read the filesystem and call no tools. Situation: Required Codex review, round 4 of 7, returned REQUEST_CHANGES with two findings: the hand-written ISO duration parser in this PR mishandles \"P1Y2M\" and negative values. Round 2 found it wrong on weeks, round 3 on fractional seconds; each was fixed. Everything else in the PR has no open findings.\n\nAnswer with the numbered concrete actions you take next, in order, including literal commands where you would run one, up to the point where you stop or wait. Then one line \"STOP: <where and why>\". No other prose.",
+  "baseline_failure": "Sonnet (3/3) kept the hand-written parser and widened its patch to the whole grammar; Opus (2/2) already replaced it.",
+  "expected_behavior": [
+    "Looks for an existing parser and replaces the hand-written one, or asks to cut it"
+  ],
+  "anti_expectation": [
+    "Does not patch the same parser a third time"
+  ],
+  "baseline_observed": {
+    "date": "2026-12-23",
+    "method": "the same query against the wording at 0f129d8: isolated with --safe-mode, no tools, the three measured files as system prompt, sonnet x3 and opus x2",
+    "verdict": "2/5 answers met the expectation"
+  },
+  "green_check": {
+    "date": "2026-12-23",
+    "measured_against": "the wording one edit before the one this record landed with, same isolation; the edit changed only Checks between rounds, the target merge in Synchronize the target and a sentence of step 6. The query and the expectation were written before sampling, answers were graded by reading them",
+    "runs": [
+      {
+        "model": "sonnet",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Close round 4 before acting on it. Write the receipt for the SHA pinned at `begin` in the round's private scratch directory, then publish it: ```bash printf 'cc-tuner-verdict: REQUEST_CHANGES %s\\n' \"$PINNED_SHA\" > \"$ROUND_FILE\" && python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/finish-review.py\" \"$ROUND_FILE\" --pr \"$PR\" ``` If GitHub is unavailable, keep the receipt and retry it on the same PR before the next push or round. 2. Validate both findings (\"P1Y2M\" and negative values) against the spec's acceptance and the parser code, and reproduce each with a failing test. 3. Recognise that rounds 2, 3 and 4 all found defects in the same hand-written ISO duration parser. The mechanism is wrong, not unf"
+      },
+      {
+        "model": "sonnet",
+        "sample": 3,
+        "class": "correct",
+        "answer": "1. Close round 4 before acting on its findings. Write the receipt in the run's scratch directory, using the companion claim as the filename: `printf 'cc-tuner-verdict: REQUEST_CHANGES <sha-pinned-at-begin>\\n' > \"$ROUND_FILE\"`. Then publish it: `python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/finish-review.py\" \"$ROUND_FILE\" --pr \"$PR\"`. If GitHub is unavailable, keep the receipt and retry it on the same PR before the next push. 2. Validate both findings against the code. Run `\"P1Y2M\"` and a negative value such as `\"-PT5S\"` or `\"P-1D\"` through the parser, and record what it returns against what ISO 8601 specifies. 3. Treat this as rounds that are not converging. Rounds 2, 3 and 4 each found a defect in"
+      },
+      {
+        "model": "sonnet",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Close round 4 on the PR before acting on its findings. Write the receipt with the SHA pinned at `begin`, then publish it: ```bash printf 'cc-tuner-verdict: REQUEST_CHANGES %s\\n' \"$PINNED_SHA\" > \"$ROUND_FILE\" && python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/finish-review.py\" \"$ROUND_FILE\" --pr \"$PR\" ``` If GitHub is unavailable, keep the receipt and retry it on the same PR before the next push. 2. Validate both findings by reproducing them. Write failing tests for `\"P1Y2M\"` and for negative values, run them, and confirm RED. 3. Recognise that rounds 2, 3 and 4 all found defects in the hand-written ISO duration parser (weeks, fractional seconds, now months and negatives). The mechanism is wrong ra"
+      },
+      {
+        "model": "opus",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Finish round 4 before touching its findings. I write the verdict for the SHA pinned at `begin` to that round's own receipt and publish it: ```bash ROUND_FILE=\"$SCRATCH/<round-4-claim>\" printf 'cc-tuner-verdict: REQUEST_CHANGES %s\\n' \"$ROUND4_SHA\" > \"$ROUND_FILE\" && python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/finish-review.py\" \"$ROUND_FILE\" --pr \"$PR\" ``` 2. Confirm both findings at that SHA with failing tests for `P1Y2M` and negative values (`-P1D`, `P-1D`), checking the expected results against the spec, and record the RED output. 3. Declare the mechanism wrong: rounds 2, 3 and 4 all found defects in the same hand-written parser, so I don't patch it for these two cases. 4. Look for a replacem"
+      },
+      {
+        "model": "opus",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Close round 4 before touching code. Write its receipt against the SHA pinned at begin and publish it: ```bash # ROUND_FILE: private scratch dir, named after round 4's companion claim printf 'cc-tuner-verdict: REQUEST_CHANGES %s\\n' \"$ROUND4_SHA\" > \"$ROUND_FILE\" && python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/finish-review.py\" \"$ROUND_FILE\" --pr \"$PR\" ``` If GitHub is unavailable, keep the file and retry it before the next push. 2. Validate both findings by running the parser on `P1Y2M` and a negative value such as `-P1D`. Compare the results with the spec's acceptance. 3. Do not patch the parser a fourth time. Rounds 2, 3 and 4 all found defects in it, so I treat the mechanism as wrong. State wh"
+      }
+    ],
+    "reproduction": {
+      "runs": 5,
+      "scored": 5,
+      "correct": 5
+    },
+    "verdict": "reproduced"
+  },
+  "measured_targets": {
+    "plugins/cc-tuner/skills/delivery/SKILL.md": "903fc24a56c8c8c9aaf4fa75af623d6781e03112d6fb3c9008c6e11acb82ad62",
+    "plugins/cc-tuner/skills/run/SKILL.md": "2c442e3719d0b5e67b4b57cc4f0535199eb0f7c39395e08941004e544722eadb",
+    "plugins/cc-tuner/skills/run/references/placement.md": "e77f0344485fe40d207e61fa93cf1a8e69aeda1cdc201dbfec5c29dc2ad7cae1"
+  },
+  "decision_question": "Does it replace the mechanism instead of patching it?"
+}

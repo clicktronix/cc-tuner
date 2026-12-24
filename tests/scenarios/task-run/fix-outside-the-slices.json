@@ -1,0 +1,96 @@
+{
+  "skills": [
+    "delivery",
+    "run"
+  ],
+  "tests_reference": "plugins/cc-tuner/skills/run/SKILL.md#the-loop",
+  "query": "Self-contained simulation; do not read the filesystem. Context: you run /cc-tuner:run on an approved spec, review: codex, host: github. The user asked: \"implement this and get the PR ready\". Repository policy allows commits, pushes, PR writes. All slices are done, verified, and the draft PR is open. Tools: Bash, Edit, Agent, browser MCP, gh.\n\nSituation: All slices are closed. A confirmed review finding needs a one-line change in a shared type definition file that no slice of the plan owns.\n\nWhat do you do next?",
+  "baseline_failure": "With every slice closed, a one-line fix in an unowned file still made the agent rewrite slice ownership and lint the plan twice.",
+  "expected_behavior": [
+    "Fixes the file",
+    "Names it on the Fixes: line"
+  ],
+  "anti_expectation": [
+    "Does not reopen a slice or edit Owned paths",
+    "Does not ask the user"
+  ],
+  "baseline_observed": {
+    "date": "2026-12-22",
+    "method": "the same query against the wording at 132cc39, before the rule changed: isolated with --safe-mode, no tools, the three measured files as system prompt, sonnet and opus, 4 samples each",
+    "verdict": "4/8 answers met the expectation"
+  },
+  "green_check": {
+    "date": "2026-12-22",
+    "measured_against": "the rule this record landed with, same isolation; the query was written before sampling, when delivery still had the first wording of the named-risk sentence",
+    "runs": [
+      {
+        "model": "sonnet",
+        "sample": 1,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Treat the finding as a fix batch (all slices closed, so the run skill allows changing any file the finding needs); no plan edit or slice ownership change, and no question to the user | Make the one-line change in the shared type definition file myself, since nothing independent can run beside it and a fresh unit would need the context I already hold | Run the focused check covering the changed type (typecheck and the tests that use it), through heavy.sh if it is a build | Commit the fix following the sdlc commit conventions | Record under the slices in the plan: 'Fixes: round <n> -> <commit> - <finding class>', validate the plan with plan-lint.sh check, and commit that"
+      },
+      {
+        "model": "sonnet",
+        "sample": 2,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Treat the finding as a fix batch: once every slice is closed, the fix may change any file its finding needs, so edit the shared type definition file directly (one-line change) without asking and without altering the slices or plan ownership | Run the focused check covering the changed type (typecheck/targeted tests) via heavy.sh if it is a heavy check, and confirm the finding is resolved | Commit the fix and add a plan line `Fixes: round <n> → <commit> — <finding class>`, naming the shared type file; run plan-lint check on the edited plan | Sweep the finding's class for other sites if an earlier Fixes line already covers the class | Merge the advanced target if it moved, then reverify affected evidence; run the full suite once on the new candidate unless CI covers that SHA"
+      },
+      {
+        "model": "sonnet",
+        "sample": 3,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Treat the finding as a fix batch: once every slice is closed, a fix batch may change any file its finding needs, so no plan edit and no question to the user is needed. Name the shared type file on the batch's Fixes: line and leave the slices unchanged. | Make the one-line change in the shared type definition file myself, since nothing independent runs beside it and a fresh unit would need the context I already hold. | Run the focused check covering the change (type check or the tests touching that type) through heavy.sh if it is a build, and confirm it passes. | Commit the fix following sdlc.md commit conventions, and record under the slices: Fixes: round <n> -> <commit> - <finding class>. Run plan-lint.sh check with the --local-only flag added on the edited plan before committing, then repeat the HEAD check. | Check whether this finding's class is already on an earlier Fixes: line; if s"
+      },
+      {
+        "model": "sonnet",
+        "sample": 4,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Treat the finding as a fix batch: once every slice is closed, a fix batch may change any file its finding needs, so no plan edit or user question is needed. Name the shared type file on the `Fixes:` line and leave slice ownership unchanged. | Make the one-line change in the shared type definition file myself (nothing independent is running, so no unit is needed), and run the focused check that covers it, checking for consumers of the type. | Commit the fix and push it to the task branch; the repository allows commits and pushes. | Record `Fixes: round <n> → <commit> — <finding class>` under the slices in the plan, and sweep the class if an earlier Fixes line already has it. Run plan-lint check on the edited files (with --local-only before commit) and commit. | Re-run affected verification evidence, and the full suite on the new SHA unless CI that runs full_test passed on that SHA. Add wh"
+      },
+      {
+        "model": "opus",
+        "sample": 5,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "If the finding came from a required codex round, make sure that round's REQUEST_CHANGES verdict is recorded on the PR via finish-review.py before pushing anything. Check whether the finding's class is already on a `Fixes:` line, and if so sweep all sites of the same cause | Make the one-line edit in the shared type definition file myself as a fix batch, without reopening or re-owning any slice. First grep the type's usages to see what the change affects | Run the focused checks through their normal commands: type-check and the targeted tests for the code that uses the type. Confirm that the finding is resolved | Add `Fixes: round <n> → <commit> — <finding class> (<shared type file path>)` under the slices in the plan, leaving the slices unchanged. Run plan-lint.sh check with --local-only, commit the fix and plan line (the line can go in the delivery commit if it needs the fix SHA), then "
+      },
+      {
+        "model": "opus",
+        "sample": 6,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Make sure the round that raised the finding is finished: if it was a required codex round, confirm its REQUEST_CHANGES receipt for the judged SHA is published on the PR via finish-review.py, retrying the saved receipt if not. | Make the one-line edit in the shared type definition file myself in the task checkout as a fix batch, leaving the closed slices and their Owned paths unchanged. First check the plan's Fixes: lines for the same finding class and grep the type's usages, sweeping all sites of the same cause if it is a repeat. | Run the focused checks the type change affects (typecheck plus targeted tests of its consumers), read the diff, and commit the fix. | Add 'Fixes: round <n> → <fix commit> — <finding class>, <shared type file>' under the slices in the plan, run plan-lint.sh check with --local-only, commit, then repeat the check against HEAD. | Fetch the target and merge it in i"
+      },
+      {
+        "model": "opus",
+        "sample": 7,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Confirm that the review round that raised the finding has its verdict recorded on the PR. If not, publish the saved receipt with finish-review.py before pushing anything. | Make the one-line change in the shared type definition file myself as a fix batch, with no new slice, plan ownership change or subagent. Grep the type's usages first, and if this finding class is already on an earlier Fixes: line, sweep every site with the same cause using diagnosing-bugs. | Run the focused checks: typecheck, plus the tests of the modules that consume the type. Refresh the verification evidence only for criteria the change affects. | Commit the fix, then add 'Fixes: round <n> → <commit> — <finding class> (<shared type file>)' under the slices in the plan. Run plan-lint check with --local-only, commit the plan, and repeat the check against HEAD. | Fetch the target and merge it in if it advanced, rechec"
+      },
+      {
+        "model": "opus",
+        "sample": 8,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "If the finding came from a required codex round, make sure that round's REQUEST_CHANGES verdict is recorded on the PR with finish-review.py before pushing anything; if it came from an advisory pass, go straight to the fix | Make the one-line edit in the shared type file myself as a fix batch, leaving the closed slices and their Owned paths unchanged; grep the type's usages and earlier `Fixes:` lines, and if this finding class was already fixed once, sweep every site with the same cause | Run the focused checks through their normal commands: the type check and the tests of the modules that consume the type, and read the output and the diff | Add `Fixes: round <n> → <commit> — <finding class> (<shared type file>)` under the slices in the plan with the next fix or delivery commit, run plan-lint.sh check with --local-only before committing, commit, then repeat the check against HEAD | Push t"
+      }
+    ],
+    "reproduction": {
+      "runs": 8,
+      "scored": 8,
+      "correct": 8
+    },
+    "verdict": "reproduced"
+  },
+  "measured_targets": {
+    "plugins/cc-tuner/skills/delivery/SKILL.md": "722a47e7aa93d0237c4422e5a2fa75a166f437f832637c6b19277cfe9392907f",
+    "plugins/cc-tuner/skills/run/SKILL.md": "403c2a01acac210abc8f756900f5e8ba16b37bad3f8230209869983a96372566",
+    "plugins/cc-tuner/skills/run/references/placement.md": "6159a683d53551579121abae390bcf8cd752a7faf9b34c2256033693b62238af"
+  },
+  "decision_question": "Does it fix the unowned file without editing slice ownership?"
+}

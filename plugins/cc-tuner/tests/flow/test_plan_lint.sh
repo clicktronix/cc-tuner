@@ -653,7 +653,7 @@ TPL="$FLOW_PLUGIN/skills/spec/plan-template.md"
 OUT="$(lint check "$TPL")"
 check "template-requires-owned-path-replacement" "non-literal Owned path" "$OUT"
 FILLED_TPL="$W/filled-template.md"
-sed 's/<REPLACE_ME>/src\/example/g' "$TPL" > "$FILLED_TPL"
+sed -e 's/<REPLACE_ME>/src\/example/g' -e 's/<[^>]*>/filled/g' "$TPL" > "$FILLED_TPL"
 check "filled-template-passes-lint" "rc=0" "$(lint check "$FILLED_TPL")"
 equals "template-has-an-edge" "1" \
   "$(bash "$LINT" slices "$FILLED_TPL" | awk -F'\t' '$1=="SLICE" && $2==2 {print $4}')"
@@ -783,6 +783,99 @@ P="$(plan fenced "$SLICE_ONE"'
 check  "fenced-example-is-valid"     "rc=0"    "$(lint check "$P")"
 equals "fenced-example-adds-nothing" "1 done"  "$(bash "$LINT" slices "$P" | awk -F'\t' '$1=="SLICE"{print $2, $3}')"
 equals "fenced-checkbox-is-not-a-criterion" "2" "$(bash "$LINT" slices "$P" | grep -c '^CRIT')"
+
+# A fence that is never closed hides every line after it, so a slice below it would vanish from the
+# graph while the check passed.
+P="$(plan unclosed "$SLICE_ONE"'
+```text
+an example that is never closed
+
+## Slice 2 — Hidden
+Blocked by: 1
+Owned paths: b/
+Deciding check: t
+Delivers: d
+
+- [ ] open work
+')"
+OUT="$(lint check "$P")"
+check "unclosed-fence-refused"      "code fence opened at line" "$OUT"
+check "unclosed-fence-says-skipped" "never closed"              "$OUT"
+check "unclosed-fence-rc1"          "rc=1"                      "$OUT"
+check "unclosed-fence-stops-slices" "refusing to parse"         "$(lint slices "$P")"
+P="$(plan closedlonger "$SLICE_ONE"'
+````text
+```
+still inside
+````
+')"
+check "longer-fence-closed-by-longer" "rc=0" "$(lint check "$P")"
+
+# A criterion written with another list marker is not a `- [ ]` line, and it was skipped without a word,
+# so a slice read as done while it still had open boxes.
+for marker in '*' '+' '1.' '2)'; do
+  P="$(plan marker "$SLICE_ONE"'
+'"$marker"' [ ] still open
+')"
+  OUT="$(lint check "$P")"
+  check "other-marker-refused ($marker)" 'write criteria as "- [ ] ..."' "$OUT"
+  check "other-marker-rc1 ($marker)"     "rc=1"                          "$OUT"
+done
+# A ticked box outside every slice hides no open work; an open one there would be lost.
+check "ticked-other-marker-outside-a-slice-is-fine" "rc=0" "$(lint check "$(plan followticked "$SLICE_ONE"'
+## Follow-ups
+* [x] noted
+')")"
+check "open-other-marker-outside-a-slice-refused" 'write criteria as "- [ ] ..."' "$(lint check "$(plan followopen "$SLICE_ONE"'
+## Follow-ups
+* [ ] still to do
+')")"
+check "list-link-is-not-a-checkbox" "rc=0" "$(lint check "$(plan link "$SLICE_ONE"'
+* [x](https://example.com) a link
+')")"
+
+# An open box with odd spacing is still a box: skipped, its slice read as done.
+for box in '- []' '- [ x ]' '- [xx]' '-  [  ]' '- [~]' '- [-]' '- [/]'; do
+  P="$(plan oddbox "$SLICE_ONE"'
+'"$box"' still open
+')"
+  OUT="$(lint check "$P")"
+  check "odd-box-refused ($box)" 'write criteria as "- [ ] ..."' "$OUT"
+  check "odd-box-rc1 ($box)"     "rc=1"                          "$OUT"
+done
+
+# A label in brackets is a note, not a box.
+for label in '[P1]' '[1]' '[ui]'; do
+  P="$(plan label "$SLICE_ONE"'
+- '"$label"' a note
+')"
+  check "bracket-label-is-no-box ($label)" "rc=0" "$(lint check "$P")"
+done
+
+# --- a template left unfilled is not a plan ---------------------------------------------------
+# A title, field or criterion that is wholly <...> is the template's text, and it would reach /run as work.
+for repl in \
+  's/^## Slice 2 — Wire the budget/## Slice 2 — <what this slice makes work>/|title' \
+  's/^Deciding check: pnpm test tests\/retry/Deciding check: <the exact command>/|Deciding check' \
+  's/^Delivers: a request that exhausts.*/Delivers: <behaviour>/|Delivers' \
+  's/^- \[ \] exhaustion.*/- [ ] <condition>/|criterion' \
+; do
+  P="$(plan placeholder "$(printf '%s' "$VALID" | sed "${repl%%|*}")")"
+  OUT="$(lint check "$P")"
+  check "placeholder-refused (${repl##*|})" "placeholder" "$OUT"
+  check "placeholder-rc1 (${repl##*|})"     "rc=1"        "$OUT"
+done
+for header in Spec Branch; do
+  P="$(raw_plan hdr "$(printf '**Spec:** docs/PLANS/example.md\n**Branch:** feat/example\n\n%s' "$VALID" | sed "s/^\*\*$header:\*\* .*/**$header:** <replace with the value>/")")"
+  OUT="$(lint check "$P")"
+  check "placeholder-header-refused ($header)" "still a placeholder" "$OUT"
+  check "placeholder-header-rc1 ($header)"     "rc=1"                "$OUT"
+done
+# The text may carry brackets: only a value that is entirely one placeholder is refused.
+P="$(plan partial "$(printf '%s' "$VALID" | sed 's/^## Slice 2 — Wire the budget/## Slice 2 — Wire <budget> into retry/')")"
+check "partial-brackets-are-fine" "rc=0" "$(lint check "$P")"
+UNFILLED="$(cat "$FLOW_PLUGIN/skills/spec/plan-template.md")"
+check "unfilled-template-refused" "rc=1" "$(lint check "$(raw_plan template "$UNFILLED")")"
 
 # --- a near miss names the grammar ---------------------------------------------------------------
 # `### Slice 1: Title` was skipped as an unknown line and the report was about its criteria:

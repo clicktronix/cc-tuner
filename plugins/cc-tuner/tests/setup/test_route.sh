@@ -6,6 +6,7 @@
 # that the test agrees with itself. Hand-built files appear only for states the producer refuses to
 # make (a malformed block, CRLF line endings, the legacy header).
 set -u
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PLUGIN="$(cd "$HERE/../.." && pwd)"
 ROUTE="$PLUGIN/scripts/setup/route.sh"
@@ -219,6 +220,18 @@ eq "write-into-a-missing-file-is-refused" 2 "$(rc_of bash "$ROUTE" write local "
 ERR="$(bash "$ROUTE" write local "$R/.claude/rules/nope.md" 2>&1 >/dev/null)"
 has "missing-file-refusal-names-the-node" "SDLC rule node" "$ERR"
 eq "no-file-was-created-by-a-refused-write" "sdlc.local.md" "$(ls -A "$R/.claude/rules")"
+fresh; mv "$F" "$T/shared.md"; ln -s "$T/shared.md" "$F"; cp "$T/shared.md" "$T/shared.before"
+eq "write-into-a-symlink-is-refused" 3 "$(rc_of bash "$ROUTE" write local "$F")"
+ERR="$(bash "$ROUTE" write local "$F" 2>&1 >/dev/null)"
+has "symlink-refusal-names-the-symlink" "symlink" "$ERR"
+if [ -L "$F" ]; then pass "refused-write-keeps-the-symlink"; else fail "refused-write-keeps-the-symlink"; fi
+same_file "refused-write-leaves-the-symlink-target-untouched" "$T/shared.before" "$T/shared.md"
+# Through a link, a write that changes nothing is not a replacement: it reports unchanged.
+fresh; bash "$ROUTE" write local "$F" >/dev/null; mv "$F" "$T/shared.md"; ln -s "$T/shared.md" "$F"; cp "$T/shared.md" "$T/shared.before"
+eq "unchanged-write-through-a-symlink-succeeds" "unchanged" "$(bash "$ROUTE" write local "$F")"
+if [ -L "$F" ]; then pass "unchanged-write-keeps-the-symlink"; else fail "unchanged-write-keeps-the-symlink"; fi
+eq "changing-write-through-a-symlink-is-refused" 3 "$(rc_of bash "$ROUTE" write gitlab "$F")"
+same_file "refused-change-leaves-the-symlink-target-untouched" "$T/shared.before" "$T/shared.md"
 
 # --- the route texts: record lines are the forms merge.sh accepts, and the commands keep them literal ---
 # The routes are /run references read from the plugin (skills/run/references/route-<host>.md). Outside
@@ -235,8 +248,8 @@ for frag in \
   if grep -qF -- "$frag" "$MERGE"; then pass "merge-sh-still-has-the-form"; else fail "merge-sh-still-has-the-form" "$frag"; fi
 done
 SHA=0123456789abcdef0123456789abcdef01234567
-for host in gitlab local; do
-  REFFILE="$PLUGIN/skills/run/references/route-$host.md"
+for host in shared; do
+  REFFILE="$PLUGIN/skills/run/references/hosts.md"  # both routes link to its records
   [ -f "$REFFILE" ] || { fail "route-reference-$host-exists" "$REFFILE"; continue; }
   # the record templates: the lines of the first fenced block that start with cc-tuner-
   TEMPLATES="$(sed -n '/^```text$/,/^```$/p' "$REFFILE" | grep '^cc-tuner-')"
@@ -299,53 +312,6 @@ has "route-local-lookup-finds-the-last-record" "cc-tuner-verdict: APPROVE $HEAD_
 LAST="$(git -C "$T/lrepo" notes --ref cc-tuner show "$HEAD_SHA" | sed -n '/^$/,$p' | sed -n '2p')"
 eq "route-local-last-paragraph-wins" "cc-tuner-verdict: APPROVE $HEAD_SHA" "$LAST"
 
-# --- the Plugin root block in setup/SKILL.md: the fallback that replaced `find ... | sort | tail -1` -----
-# Extract the block from the skill and run it with a stub `claude plugin list --json`, so what the setup
-# references really execute is what is tested. The stub lists a fork, a disabled install, another
-# project's install and a user install, in an order where the last path sorts after the right one.
-SNIPPET="$(sed -n '/^## Plugin root$/,/^## The nodes$/p' "$PLUGIN/skills/setup/SKILL.md" | sed -n '/^```bash$/,/^```$/p' | sed '1d;$d')"
-[ -n "$SNIPPET" ] && pass "plugin-root-block-found" || fail "plugin-root-block-found"
-PR_REPO="$T/pr-repo"; mkdir -p "$PR_REPO/sub" "$T/inst/user" "$T/inst/project" "$T/inst/local" "$T/inst/other" "$T/inst/fork" "$T/inst/off" "$T/inst/env"
-( cd "$PR_REPO" && git init -q -b main )
-PR_REAL="$(cd "$PR_REPO" && pwd -P)"
-mkdir -p "$T/prbin"
-plugin_list() { # plugin_list <json with __REPO__ and __T__>
-  printf '#!/bin/sh\ncat <<%s\n' "'PL_EOF'" > "$T/prbin/claude"
-  printf '%s\n' "$1" | sed -e "s|__REPO__|$PR_REAL|g" -e "s|__T__|$T|g" >> "$T/prbin/claude"
-  printf 'PL_EOF\n' >> "$T/prbin/claude"; chmod +x "$T/prbin/claude"
-}
-resolve() { # resolve [env assignment]: prints $PLUGIN as the block leaves it, from inside the repo
-  ( cd "$PR_REPO/sub" && env -u CLAUDE_PLUGIN_ROOT "$@" PATH="$T/prbin:$PATH" bash -c "$SNIPPET"'; printf "%s" "$PLUGIN"' 2>&1 )
-}
-plugin_list '[
- {"id":"cc-tuner@cc-tuner","scope":"user","enabled":true,"installPath":"__T__/inst/user"},
- {"id":"cc-tuner@zzz-fork","scope":"user","enabled":true,"installPath":"__T__/inst/fork"},
- {"id":"cc-tuner@cc-tuner","scope":"project","projectPath":"/somewhere/else","enabled":true,"installPath":"__T__/inst/other"},
- {"id":"cc-tuner@cc-tuner","scope":"project","projectPath":"__REPO__","enabled":false,"installPath":"__T__/inst/off"}
-]'
-eq "plugin-root-user-install-beats-a-fork-a-foreign-project-and-a-disabled-one" "$T/inst/user" "$(resolve A=1)"
-plugin_list '[
- {"id":"cc-tuner@cc-tuner","scope":"user","enabled":true,"installPath":"__T__/inst/user"},
- {"id":"cc-tuner@cc-tuner","scope":"project","projectPath":"__REPO__","enabled":true,"installPath":"__T__/inst/project"}
-]'
-eq "plugin-root-project-beats-user" "$T/inst/project" "$(resolve A=1)"
-plugin_list '[
- {"id":"cc-tuner@cc-tuner","scope":"project","projectPath":"__REPO__","enabled":true,"installPath":"__T__/inst/project"},
- {"id":"cc-tuner@cc-tuner","scope":"local","projectPath":"__REPO__","enabled":true,"installPath":"__T__/inst/local"},
- {"id":"cc-tuner@cc-tuner","scope":"user","enabled":true,"installPath":"__T__/inst/user"}
-]'
-eq "plugin-root-local-beats-project-beats-user" "$T/inst/local" "$(resolve A=1)"
-ln -s "$PR_REPO" "$T/pr-link"
-plugin_list '[
- {"id":"cc-tuner@cc-tuner","scope":"user","enabled":true,"installPath":"__T__/inst/user"},
- {"id":"cc-tuner@cc-tuner","scope":"project","projectPath":"__T__/pr-link","enabled":true,"installPath":"__T__/inst/project"}
-]'
-eq "plugin-root-project-recorded-through-a-symlink-still-applies" "$T/inst/project" "$(resolve A=1)"
-eq "plugin-root-keeps-the-env-when-it-is-a-directory" "$T/inst/env" "$(resolve CLAUDE_PLUGIN_ROOT="$T/inst/env")"
-plugin_list '[{"id":"cc-tuner@cc-tuner","scope":"user","enabled":false,"installPath":"__T__/inst/user"}]'
-OUT="$(resolve A=1)"
-has "plugin-root-none-applicable-is-an-error" "Could not locate the cc-tuner plugin" "$OUT"
-
 # A block or the legacy header on line 1 made write call `head -n 0`, which BSD head rejects on stderr
 # ("illegal line count -- 0") while GNU head accepts it, so only macOS showed the noise.
 LINE1="$(mktemp -d "${TMPDIR:-/tmp}/cc-tuner-line1.XXXXXX")"
@@ -392,5 +358,23 @@ PREFLIGHT_REPO="$(mktemp -d "$T/preflight.XXXXXX")"
   bash "$ROUTE" preflight local >/dev/null 2>&1; [ "$?" = 10 ] || exit 1
   bash "$ROUTE" write local "$config" >/dev/null && bash "$ROUTE" preflight local >/dev/null
 ) && pass preflight-after-host-change || fail preflight-after-host-change
+
+# A second, stale account on the host fails a plain `gh auth status`; delivery needs only the active one.
+# An older gh without --active still passes when every account is fine, and fails when one is not.
+STALE_REPO="$(mktemp -d "$T/stale.XXXXXX")"
+(
+  cd "$STALE_REPO" || exit 1
+  git init -q
+  git remote add origin https://github.com/example/task.git || exit 1
+  mkdir -p bin .claude/rules
+  export PATH="$PWD/bin:$PATH"
+  : > .claude/rules/sdlc.local.md
+  printf '#!/bin/sh\ncase " $* " in *" --active "*) exit 0 ;; esac\nexit 1\n' > bin/gh; chmod +x bin/gh
+  bash "$ROUTE" preflight github >/dev/null 2>&1 || exit 1
+  printf '#!/bin/sh\ncase " $* " in *" --active "*) echo "unknown flag: --active" >&2; exit 1 ;; esac\nexit 0\n' > bin/gh
+  bash "$ROUTE" preflight github >/dev/null 2>&1 || exit 1
+  printf '#!/bin/sh\nexit 1\n' > bin/gh
+  bash "$ROUTE" preflight github >/dev/null 2>&1; [ "$?" = 16 ] || exit 1
+) && pass preflight-needs-only-the-active-gh-account || fail preflight-needs-only-the-active-gh-account
 
 exit $fails

@@ -1,6 +1,6 @@
 # SDLC case studies
 
-Incidents behind the concise rules in the parent skill, with repository, PR and issue identifiers
+Incidents behind the concise rules in [sdlc.md](sdlc.md) and the installed rule file, with repository, PR and issue identifiers
 removed: check the mechanism against your own history.
 
 ## Contents
@@ -13,7 +13,6 @@ removed: check the mechanism against your own history.
 - [Issue omitted from the board](#issue-omitted-from-the-board)
 - [Review findings turned into backlog](#review-findings-turned-into-backlog)
 - [Tiny documentation PR](#tiny-documentation-pr)
-- [Other loss patterns](#other-loss-patterns)
 - [Review and delegation ordering](#review-and-delegation-ordering)
 
 ## Long-lived staging branch and squash
@@ -63,7 +62,7 @@ prove missing board membership, since the project also had an auto-add workflow.
 
 The larger failure was treating an issue as resolution: one issue described a missing acceptance
 criterion while the run reported its findings closed after filing it. Filing an issue is not resolving
-it. Required work stays in the run; workers return findings to the orchestrator, and independent future
+it. Required work stays in the run; units return findings to the orchestrator, and independent future
 work is grouped or added to an existing issue. File membership and a deferral-count threshold were both
 tried and removed: neither identifies why a defect must be fixed.
 
@@ -71,14 +70,6 @@ tried and removed: neither identifies why a defect must be fixed.
 
 A docs-only PR with three wording fixes in one file cost more workflow than it was worth. Usually fold a
 tiny doc fix into open work or batch it; an urgent fix may still ship alone.
-
-## Other loss patterns
-
-- A commit rejected by a hook did not happen; `--amend` would rewrite the previous commit. Fix,
-  re-stage, and create a new commit.
-- Name branches by feature, not the prompt's first words.
-- Work left only in a branch/worktree is unfinished until it has a PR; remove worktrees only after the
-  branch is proven merged.
 
 ## Review and delegation ordering
 

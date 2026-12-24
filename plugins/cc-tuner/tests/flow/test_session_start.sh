@@ -234,7 +234,14 @@ absent "done-slices-ask-for-no-rebuild"    "TaskCreate"                   "$C8"
 equals "done-slices-output-is-json" "0" "$(fire "$R8" | jq -e . >/dev/null 2>&1; echo $?)"
 # Nothing open anywhere is still silence.
 R9="$(repo_with_plan feature/alldone 2026-01-01-feature-alldone.md "$DONE_SLICES$(printf '%s' "$TAIL" | sed 's/- \[ \] /- [x] /g')")"
-equals "all-ticked-everywhere-is-silent" "" "$(fire "$R9")"
+equals "all-ticked-with-no-known-default-branch-is-silent" "" "$(fire "$R9")"
+# Every slice done and the plan not on the default branch: delivery is still owed, said in one line.
+( cd "$R9" && git update-ref refs/remotes/origin/main HEAD^ && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main )
+C9="$(context "$R9")"
+check  "all-ticked-unlanded-names-delivery" "docs/task-plans/2026-01-01-feature-alldone.md is not in the default branch: /cc-tuner:delivery continues it" "$C9"
+equals "all-ticked-unlanded-is-one-line" "1" "$(printf '%s\n' "$C9" | wc -l | tr -d ' ')"
+( cd "$R9" && git update-ref refs/remotes/origin/main HEAD )
+equals "all-ticked-landed-is-silent" "" "$(fire "$R9")"
 
 # A plan already present in the remote default branch is finished work: a branch reused after its
 # merge must not be told to rebuild it (field: a finished epic's plan was pushed into a new session).
@@ -271,6 +278,16 @@ C_OPEN="$(context "$R_OPEN")"
 check  "unlanded-plan-restored"   "Slice 2 — Wire the budget" "$C_OPEN"
 check  "restore-is-advisory"      "if the session is about something else, ignore this" "$C_OPEN"
 absent "no-before-anything-else"  "before doing anything else" "$C_OPEN"
+
+# Two committed plans for one branch: the hook says so, never silence, since silence reads as no plan at all.
+R_TWO="$(repo_with_plan feat/two 2026-01-01-feat-two.md "$HALF")"
+( cd "$R_TWO" && cp docs/task-plans/2026-01-01-feat-two.md docs/task-plans/2026-02-02-feat-two.md && git add -A && git commit -q -m second )
+C_TWO="$(context "$R_TWO")"
+check "two-plans-are-named"        "plans claim branch feat/two" "$C_TWO"
+check "two-plans-name-both-files"  "docs/task-plans/2026-02-02-feat-two.md" "$C_TWO"
+# Two uncommitted ones are said too.
+( cd "$R_TWO" && git rm -q --cached -r docs/task-plans && git commit -q -m untrack )
+check "two-uncommitted-plans-are-named" "plans claim branch feat/two" "$(context "$R_TWO")"
 
 # A different index or working file cannot silently become the branch's committed task list.
 (

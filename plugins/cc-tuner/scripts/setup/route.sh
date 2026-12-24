@@ -29,7 +29,7 @@
 #             rebuilt in a same-directory temp and moved over the original (mode kept), and the result is
 #             run through `check` before success is claimed. Prints one word: written | replaced |
 #             unchanged. A malformed existing block (marker counts differ, more than one block, closing
-#             before opening) is refused with exit 3 and nothing is touched. Exit 1 on an operational
+#             before opening) or a change to a symlinked file is refused with exit 3 and nothing is touched. Exit 1 on an operational
 #             failure, 2 on a usage error.
 # check       reads <repo-root>/.claude/rules/sdlc.local.md (CRLF tolerated) and prints ONE line,
 #             stable for callers, with the exit code beside it:
@@ -213,6 +213,7 @@ cmd_write() {
   if cmp -s "$C" "$file"; then
     status=unchanged
   else
+    [ ! -L "$file" ] || fail "$file is a symlink; writing would replace the link and leave its target without the block. Add the block to the target by hand, nothing was changed" 3
     FINAL="$(mktemp "$dir/.sdlc-local.XXXXXX")" || fail "mktemp failed in $dir"
     cp -p "$file" "$FINAL" || fail "cannot prepare a temp file in $dir"
     cat "$C" > "$FINAL" || fail "cannot write the temp file in $dir"
@@ -245,8 +246,11 @@ preflight() {
   (cmd_check "$host" "$root") || return $?
   case "$host" in github) cli=gh ;; gitlab) cli=glab ;; *) cli="" ;; esac
   if [ -n "$cli" ]; then
-    "$cli" auth status --hostname "$hostname" >/dev/null 2>&1 ||
+    # Only the active gh account matters; a gh without --active falls through to the check of every account.
+    if [ "$cli" = gh ] && gh auth status --active --hostname "$hostname" >/dev/null 2>&1; then :
+    elif ! "$cli" auth status --hostname "$hostname" >/dev/null 2>&1; then
       fail "delivery needs $cli auth login --hostname $hostname" 16
+    fi
   fi
   printf 'destination\t%s\t%s\t%s\n' "$remote" "$hostname" "$project"
 }

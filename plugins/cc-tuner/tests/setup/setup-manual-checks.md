@@ -2,13 +2,13 @@
 
 Maintainer checklist, moved out of the skill: these need a live session, so no script runs them.
 
-- [ ] `check` mode leaves every file byte-identical, including the active profile's `settings.json`.
+- [ ] `doctor` mode leaves every file byte-identical, including the active profile's `settings.json`.
 - [ ] Running `install` twice reports every node "up to date" the second time and writes nothing.
 - [ ] With no board (`board: none`) and with no `gh` auth, the run completes and the board row says
       skipped or blocked — never installed.
 - [ ] A declined instruction-cleanup diff leaves the files untouched and unrelated nodes still run.
 - [ ] With both nodes 4 and 5 applied, `settings.json` holds both edits.
-- [ ] Without `cc-codex-triage`, the audit row says skipped and the command still completes.
+- [ ] Without a usable Codex, the companions row reports `cc-codex-triage` as optional and the command still completes.
 - [ ] On a fresh machine, `install` installs the companions on one yes and writes the local route.
       Start a session with an empty config directory in a new repository with no remote:
       `cd "$(mktemp -d)" && git init -q && CLAUDE_CONFIG_DIR=$(mktemp -d) claude`, install cc-tuner,

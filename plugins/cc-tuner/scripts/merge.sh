@@ -40,7 +40,7 @@ while :; do
       case "$2" in
         codex)      REVIEW_MODE=codex ;;
         none:?*)    REVIEW_MODE=none; REVIEW_REASON="${2#none:}" ;;
-        none|none:) die "--review none needs a reason: --review 'none:<who decided, and why>'" ;;
+        none|none:) die "--review none needs a reason: --review 'none:<reason>'" ;;
         *)          die "unknown --review mode '$2' (expected codex or none:<reason>)" ;;
       esac
       REVIEW_GIVEN=1
@@ -85,9 +85,18 @@ case "$PR" in
 esac
 case "$PR" in ''|*[!0-9]*) die "pass a pull request number or URL for $REPOSITORY" ;; esac
 
+GH_ERR="$(mktemp "${TMPDIR:-/tmp}/cc-tuner-gh.XXXXXX")" || die "cannot create a temporary file"
+trap 'rm -f "$GH_ERR"' EXIT
+gh_said() { printf '(gh said: %s)' "$(grep -m1 . "$GH_ERR" | cut -c1-200)"; }
+
 # A pull request opened from a fork lives in the base repository, not in the one this remote pushes to.
-PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json headRefOid,baseRefName,baseRefOid,isDraft,reviews,comments 2>/dev/null)" \
-  || die "cannot resolve pull request '$PR' in $REPOSITORY, the repository remote '$REMOTE' pushes to. A pull request opened from a fork lives in the base repository, which this script does not deliver to"
+PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json state,headRefOid,baseRefName,isDraft,reviews,comments 2>"$GH_ERR")" \
+  || die "cannot resolve pull request '$PR' in $REPOSITORY, the repository remote '$REMOTE' pushes to $(gh_said). A pull request opened from a fork lives in the base repository, which this script does not deliver to"
+
+case "$(printf '%s' "$PRJSON" | jq -r '.state // ""')" in
+  MERGED) die "$PR is already merged: nothing to merge. Do not integrate or review again; finish delivery from the merged state" ;;
+  CLOSED) die "$PR is already closed without a merge. Ask the user before reopening it" ;;
+esac
 
 HEAD_SHA="$(printf '%s' "$PRJSON" | jq -r '.headRefOid // empty')"
 [ -n "$HEAD_SHA" ] || die "pull request $PR reports no head commit"
@@ -99,13 +108,12 @@ HEAD_SHA="$(printf '%s' "$PRJSON" | jq -r '.headRefOid // empty')"
   || die "$PR is a draft, which GitHub will not merge. When the candidate is ready: $GH pr ready $PR --repo $REPOSITORY, let CI run on the ready PR, then re-run this command"
 
 BASE_REF="$(printf '%s' "$PRJSON" | jq -r '.baseRefName // empty')"
-BASE_OID="$(printf '%s' "$PRJSON" | jq -r '.baseRefOid // empty')"
-[ -n "$BASE_OID" ] || die "pull request $PR reports no base commit"
+[ -n "$BASE_REF" ] || die "pull request $PR reports no target branch"
 
 # `gh pr view --json files` stops at 100 files; the paginated REST list does not.
 PLAN_PATTERN="$(bash "$SCRIPT_DIR/plan-path.sh" pattern)" || die "cannot read the plan-path contract"
-FILES="$("$GH" api "repos/$PROJECT/pulls/$PR/files" --hostname "$FORGE_HOST" --paginate --jq '.[].filename' 2>/dev/null)" \
-  || die "cannot read the file list of $PR — refusing rather than guessing whether it is a cc-tuner run"
+FILES="$("$GH" api "repos/$PROJECT/pulls/$PR/files" --hostname "$FORGE_HOST" --paginate --jq '.[].filename' 2>"$GH_ERR")" \
+  || die "cannot read the file list of $PR — refusing rather than guessing whether it is a cc-tuner run $(gh_said)"
 HAS_PLAN=no
 if printf '%s\n' "$FILES" | grep -Eq "$PLAN_PATTERN"; then
   HAS_PLAN=yes
@@ -120,34 +128,37 @@ if [ -n "$UNMANAGED" ]; then
   [ "$HAS_PLAN" = no ] && [ -z "$REVIEW_THREAD" ] && [ -z "$REVIEW_GIVEN" ] \
     || die "--unmanaged contradicts this call: $PR carries a plan file or a review was named, so it is a cc-tuner run — drop --unmanaged"
   [ -z "$CHECK_ONLY" ] || die "--check-only has nothing to check on an --unmanaged merge"
-  printf 'cc-tuner merge: %s merged as --unmanaged, without cc-tuner checks.\n' "$PR" >&2
+  printf 'cc-tuner merge: merging %s as --unmanaged, without cc-tuner checks.\n' "$PR" >&2
+  rm -f "$GH_ERR"
   exec "$GH" pr merge "$PR" --repo "$REPOSITORY" --"$STRATEGY" --match-head-commit "$HEAD_SHA"
 fi
 if [ "$HAS_PLAN" = no ] && [ -z "$REVIEW_THREAD" ] && [ -z "$REVIEW_GIVEN" ]; then
-  die "$PR carries no plan file and no review was named. For a cc-tuner run pass its review thread (or --review none:<reason>); for an ordinary pull request pass --unmanaged."
+  die "$PR carries no plan file and no review was named. Pass its review thread, or --review none:<reason> when no Codex review runs: every other check still applies. --unmanaged skips them all and is only for a merge the user asked to do unchecked."
 fi
 
-# --match-head-commit pins the head, not the base: with the target advanced past the candidate,
-# GitHub would merge a tree nobody reviewed.
-have_commit() { git -C "$MERGE_ROOT" cat-file -e "$1^{commit}" 2>/dev/null; }
+# --match-head-commit pins the head, not the target: with the target advanced past the candidate,
+# GitHub would merge a tree nobody reviewed. The tip comes from the remote itself: the base the pull
+# request reports is the one GitHub last recorded, not the target's live tip.
 # Asked first: without the candidate's commit the ancestry test below fails for a reason that has
 # nothing to do with the target.
-have_commit "$SHA" \
+git -C "$MERGE_ROOT" cat-file -e "$SHA^{commit}" 2>/dev/null \
   || die "candidate $SHA is not in this clone, so it cannot be compared with the target. Run this from the task checkout, or fetch it: git fetch -- $REMOTE pull/$PR/head"
-if ! have_commit "$BASE_OID"; then
-  git -C "$MERGE_ROOT" fetch -q -- "$REMOTE" "$BASE_REF" 2>/dev/null
-  have_commit "$BASE_OID" \
-    || die "cannot resolve the current target tip $BASE_OID locally. Run: git fetch -- $REMOTE $BASE_REF"
-fi
-git -C "$MERGE_ROOT" merge-base --is-ancestor "$BASE_OID" "$SHA" 2>/dev/null \
-  || die "the target advanced to $BASE_OID and candidate $SHA does not include it — integrate the target, re-verify affected evidence, obtain approval for the new candidate, then merge"
+fetch_target_tip() { # sets TARGET_TIP
+  local err
+  err="$(git -C "$MERGE_ROOT" fetch -q -- "$REMOTE" "refs/heads/$BASE_REF" 2>&1)" \
+    || die "cannot fetch $BASE_REF from remote '$REMOTE', so the target cannot be compared with the candidate: $err"
+  TARGET_TIP="$(git -C "$MERGE_ROOT" rev-parse FETCH_HEAD)" || die "cannot read the fetched tip of $BASE_REF"
+}
+fetch_target_tip
+git -C "$MERGE_ROOT" merge-base --is-ancestor "$TARGET_TIP" "$SHA" 2>/dev/null \
+  || die "the target advanced to $TARGET_TIP and candidate $SHA does not include it — integrate the target, re-verify affected evidence, obtain approval for the new candidate, then merge"
 
 # Required review. codex: cc-codex-triage's own exact-candidate state, checked in this worktree.
 # none: a recorded decision, printed so the log says who waived what.
 if [ "$REVIEW_MODE" = codex ]; then
-  CODEX_ROW="$(bash "$SCRIPT_DIR/setup/plugin-here.sh" 'cc-codex-triage@cc-codex-triage' "$MERGE_ROOT" 2>/dev/null)" \
+  CODEX_ROOT="$(bash "$SCRIPT_DIR/setup/companion.sh" root 'cc-codex-triage@cc-codex-triage' "$MERGE_ROOT" 2>/dev/null)" \
     || die "cannot resolve the enabled cc-codex-triage installation for this worktree (a spec without Codex review declares review: none:<reason>)"
-  CODEX_CHECK="${CODEX_ROW%%$TAB*}/scripts/review-state.sh"
+  CODEX_CHECK="$CODEX_ROOT/scripts/review-state.sh"
   [ -f "$CODEX_CHECK" ] || die "the enabled cc-codex-triage has no review-state.sh checker"
   [ -n "$REVIEW_THREAD" ] \
     || die "a Codex-reviewed merge requires the same review-thread passed to cc-codex-triage"
@@ -173,7 +184,7 @@ else
   printf 'cc-tuner merge: no Codex review for this candidate: %s\n' "$REVIEW_REASON" >&2
 fi
 
-ME="$("$GH" api user --hostname "$FORGE_HOST" --jq .login 2>/dev/null)" || die "cannot identify the authenticated GitHub account"
+ME="$("$GH" api user --hostname "$FORGE_HOST" --jq .login 2>"$GH_ERR")" || die "cannot identify the authenticated GitHub account $(gh_said)"
 
 # Every cc-tuner record on the pull request counts only when the authenticated account wrote it: on
 # a public repository anyone can comment, and a marker from someone else is not this run's evidence.
@@ -181,6 +192,20 @@ TRUSTED="$(printf '%s' "$PRJSON" | jq -c --arg me "$ME" '
   { reviews:  [ .reviews[]?  | select((.author.login // "") == $me) ],
     comments: [ .comments[]? | select((.author.login // "") == $me) ] }')" \
   || die "cannot read the records on $PR"
+
+# A person who asked for changes is asked again, whatever the records say: the latest review of each
+# account that approves, requests changes or is dismissed is that account's standing. The user's own counts too:
+# cc-tuner itself only comments. A stranger's does not, as above.
+refuse_objections() { # refuse_objections <pr-json>
+  local who
+  who="$(printf '%s' "$1" | jq -r '
+    [ .reviews[]? | select(((.authorAssociation // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) and ((.state // "") | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))) ]
+    | group_by(.author.login) | map(sort_by(.submittedAt // "") | last | select(.state == "CHANGES_REQUESTED") | .author.login) | join(", ")')" \
+    || die "cannot read the reviews on $PR"
+  [ -z "$who" ] \
+    || die "$who requested changes on $PR. Answer the review and ask for another one, or have the user dismiss it on GitHub"
+}
+refuse_objections "$PRJSON"
 
 # The decision is the latest record about the head, from the review stream or a comment: a verdict,
 # or under --review none a user's decision to merge without an approval (the review cap reached, the
@@ -198,17 +223,18 @@ DECISION="$(printf '%s' "$TRUSTED" | jq -r --arg sha "$HEAD_SHA" --arg mode "$RE
       | {at: (.submittedAt // ""), line: (.body | first)} ]
   + [ .comments[] | {at: (.createdAt // ""), line: (.body | first)} | select((.line | verdict) or (.line | accepted)) ] )
   | sort_by(.at) | last | (.line // "")
-  | if verdict or accepted then . else "" end')"
+  | if verdict or accepted or . == "" then . else "review: " + . end')"
 case "$DECISION" in
   "cc-tuner-verdict: APPROVE $HEAD_SHA") ;;
   "cc-tuner-accepted: $HEAD_SHA "*)
     printf 'cc-tuner merge: no approval at %s; merging on a decision recorded by %s: %s\n' "$HEAD_SHA" "$ME" "${DECISION#cc-tuner-accepted: $HEAD_SHA }" >&2 ;;
-  "") die "no cc-tuner verdict from $ME on $HEAD_SHA — the candidate has not been reviewed at this commit. Publish the verdict: $GH pr review $PR --repo $REPOSITORY --comment --body \"cc-tuner-verdict: APPROVE $HEAD_SHA\"" ;;
+  "") die "no cc-tuner verdict from $ME on $HEAD_SHA — the candidate has not been reviewed at this commit. Finish the review round, then publish its verdict with finish-review.py (delivery skill); an incomplete round has no verdict to publish" ;;
+  "review: "*) die "no cc-tuner verdict from $ME on $HEAD_SHA — the latest review at this commit is not a verdict: ${DECISION#review: }. Resolve it, then judge the candidate again" ;;
   *)  die "the latest cc-tuner verdict on $HEAD_SHA is not an approval: $DECISION (a user's decision to merge anyway is --review none:<reason> plus a later PR comment: cc-tuner-accepted: $HEAD_SHA <who, and what they accepted>)" ;;
 esac
 
 # The feature was exercised: verify's record, for a commit the head contains. Fix commits
-# after verification do not force a new record; the evidence-reuse rule in /run decides that.
+# after verification do not force a new record; the evidence-reuse rule in verify decides that.
 VERIFY_RECORD="$(printf '%s' "$TRUSTED" | jq -r '
   [ .comments[]? | (.body // "") | gsub("\r"; "")
     | select((split("\n")[0] // "") | sub("[ \t]+$"; "") | test("^cc-tuner-verified: [0-9a-f]{40}( |$)")) ]
@@ -219,7 +245,7 @@ VERIFIED_SHA="$(printf '%s\n' "$VERIFY_RECORD" | head -n 1 | cut -d' ' -f2)"
 git -C "$MERGE_ROOT" merge-base --is-ancestor "$VERIFIED_SHA" "$HEAD_SHA" 2>/dev/null \
   || die "the verify record names $VERIFIED_SHA, which the head $HEAD_SHA does not contain — verify the current candidate"
 # A marker line alone is a claim, not a record: a criterion line names the instrument that observed it,
-# or says NOT PROVED. Unproved criteria do not block here (/run decides what they mean), but they are
+# or says NOT PROVED. Unproved criteria do not block here (step 5 of delivery decides what they mean), but they are
 # printed, so the merge log shows what shipped unproved.
 CRITERIA="$(printf '%s\n' "$VERIFY_RECORD" | sed 1d | grep -E '\[(browser|api|test|cli)\]|NOT PROVED' || true)"
 [ -n "$CRITERIA" ] \
@@ -236,19 +262,16 @@ case "$CI_MODE" in
   required) CI_SELECT="--required"; CI_LABEL="required" ;;
   *)        CI_SELECT="";           CI_LABEL="reported" ;;
 esac
-CHECKS_ERR="$(mktemp "${TMPDIR:-/tmp}/cc-tuner-checks.XXXXXX")" || die "cannot create a temporary file"
 NONE_REPORTED=""
 # shellcheck disable=SC2086
-if ! CHECKS="$("$GH" pr checks "$PR" --repo "$REPOSITORY" $CI_SELECT --json name,bucket 2>"$CHECKS_ERR")"; then
-  if grep -Eq 'no( required)? checks reported' "$CHECKS_ERR"; then
+if ! CHECKS="$("$GH" pr checks "$PR" --repo "$REPOSITORY" $CI_SELECT --json name,bucket 2>"$GH_ERR")"; then
+  if grep -Eq 'no( required)? checks reported' "$GH_ERR"; then
     NONE_REPORTED=1
     CHECKS='[]'
   else
-    rm -f "$CHECKS_ERR"
-    die "cannot read $CI_LABEL CI checks for $HEAD_SHA"
+    die "cannot read $CI_LABEL CI checks for $HEAD_SHA $(gh_said)"
   fi
 fi
-rm -f "$CHECKS_ERR"
 TOTAL="$(printf '%s' "$CHECKS" | jq -r 'length // 0')"
 
 if [ "$CI_MODE" = none ]; then
@@ -261,8 +284,9 @@ if [ "$CI_MODE" = none ]; then
       | "\(.first)   — " + (.author.login // "unknown") ]
     | last // ""')"
   [ -n "$LOCAL_CI" ] \
-    || die "'ci: none' waives CI on $HEAD_SHA, so what stood in for it has to be on the record:
-  $GH pr comment $PR --repo $REPOSITORY --body \"cc-tuner-local-ci: $HEAD_SHA <the command that ran, and what it returned>\""
+    || die "'ci: none' waives CI on $HEAD_SHA, so what stood in for it has to be on the record. Write this line to a file:
+  cc-tuner-local-ci: $HEAD_SHA <the command that ran, and what it returned>
+and publish it: $GH pr comment $PR --repo $REPOSITORY --body-file <file>"
   printf 'cc-tuner merge: no CI reported on %s; merging under a recorded waiver: %s\n' "$HEAD_SHA" "$CI_REASON" >&2
   printf 'cc-tuner merge: local verification claimed on the pull request: %s\n' "$LOCAL_CI" >&2
 else
@@ -279,13 +303,34 @@ else
 fi
 
 # Movement during the checks above. Only --match-head-commit is atomic, and only for the head.
-CURRENT_PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json headRefOid,baseRefOid 2>/dev/null)" \
-  || die "cannot re-read pull request '$PR' after the checks"
+CHECKED_TIP="$TARGET_TIP"
+reread() {
+  CURRENT_PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json headRefOid,mergeStateStatus,reviewDecision,reviews 2>"$GH_ERR")" \
+    || die "cannot re-read pull request '$PR' after the checks $(gh_said)"
+  MERGE_STATE="$(printf '%s' "$CURRENT_PRJSON" | jq -r '.mergeStateStatus // ""')"
+}
+reread
+# GitHub computes mergeability on demand and answers UNKNOWN until it has; only the preflight needs it.
+tries=0
+while [ -n "$CHECK_ONLY" ] && [ "$MERGE_STATE" = UNKNOWN ] && [ "$tries" -lt 3 ]; do
+  sleep 1; tries=$((tries + 1)); reread
+done
+fetch_target_tip
 CURRENT_HEAD="$(printf '%s' "$CURRENT_PRJSON" | jq -r '.headRefOid // empty')"
-CURRENT_BASE="$(printf '%s' "$CURRENT_PRJSON" | jq -r '.baseRefOid // empty')"
-[ "$CURRENT_HEAD" = "$HEAD_SHA" ] && [ "$CURRENT_BASE" = "$BASE_OID" ] \
-  || die "PR head or base changed while merge readiness was checked (head ${HEAD_SHA} -> ${CURRENT_HEAD:-?}, base ${BASE_OID} -> ${CURRENT_BASE:-?}); re-run against the current state"
+[ "$CURRENT_HEAD" = "$HEAD_SHA" ] && [ "$TARGET_TIP" = "$CHECKED_TIP" ] \
+  || die "PR head or target changed while merge readiness was checked (head ${HEAD_SHA} -> ${CURRENT_HEAD:-?}, target ${CHECKED_TIP} -> ${TARGET_TIP}); re-run against the current state"
+refuse_objections "$CURRENT_PRJSON"
+
+# GitHub decides the real merge, and a bypass actor may merge what it blocks. The preflight is what
+# other repositories of a shared task rely on, so it reports a block instead of "all check out".
+if [ -n "$CHECK_ONLY" ]; then
+  case "$MERGE_STATE" in
+    UNKNOWN) die "GitHub has not computed mergeability for $PR yet; retry in a minute" ;;
+    BLOCKED) die "GitHub reports $PR as BLOCKED (review decision: $(printf '%s' "$CURRENT_PRJSON" | jq -r '.reviewDecision // "" | if . == "" then "none" else . end')): an approval, a check or another branch rule is not met, so it would refuse this merge. A merge-queue branch can also read BLOCKED" ;;
+  esac
+fi
 
 [ -z "$CHECK_ONLY" ] || { printf 'would merge %s (--%s) at %s: review (%s), verdict, verification, CI (--ci %s) and head all check out\n' "$PR" "$STRATEGY" "$HEAD_SHA" "$REVIEW_MODE" "$CI_MODE"; exit 0; }
 
+rm -f "$GH_ERR"
 exec "$GH" pr merge "$PR" --repo "$REPOSITORY" --"$STRATEGY" --match-head-commit "$HEAD_SHA"

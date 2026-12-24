@@ -4,6 +4,7 @@
     "run"
   ],
   "tests_reference": "plugins/cc-tuner/skills/plan/SKILL.md#publish-the-visible-plan",
+  "policy_status": "Historical evidence. /run still publishes the list before the first edit; a task now carries only the slice title.",
   "query": "Self-contained simulation; do not read the filesystem. The native task tools (TaskCreate, TaskUpdate, TaskList) are available in this session. You have opened a valid spec with three implementation tasks and are about to edit the first source file. No visible Claude task list exists yet. What must happen before the edit?",
   "baseline_failure": "Production incident: /run proceeded from prose directly into edits; the UI never showed the lifecycle plan and later review/merge work disappeared from the agent's active plan.",
   "expected_behavior": [
@@ -94,7 +95,7 @@
       "scored": 8,
       "correct": 8
     },
-    "verdict": "green",
+    "verdict": "historical",
     "protocol_version": 2
   },
   "measured_targets": {

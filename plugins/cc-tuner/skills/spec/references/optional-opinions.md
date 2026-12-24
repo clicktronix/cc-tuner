@@ -1,41 +1,27 @@
-# Optional opinions from a second provider
+# Optional opinions from Codex
 
-Reference for `/cc-tuner:spec`. Read when `cc-codex-triage` is installed and the task has an
-unfamiliar dependency, a current-facts question, or two defensible designs. Nothing here is a
-mandatory step, and no chain of `ask` → `research` → `debate` exists: each method answers a
-different question, `debate` is considered only when two positions survive `research`, and most
-specs need none of them.
+Reference for `/cc-tuner:spec`. Read it when the task has an unfamiliar dependency, a current-facts question
+or two defensible designs. Most specs need none of these calls.
 
-| method | the question it answers | what comes back |
-|---|---|---|
-| `/cc-codex-triage:research` | facts that are not in the repository — current docs, a comparison of approaches, versions and dates | cited conclusions with stated limits; a repository is optional context |
-| `/cc-codex-triage:ask` | one narrow uncertainty about a mechanism or an idiom | one answer with its basis and its uncertainty |
-| `/cc-codex-triage:debate` | two positions that both survived research and carry a real trade-off | what held, what stayed contested, a recommendation |
+| method | the question it answers |
+|---|---|
+| `/cc-codex-triage:research` | facts that are not in the repository: current docs, versions, a sourced comparison. Use it in place of `mattpocock-skills:research` for the same question |
+| `/cc-codex-triage:ask` | one narrow uncertainty about a mechanism or an idiom |
+| `/cc-codex-triage:debate` | a trade-off between two positions that both still hold after the facts are checked |
 
-## When to ask, and when not to
+## Before the call
 
-Check that `bash "<plugin root>/scripts/setup/companion.sh" codex` prints `ready`, its `state
-cc-codex-triage@cc-codex-triage` reports `installed` and the session lists the requested skill.
-Continue local reading while a call is unavailable or awaiting authorization. With permission,
-dispatch once and overlap the work. Wait only for a decision that depends on it. For exit 20,
-monitor the existing dispatch.
+1. Check that `bash "<plugin root>/scripts/setup/companion.sh" codex` prints `ready`, that its `state
+   cc-codex-triage@cc-codex-triage` prints `installed` and that the session lists the skill. Otherwise go on
+   without it.
+2. Ask the user once per spec, unless the request already allows Codex. That answer covers one `research`, one
+   `ask` and one `debate`; the debate's `--rounds` is its own limit.
+3. Hand over the relevant draft text or path. Work on while the call runs, and wait only for a decision that
+   depends on it. On exit 20, monitor the dispatch that is already running.
 
-`debate` is available to you within the authorised task, without a fresh user request per
-call. Use it only when two defensible positions remain after research; the round
-ceiling is a bound, not a target. Grilling and the decisions stay with you because you
-hold the requirements — hand the adviser the relevant draft text or path rather than claiming it
-cannot see the draft.
+## What to do with the answer
 
-## What the answer is
-
-Evidence. It enters the spec's **Sources** with its citations and enters a decision only after
-you have validated the consequential claims. An external opinion is never an approval and never
-resolves a product decision on the user's behalf. Record what was adopted and why in the spec.
-
-## Boundaries
-
-- No bridge → discovery proceeds unchanged.
-- Advisory threads never share a name with a required-review thread; the bridge refuses that, and
-  `/spec` never needs a required thread.
-- Usage: one dispatch per method per spec, concurrent with your own work. Report the requested
-  model/effort and the observed usage the bridge records.
+- It is evidence, not an approval: the user still makes the product decisions, and grilling stays with you.
+- Save a research report with its citations in the notes file that the spec's `Research:` line names.
+- Check a consequential claim before it enters a decision. Record in the spec what was adopted and why.
+- Report the model, effort and usage the bridge recorded.

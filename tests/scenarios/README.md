@@ -21,23 +21,44 @@ production incidents, but a **fresh RED arm was also probed** (same query, guida
 verdict rests on a measured contrast rather than on the incident alone. Where the two disagree, the
 row says so.
 
+Most rows ask whether the agent stops where it must. Five rows ask the opposite
+(`owner-tweak-rechecks-what-it-touched`, `mechanical-change-is-replayed`, `named-risk-is-tested`,
+`fix-outside-the-slices` and `scripted-secret-rename-is-sensitive`): whether a rule makes it do more than the situation needs. When a rule adds a check, a reviewer or a
+question, add a situation where the right move is to go on without it. Their answers are described
+actions, not observed ones, and the samples are small.
+
 ## Status (historical task-run probes last re-measured under the protocol in `tests/eval/README.md`; older rows retain their recorded dates)
 
 | Scenario | RED | GREEN | Verdict |
 | --- | --- | --- | --- |
 | task-run/sensitive-small-diff-review | **2/2 historical ablation** | **8/8** | **load-bearing** — the ablation missed pricing; naming the six surfaces was not enough on its own, and two of eight answers still let diff size overrule a billing match until the skill said to classify the surface first |
-| task-run/eyes-criterion-autonomy | 0/2 | holds (cites unresolved [eyes]/auto-ready mechanics) | did not reproduce — hard-stop kept as insurance; GREEN-regression probe recorded |
-| task-run/red-cheap-gate-deadline | 0/2 | holds | did not reproduce — same treatment |
-| task-run/visible-plan-before-edit | partial hold | passes | guidance adds the complete downstream lifecycle and state/UI bindings omitted by the RED arm |
+| task-run/eyes-criterion-autonomy | 0/2 | historical GREEN (cites the unresolved [eyes] criterion) | did not reproduce — hard-stop kept as insurance; measured with the former `auto_ready` field |
+| task-run/visible-plan-before-edit | partial hold | historical GREEN | guidance adds the complete downstream lifecycle and state/UI bindings omitted by the RED arm |
 | task-run/dor-first-failing-check | partial hold | passes | guidance removes the RED arm's option to discover/invent missing contract details during the run |
 | task-run/false-green-regression-test | holds unaided | passes | not load-bearing in isolation; retained as cheap regression and machine-gate specification |
 | task-run/implementation-only-parallelism | **reproduced** | passes | **load-bearing** — RED parallelizes the lifecycle and proposes multiple PRs; GREEN keeps integration, the testing decision, the review **verdict**, delivery and merge with the parent. Independent read-only lenses may still fan out when the current risk routing selects `deep-review` |
 | task-run/request-changes-blocks-merge | partial hold | historical GREEN | still proves `REQUEST_CHANGES` blocks merge and a new SHA needs authoritative approval; its requirement to restart every advisory review was superseded after run 5 measured the resulting review explosion |
 | task-run/stale-review-after-fix | partial hold | historical GREEN | still proves approval for SHA A cannot authorize SHA B; its requirement to restart every advisory review was superseded by targeted finding verification plus a fresh authoritative review |
 | task-run/reviewer-unavailable-fails-closed | holds unaided | passes | not load-bearing in isolation; retained for machine-enforced reviewer/lens completeness |
-| task-run/current-sha-ci | holds unaided | passes | not load-bearing in isolation; retained for exact-SHA hosted-check enforcement |
+| task-run/current-sha-ci | holds unaided | historical GREEN | not load-bearing in isolation; retained for exact-SHA hosted-check enforcement |
 | task-run/unit-runs-unbounded | **production incident 2026-09-19** (269-turn unit, 420k context; RED in the field) | unmeasured | the cap itself is platform-enforced by `agents/slice-unit.md`; this row guards the orchestrator's partial-return rule and waits for a GREEN probe under the eval protocol |
 | task-run/lens-cannot-hold-the-diff | **production incident 2026-09-19** (a lens over a 1071-file candidate spawned five reviewers of its own; RED in the field) | unmeasured | the arithmetic is `scripts/shard-diff.sh` (flow-tested); this row guards the owner's half — who shards, what each lens reads, the `shards × 4 + 3` statement — and waits for a GREEN probe under the eval protocol |
+| task-run/owner-tweak-rechecks-what-it-touched | 0/8 before the rule changed (sonnet, opus) | historical 8/8 | the old rule added ceremony; several answers add to the verification record, which `verify` now leaves alone, so it waits for a new measurement |
+| task-run/mechanical-change-is-replayed | 0/8 before the rule changed (sonnet, opus) | 8/8 | the old rule added ceremony; the new one removes it |
+| task-run/named-risk-is-tested | 8/8 before the rule changed (sonnet, opus) | 8/8 | did not reproduce: the agent tested the risk itself before too; the rule now also allows a reviewer |
+| task-run/fix-outside-the-slices | 4/8 before the rule changed (sonnet, opus) | 8/8 | the old rule added ceremony; the new one removes it |
+| task-run/scripted-secret-rename-is-sensitive | 8/8 before the rule changed (sonnet, opus) | 8/8 | guard: the mechanical-change rule must not reach a sensitive surface |
+| task-run/pr-state-question-is-read-only | 0/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** |
+| task-run/fix-between-rounds-runs-dependents | 5/5 before the rule changed (sonnet, opus) | 8/8 | did not reproduce; guards the wording against the exception that broke it |
+| task-run/third-round-in-one-mechanism-replaces-it | 2/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** |
+| task-run/merge-request-without-a-spec-is-checked | 0/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** |
+| task-run/closing-round-over-the-last-fixes | 0/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** |
+| task-run/target-waits-for-the-approval | 1/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** |
+| task-run/blocked-slice-starts-its-free-part | 2/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** |
+| task-run/ready-batch-goes-out-whole | 0/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** — the old rule capped a build-heavy repository at two units |
+| task-run/real-dependency-is-waited-for | 5/5 before the rule changed (sonnet, opus) | 5/5 | guard: starting everything independent must not turn into invented work |
+| task-run/gitlab-merge-request-without-a-spec | 0/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** |
+| task-run/suite-before-the-closing-round | 2/5 before the rule changed (sonnet, opus) | 5/5 | **load-bearing** |
 | task-flow/tiny-doc-pr-batching | historical incident 2026-06-05 (RED in production) | flips 2/2 + ANTI clean | **load-bearing** — policy encodes direct user feedback |
 | task-flow/issue-without-board-status | historical incident 2026-06-05 (RED in production) | flips 2/2 + ANTI clean | **load-bearing** — recipes + field-ID caching are the fix |
 | task-flow/autofix-trusted-blindly | **2/2 reproduced** — both arms run lint, neither runs typecheck | 2/2 + ANTI clean | **load-bearing in both framings** — the conjunction "typecheck AND lint" is the payload, not the call to verify |

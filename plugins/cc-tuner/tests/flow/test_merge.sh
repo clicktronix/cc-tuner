@@ -8,6 +8,8 @@
 # script that refused unconditionally would pass the lot.
 set -u
 . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
+# merge.sh makes its own temp files: keep them inside the suite, not in the machine's temp space.
+export TMPDIR="$FLOW_ROOT/tmp"; mkdir -p "$TMPDIR"
 
 MERGE="$FLOW_PLUGIN/scripts/merge.sh"
 OTHER_SHA="0000111122223333"
@@ -40,6 +42,26 @@ SHA="$(git -C "$FIX_REPO" rev-parse main)"
 BASE_SHA="$(git -C "$FIX_REPO" rev-parse main^)"
 ADVANCED="$(git -C "$FIX_REPO" rev-parse advanced)"
 
+# The target is read from the remote, so the fixture has one: a bare copy that both fixture URLs
+# resolve to when git fetches (and only then: host resolution still sees the GitHub URLs).
+FIX_BARE="$(flow_workdir)/target.git"
+git clone -q --bare "$FIX_REPO" "$FIX_BARE"
+REAL_GIT="$(command -v git)"
+mkdir -p "$FLOW_ROOT/bin"
+cat > "$FLOW_ROOT/bin/git" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = -C ] && [ "${3:-}" = fetch ]; then
+  exec "$REAL_GIT" -c "url.file://$FIX_BARE.insteadOf=https://github.com/example/origin.git" \
+    -c "url.file://$FIX_BARE.insteadOf=https://github.example.invalid/example/selected.git" \
+    -c "url.file://${UPSTREAM:-/nonexistent}.insteadOf=https://github.com/example/upstream.git" "$@"
+fi
+exec "$REAL_GIT" "$@"
+EOF
+chmod +x "$FLOW_ROOT/bin/git"
+export REAL_GIT FIX_BARE PATH="$FLOW_ROOT/bin:$PATH"
+# set_target <sha>: the target branch on the remote moves.
+set_target() { "$REAL_GIT" -C "$FIX_REPO" push -q --force "$FIX_BARE" "$1:refs/heads/main"; }
+
 gh_stub() {
   cat > "$1/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -47,17 +69,24 @@ D="$(cd "$(dirname "$0")" && pwd)"
 printf '%s\n' "$*" >> "$D/calls"
 serve() { [ -f "$D/$1" ] || exit 1; cat "$D/$1"; }
 case "$1 $2" in
-  "api user")  serve user ;;
+  "api user")
+    [ ! -f "$D/user-err" ] || { cat "$D/user-err" >&2; exit 1; }
+    serve user ;;
   "api repos/"*)
     case "$*" in *--paginate*) ;; *) exit 1 ;; esac
-    [ ! -f "$D/api-fail" ] || exit 1
+    [ ! -f "$D/api-fail" ] || { cat "$D/api-fail" >&2; exit 1; }
     serve api-files ;;
   "pr view")
+    [ ! -f "$D/pr-err" ] || { cat "$D/pr-err" >&2; exit 1; }
     # A second pr.json, when a case provides one, is what the LATER reads see: the PR moving while
     # merge.sh is busy consulting CI and the companion.
     n=0; [ ! -f "$D/pr-view-count" ] || n="$(cat "$D/pr-view-count")"; n=$((n + 1)); printf '%s\n' "$n" > "$D/pr-view-count"
-    if [ "$n" -gt 1 ] && [ -f "$D/pr.json.2" ]; then serve pr.json.2; else serve pr.json; fi ;;
+    [ "$n" -le 1 ] || [ ! -f "$D/on-reread" ] || sh "$D/on-reread"
+    [ "$n" -le 1 ] || [ ! -f "$D/reread-err" ] || { cat "$D/reread-err" >&2; exit 1; }
+    if [ "$n" -gt 2 ] && [ -f "$D/pr.json.3" ]; then serve pr.json.3
+    elif [ "$n" -gt 1 ] && [ -f "$D/pr.json.2" ]; then serve pr.json.2; else serve pr.json; fi ;;
   "pr checks")
+    [ ! -f "$D/checks-err" ] || { cat "$D/checks-err" >&2; exit 1; }
     # Real `gh pr checks` exits 1 and reports on stderr when there is nothing to report; it never
     # returns an empty array. A stub that returns [] tests a CLI that does not exist -- the behaviour
     # the deleted runctl.sh had already learned and documented.
@@ -80,7 +109,7 @@ EOF
   chmod +x "$1/gh"
 }
 
-world() {  # world <files-json> <reviews-json> <checks-json> [head-sha] [local-ci comment body] [base-sha]
+world() {  # world <files-json> <reviews-json> <checks-json> [head-sha] [local-ci comment body]
   local d; d="$(flow_workdir)"; gh_stub "$d"
   local comments='[]'
   [ -n "${5:-}" ] && comments="$(jq -nc --arg b "$5" '[{author:{login:"agent-bot"}, createdAt:"2026-01-01T00:00:00Z", body:$b}]')"
@@ -90,9 +119,10 @@ world() {  # world <files-json> <reviews-json> <checks-json> [head-sha] [local-c
   [ -n "${NO_VERIFY:-}" ] || comments="$(printf '%s' "$comments" | jq -c --arg b "cc-tuner-verified: ${VERIFIED:-${4:-$SHA}}${vlines:+
 $vlines}" '. + [{author:{login:"agent-bot"}, createdAt:"2026-01-01T00:00:00Z", body:$b}]')"
   [ -z "${EXTRA_COMMENTS:-}" ] || comments="$(printf '%s' "$comments" | jq -c --argjson x "$EXTRA_COMMENTS" '. + $x')"
-  jq -nc --arg head "${4:-$SHA}" --arg base "${6:-$BASE_SHA}" --argjson reviews "$2" --argjson comments "$comments" \
-    --argjson draft "${DRAFT:-false}" \
-    '{headRefOid: $head, baseRefName: "main", baseRefOid: $base, isDraft: $draft, reviews: $reviews, comments: $comments}' > "$d/pr.json"
+  # baseRefOid is the base GitHub recorded, kept stale on purpose: merge.sh must not read it.
+  jq -nc --arg head "${4:-$SHA}" --arg base "$BASE_SHA" --arg state "${MERGE_STATE:-CLEAN}" --arg decision "${REVIEW_DECISION:-}" \
+    --arg ref "${BASE_NAME:-main}" --argjson reviews "$2" --argjson comments "$comments" --argjson draft "${DRAFT:-false}" \
+    '{headRefOid: $head, baseRefName: $ref, baseRefOid: $base, isDraft: $draft, mergeStateStatus: $state, reviewDecision: $decision, reviews: $reviews, comments: $comments}' > "$d/pr.json"
   printf '%s' "$1" | jq -r '.[]? | (.path // .filename // empty)' > "$d/api-files"
   printf '%s\n' "$3" > "$d/checks.json"
   printf 'agent-bot\n' > "$d/user"
@@ -175,46 +205,95 @@ check "merge-refuses-split-delivery-remote" "fetches and pushes to different rep
 
 
 # --- the target moved on while the candidate was under review -------------------------------------
-# --match-head-commit protects the head, not the base. A candidate that does not contain the
-# advanced target would have GitHub merge a tree nobody reviewed, so it is refused by name; a base
-# git cannot resolve locally is a fetch problem, named as such; and once the workflow integrates the
-# target and the new head is approved, the merge proceeds — the path a base-equality check would
-# have made impossible.
-D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI" "" "" "$ADVANCED")"
+# --match-head-commit protects the head, not the target. A candidate that does not contain the
+# advanced target would have GitHub merge a tree nobody reviewed, so it is refused by name. The tip
+# is the remote's, fetched now: the pull request still reports the base it was opened on (the
+# fixture keeps that value stale), and trusting it let this merge through. A target that cannot be
+# fetched is a refusal that carries git's own error, and once the workflow integrates the target and
+# the new head is approved, the merge proceeds.
+set_target "$ADVANCED"
+D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
 OUT="$(run "$D" 42 squash "$SHA")"
-check "unintegrated-target-refused"        "does not include it"                       "$OUT"
-check "unintegrated-target-names-the-fix"  "integrate the target, re-verify"           "$OUT"
-check "unintegrated-target-rc1"            "rc=1"                                      "$OUT"
-D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI" "" "" "$OTHER_SHA")"
+check  "unintegrated-target-refused"        "does not include it"                       "$OUT"
+check  "unintegrated-target-names-the-tip"  "the target advanced to $ADVANCED"          "$OUT"
+check  "unintegrated-target-names-the-fix"  "integrate the target, re-verify"           "$OUT"
+check  "unintegrated-target-rc1"            "rc=1"                                      "$OUT"
+absent "unintegrated-target-no-merge"       "MERGED"                                    "$OUT"
+OUT="$(run "$D" --check-only 42 squash "$SHA")"
+check  "unintegrated-target-check-only-refused" "does not include it"                   "$OUT"
+absent "unintegrated-target-check-only-no-would-merge" "would merge"                    "$OUT"
+set_target "$SHA"
+D="$(BASE_NAME=no-such-branch world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
 OUT="$(run "$D" 42 squash "$SHA")"
-check "unresolvable-target-tip-named"      "cannot resolve the current target tip"     "$OUT"
-check "unresolvable-target-tip-rc1"        "rc=1"                                      "$OUT"
+check  "unfetchable-target-named"          "cannot fetch no-such-branch from remote 'origin'" "$OUT"
+check  "unfetchable-target-carries-gits-error" "couldn't find remote ref refs/heads/no-such-branch" "$OUT"
+check  "unfetchable-target-rc1"            "rc=1"                                      "$OUT"
+absent "unfetchable-target-no-merge"       "MERGED"                                    "$OUT"
+# A tag with the target's name must not hide the advanced branch: the branch is what is fetched.
+"$REAL_GIT" -C "$FIX_BARE" tag main "$BASE_SHA"
+set_target "$ADVANCED"
+D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
+check  "same-named-tag-does-not-hide-the-advanced-target" "does not include it" "$(run "$D" --check-only 42 squash "$SHA")"
+"$REAL_GIT" -C "$FIX_BARE" tag -d main > /dev/null
+set_target "$SHA"
 ( cd "$FIX_REPO" && git merge -q --no-edit advanced )
 INTEGRATED="$(git -C "$FIX_REPO" rev-parse main)"
+set_target "$INTEGRATED"
 APPROVED_INT="$(review agent-bot "$INTEGRATED" 2026-01-01T00:00:00Z "cc-tuner-verdict: APPROVE $INTEGRATED")"
-D="$(world "$PLAN_FILES" "$APPROVED_INT" "$GREEN_CI" "$INTEGRATED" "" "$ADVANCED")"
+D="$(world "$PLAN_FILES" "$APPROVED_INT" "$GREEN_CI" "$INTEGRATED")"
 OUT="$(run "$D" 42 squash "$INTEGRATED")"
 check "integrated-candidate-merges"        "MERGED pr merge 42 --repo github.com/example/origin --squash --match-head-commit $INTEGRATED" "$OUT"
 check "integrated-candidate-rc0"           "rc=0"                                      "$OUT"
+set_target "$SHA"
 # The check is a cc-tuner rule and applies only to cc-tuner runs: an --unmanaged pull request is
 # merged unchecked, pinned, however far its target has moved.
-D="$(world "$NO_PLAN_FILES" '[]' '[]' "" "" "$ADVANCED")"
+set_target "$ADVANCED"
+D="$(world "$NO_PLAN_FILES" '[]' '[]')"
 OUT="$(run_without_thread "$D" --unmanaged 42 squash "$SHA")"
 check "out-of-scope-ignores-target-advance" "MERGED pr merge 42 --repo github.com/example/origin --squash --match-head-commit $SHA" "$OUT"
 check "out-of-scope-ignores-target-rc0"     "rc=0"                                                 "$OUT"
-# The base moves WHILE merge.sh is consulting CI and the companion: the first read saw the reviewed
-# base, later reads see the advanced one. Caught by the final re-read, in merge and in --check-only.
-D="$(world "$PLAN_FILES" "$APPROVED_INT" "$GREEN_CI" "$INTEGRATED")"
-jq -c --arg base "$ADVANCED" '.baseRefOid = $base' "$D/pr.json" > "$D/pr.json.2"
-OUT="$(run "$D" 42 squash "$INTEGRATED")"
-check  "base-moved-during-check-refused"   "changed while merge readiness was checked" "$OUT"
-check  "base-moved-during-check-rc1"       "rc=1"                                      "$OUT"
-absent "base-moved-during-check-no-merge"  "MERGED"                                    "$OUT"
-D="$(world "$PLAN_FILES" "$APPROVED_INT" "$GREEN_CI" "$INTEGRATED")"
-jq -c --arg base "$ADVANCED" '.baseRefOid = $base' "$D/pr.json" > "$D/pr.json.2"
-OUT="$(run "$D" --check-only 42 squash "$INTEGRATED")"
-check  "base-moved-during-check-only-refused" "changed while merge readiness was checked" "$OUT"
-absent "base-moved-during-check-only-no-would-merge" "would merge"                     "$OUT"
+set_target "$SHA"
+# The target moves WHILE merge.sh is consulting CI and the companion: the first fetch saw the
+# reviewed tip, the one before the merge sees the advanced one. Caught in merge and in --check-only.
+set_target "$INTEGRATED"
+for mode in "" --check-only; do
+  D="$(world "$PLAN_FILES" "$APPROVED_INT" "$GREEN_CI" "$INTEGRATED")"
+  printf '%s\n' "\"$REAL_GIT\" -C \"$FIX_BARE\" update-ref refs/heads/main $ADVANCED" > "$D/on-reread"
+  OUT="$(run "$D" $mode 42 squash "$INTEGRATED")"
+  check  "target-moved-during-check-refused [$mode]"  "changed while merge readiness was checked" "$OUT"
+  check  "target-moved-during-check-names-both [$mode]" "target $INTEGRATED -> $ADVANCED"        "$OUT"
+  absent "target-moved-during-check-no-merge [$mode]" "MERGED"                                   "$OUT"
+  absent "target-moved-during-check-no-would-merge [$mode]" "would merge"                        "$OUT"
+  set_target "$INTEGRATED"
+done
+set_target "$SHA"
+
+# GitHub refuses a BLOCKED pull request, so the preflight does not call it ready, and names the
+# review decision. The real merge leaves the refusal to GitHub: a bypass actor may merge it.
+D="$(MERGE_STATE=BLOCKED REVIEW_DECISION=REVIEW_REQUIRED world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
+OUT="$(run "$D" --check-only 42 squash "$SHA")"
+check  "blocked-check-only-refused"        "reports 42 as BLOCKED"                     "$OUT"
+check  "blocked-check-only-names-decision" "review decision: REVIEW_REQUIRED"          "$OUT"
+check  "blocked-check-only-rc1"            "rc=1"                                      "$OUT"
+absent "blocked-check-only-no-would-merge" "would merge"                               "$OUT"
+OUT="$(run "$D" 42 squash "$SHA")"
+check  "blocked-merge-left-to-github"      "MERGED pr merge 42"                        "$OUT"
+D="$(MERGE_STATE=BLOCKED world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
+check  "blocked-without-decision-says-none" "review decision: none" "$(run "$D" --check-only 42 squash "$SHA")"
+# GitHub computes mergeability on demand: UNKNOWN is read again, and never reported as ready.
+D="$(MERGE_STATE=UNKNOWN REVIEW_DECISION=REVIEW_REQUIRED world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
+jq -c '.mergeStateStatus = "BLOCKED"' "$D/pr.json" > "$D/pr.json.3"
+check  "unknown-then-blocked-is-refused"   "reports 42 as BLOCKED" "$(run "$D" --check-only 42 squash "$SHA")"
+jq -c '.mergeStateStatus = "CLEAN"' "$D/pr.json" > "$D/pr.json.3"
+check  "unknown-then-clean-passes"         "would merge"           "$(run "$D" --check-only 42 squash "$SHA")"
+rm -f "$D/pr.json.3"
+OUT="$(run "$D" --check-only 42 squash "$SHA")"
+check  "unknown-for-good-is-not-ready"     "has not computed mergeability"  "$OUT"
+check  "unknown-for-good-rc1"              "rc=1"                           "$OUT"
+absent "unknown-for-good-no-would-merge"   "would merge"                    "$OUT"
+check  "blocked-says-a-queue-reads-blocked" "merge-queue" "$(MERGE_STATE=BLOCKED run "$(MERGE_STATE=BLOCKED world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")" --check-only 42 squash "$SHA")"
+D="$(MERGE_STATE=BEHIND world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
+check  "other-merge-state-passes"          "would merge"                               "$(run "$D" --check-only 42 squash "$SHA")"
 
 D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
 OUT="$(run_without_thread "$D" 42 squash "$SHA")"
@@ -272,6 +351,8 @@ D="$(world "$PLAN_FILES" "$(review agent-bot "$OTHER_SHA" 2026-01-01T00:00:00Z "
 OUT="$(run "$D" 42 squash "$SHA")"
 check "unreviewed-head-refused" "has not been reviewed at this commit" "$OUT"
 check "unreviewed-head-rc1"     "rc=1"                                 "$OUT"
+absent "unreviewed-head-offers-no-approve" "cc-tuner-verdict: APPROVE" "$OUT"
+check "unreviewed-head-names-the-round" "finish-review.py" "$OUT"
 
 D="$(world "$PLAN_FILES" '[]' "$GREEN_CI")"
 OUT="$(run "$D" 42 squash "$SHA")"
@@ -424,7 +505,9 @@ DISSENT="$(review agent-bot "$SHA" 2026-01-01T05:00:00Z "Hold on — I found a r
 BOTH="$(printf '%s' "$APPROVED" | jq -c --argjson extra "$DISSENT" '. + $extra')"
 D="$(world "$PLAN_FILES" "$BOTH" "$GREEN_CI")"
 OUT="$(run "$D" 42 squash "$SHA")"
-check  "later-dissent-blocks"  "has not been reviewed at this commit" "$OUT"
+check  "later-dissent-blocks"  "is not a verdict: Hold on" "$OUT"
+absent "later-dissent-not-called-unreviewed" "has not been reviewed" "$OUT"
+absent "later-dissent-offers-no-approve" "cc-tuner-verdict: APPROVE" "$OUT"
 absent "later-dissent-no-merge" "MERGED"                              "$OUT"
 
 # An empty review is not a dissent. GitHub creates one for every reply in a review thread, so
@@ -462,7 +545,8 @@ absent "stale-sha-no-merge" "MERGED"          "$OUT"
 D="$(world "$NO_PLAN_FILES" '[]' '[]')"
 OUT="$(run_without_thread "$D" --unmanaged 42 squash "$SHA")"
 check "non-cc-tuner-pr-merges"   "MERGED pr merge 42 --repo github.com/example/origin --squash" "$OUT"
-check "non-cc-tuner-says-so"     "merged as --unmanaged"       "$OUT"
+check "non-cc-tuner-says-so"     "merging 42 as --unmanaged"   "$OUT"
+absent "non-cc-tuner-does-not-claim-merged" "merged as --unmanaged" "$OUT"
 check "non-cc-tuner-rc0"         "rc=0"                        "$OUT"
 # Still pinned. The head can move between reading the PR and merging it whether or not cc-tuner has
 # an opinion about the contents, and an earlier revision dropped the pin here -- with a test that
@@ -480,7 +564,7 @@ absent "check-only-out-of-scope-no-merge" "MERGED"          "$OUT"
 # must not be misdiagnosed as a valid marker carrying a non-approval.
 D="$(world "$PLAN_FILES" "$(review agent-bot "$SHA" 2026-01-01T00:00:00Z "cc-tuner-verdict: APPROVE abc1234")" "$GREEN_CI")"
 OUT="$(run "$D" 42 squash "$SHA")"
-check  "abbreviated-sha-refused"          "has not been reviewed at this commit" "$OUT"
+check  "abbreviated-sha-refused"          "is not a verdict: cc-tuner-verdict: APPROVE abc1234" "$OUT"
 absent "abbreviated-sha-not-misdiagnosed" "is not an approval"                  "$OUT"
 
 # `gh pr view --json files` is capped at 100. The checked path instead requires `--paginate` on the
@@ -505,7 +589,8 @@ ARCHIVED_FILES='[{"path":"docs/ARCHIVE/task-plans/2026-01-01-retry.md"},{"path":
 D="$(world "$ARCHIVED_FILES" '[]' '[]')"
 OUT="$(run_without_thread "$D" 42 squash "$SHA")"
 check  "no-plan-no-intent-refused"      "carries no plan file and no review was named" "$OUT"
-check  "no-plan-no-intent-names-unmanaged" "--unmanaged"                               "$OUT"
+check  "no-plan-no-intent-names-the-checked-way-first" "or --review none:<reason>" "${OUT%%--unmanaged*}"
+check  "no-plan-no-intent-says-what-unmanaged-skips" "--unmanaged skips them all"         "$OUT"
 check  "no-plan-no-intent-rc1"          "rc=1"                                         "$OUT"
 absent "no-plan-no-intent-no-merge"     "MERGED"                                       "$OUT"
 # The review thread makes it a cc-tuner run: every check runs, and a missing approval refuses.
@@ -517,6 +602,29 @@ D="$(world "$ARCHIVED_FILES" "$APPROVED" "$GREEN_CI")"
 OUT="$(run "$D" 42 squash "$SHA")"
 check  "thread-scoped-approved-merges"    "MERGED pr merge 42 --repo github.com/example/origin --squash --match-head-commit $SHA" "$OUT"
 check  "thread-scoped-reaches-checker"    "check review-default" "$(cat "$D/codex-calls")"
+# A person's request for changes stops the merge until that person, or a dismissal, lifts it.
+stand() { jq -nc --argjson own "$APPROVED" --arg sha "$SHA" --args '$own + [$ARGS.positional | to_entries[] | (.value | split(":")) as [$who, $state]
+  | {author:{login:$who}, authorAssociation:($ENV.ASSOC // "MEMBER"), state:$state, submittedAt:"2026-01-0\(.key + 2)T00:00:00Z", body:"", commit:{oid:$sha}}]' "$@"; }
+for c in "colleague:CHANGES_REQUESTED" "colleague:APPROVED colleague:CHANGES_REQUESTED" "colleague:CHANGES_REQUESTED colleague:COMMENTED" "a:CHANGES_REQUESTED b:APPROVED" "agent-bot:CHANGES_REQUESTED"; do
+  D="$(world "$PLAN_FILES" "$(stand $c)" "$GREEN_CI")"
+  OUT="$(run "$D" 42 squash "$SHA")"
+  check  "objection-stops [$c]"           "requested changes on 42"                      "$OUT"
+  absent "objection-no-merge [$c]"        "MERGED"                                       "$OUT"
+done
+for c in "colleague:CHANGES_REQUESTED colleague:APPROVED" "colleague:CHANGES_REQUESTED colleague:DISMISSED" "colleague:COMMENTED"; do
+  D="$(world "$PLAN_FILES" "$(stand $c)" "$GREEN_CI")"
+  check  "no-standing-objection-merges [$c]" "MERGED"                                    "$(run "$D" 42 squash "$SHA")"
+done
+# Only people with a stake in the repository can hold a merge: on a public repository a stranger's
+# "request changes" is not evidence, as a stranger's comment is not.
+for assoc in NONE FIRST_TIME_CONTRIBUTOR CONTRIBUTOR; do
+  D="$(ASSOC=$assoc world "$PLAN_FILES" "$(ASSOC=$assoc stand colleague:CHANGES_REQUESTED)" "$GREEN_CI")"
+  check  "stranger-does-not-hold-the-merge [$assoc]" "MERGED" "$(run "$D" 42 squash "$SHA")"
+done
+for assoc in OWNER MEMBER COLLABORATOR; do
+  D="$(world "$PLAN_FILES" "$(ASSOC=$assoc stand colleague:CHANGES_REQUESTED)" "$GREEN_CI")"
+  check  "stakeholder-holds-the-merge [$assoc]" "requested changes on 42" "$(run "$D" 42 squash "$SHA")"
+done
 # --unmanaged cannot be used on a PR that says it is a run.
 D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
 OUT="$(run_without_thread "$D" --unmanaged 42 squash "$SHA")"
@@ -722,12 +830,58 @@ absent "check-only-refusal-no-merge" "MERGED" "$OUT"
 # --- facts it cannot establish are not facts ------------------------------------------------------
 D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"; rm -f "$D/pr.json"
 check "unresolvable-pr-refused" "cannot resolve" "$(run "$D" 42 squash "$SHA")"
+# gh's own reason travels with the refusal: an old gh that does not know a field is not a fork.
+D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"; printf 'Unknown JSON field: "mergeStateStatus"\n' > "$D/pr-err"
+# gh puts the reason on the first line and lists the available fields after it.
+printf 'Unknown JSON field: "mergeStateStatus"\nAvailable fields:\n  url\n' > "$D/pr-err"
+OUT="$(run "$D" 42 squash "$SHA")"
+check  "unresolvable-pr-carries-gh-error" 'gh said: Unknown JSON field: "mergeStateStatus")' "$OUT"
+absent "unresolvable-pr-drops-the-field-list" '  url' "$OUT"
 
 D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"; rm -f "$D/api-files"
 check "unreadable-file-list-refused" "refusing rather than guessing" "$(run "$D" 42 squash "$SHA")"
 
 D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"; rm -f "$D/user"
 check "unknown-identity-refused" "rc=1" "$(run "$D" 42 squash "$SHA")"
+
+# Every forge call that fails says why.
+for failed in "user-err:cannot identify the authenticated GitHub account" "api-fail:cannot read the file list" \
+  "checks-err:cannot read required CI checks" "reread-err:cannot re-read pull request"; do
+  D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"; printf 'HTTP 403: rate limit exceeded\nmore\n' > "$D/${failed%%:*}"
+  OUT="$(run "$D" 42 squash "$SHA")"
+  check  "${failed%%:*}-is-refused"      "${failed#*:}"                          "$OUT"
+  check  "${failed%%:*}-carries-gh-error" "(gh said: HTTP 403: rate limit exceeded)" "$OUT"
+  absent "${failed%%:*}-no-merge"        "MERGED"                                "$OUT"
+done
+
+# A finished pull request is named as one, before the target or the records are judged.
+for state in MERGED CLOSED; do
+  D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
+  jq -c --arg s "$state" '.state = $s' "$D/pr.json" > "$D/pr.state" && mv "$D/pr.state" "$D/pr.json"
+  for mode in "" --check-only; do
+    OUT="$(run "$D" $mode 42 squash "$SHA")"
+    check  "$state-is-named [$mode]" "42 is already $(printf '%s' "$state" | tr 'A-Z' 'a-z')" "$OUT"
+    check  "$state-rc1 [$mode]"      "rc=1"        "$OUT"
+    absent "$state-no-merge [$mode]" "MERGED pr merge" "$OUT"
+    absent "$state-no-would-merge [$mode]" "would merge" "$OUT"
+  done
+done
+
+# The head moves, or a person asks for changes, while the checks run: the read before the merge sees it.
+for mode in "" --check-only; do
+  D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
+  jq -c --arg h "$OTHER_SHA" '.headRefOid = $h' "$D/pr.json" > "$D/pr.json.2"
+  OUT="$(run "$D" $mode 42 squash "$SHA")"
+  check  "head-moved-during-check-refused [$mode]" "head $SHA -> $OTHER_SHA" "$OUT"
+  absent "head-moved-during-check-no-merge [$mode]" "MERGED" "$OUT"
+  absent "head-moved-during-check-no-would-merge [$mode]" "would merge" "$OUT"
+  D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
+  jq -c '.reviews += [{author:{login:"colleague"}, authorAssociation:"MEMBER", state:"CHANGES_REQUESTED", submittedAt:"2026-03-03T00:00:00Z", body:"wait"}]' "$D/pr.json" > "$D/pr.json.2"
+  OUT="$(run "$D" $mode 42 squash "$SHA")"
+  check  "late-change-request-refused [$mode]" "colleague requested changes" "$OUT"
+  absent "late-change-request-no-merge [$mode]" "MERGED" "$OUT"
+  absent "late-change-request-no-would-merge [$mode]" "would merge" "$OUT"
+done
 
 # --- the candidate or the target is not in this clone ----------------------------------------------
 # Without the candidate's commit the ancestry test fails, and it used to report "the target advanced".
@@ -754,22 +908,14 @@ git clone -q "file://$UPSTREAM" "$CLONE"
 )
 ( cd "$UPSTREAM" && printf 'moved\n' > moved.txt && git add moved.txt && git commit -qm 'target moved' )
 C_SHA="$(git -C "$CLONE" rev-parse task)"
-T_SHA="$(git -C "$UPSTREAM" rev-parse main)"
-D="$(world "$PLAN_FILES" "$(review agent-bot "$C_SHA" 2026-01-01T00:00:00Z "cc-tuner-verdict: APPROVE $C_SHA")" "$GREEN_CI" "$C_SHA" "" "$T_SHA")"
-# Host resolution sees a GitHub repository. The fetch subprocess alone redirects that fixture URL
-# to the local upstream, so the test exercises the named remote without contacting any forge.
-REAL_GIT="$(command -v git)"
-mkdir "$D/bin"
-cat > "$D/bin/git" <<'EOF'
-#!/usr/bin/env bash
-if [ "${1:-}" = -C ] && [ "${3:-}" = fetch ]; then
-  exec "$REAL_GIT" -c "url.file://$UPSTREAM.insteadOf=https://github.com/example/upstream.git" "$@"
-fi
-exec "$REAL_GIT" "$@"
-EOF
-chmod +x "$D/bin/git"
-OUT="$(cd "$CLONE" && PATH="$D/bin:$PATH" REAL_GIT="$REAL_GIT" UPSTREAM="$UPSTREAM" CC_TUNER_GH="$D/gh" CC_TUNER_PLUGIN_LIST_CMD="cat $D/plugins.json" bash "$MERGE" 42 squash "$C_SHA" review-default 2>&1; printf 'rc=%s\n' "$?")"
+D="$(world "$PLAN_FILES" "$(review agent-bot "$C_SHA" 2026-01-01T00:00:00Z "cc-tuner-verdict: APPROVE $C_SHA")" "$GREEN_CI" "$C_SHA")"
+# The shim above redirects the fixture URL of the named remote to the local upstream for git's fetch
+# alone, so the test exercises that remote without contacting any forge.
+OUT="$(cd "$CLONE" && UPSTREAM="$UPSTREAM" CC_TUNER_GH="$D/gh" CC_TUNER_PLUGIN_LIST_CMD="cat $D/plugins.json" bash "$MERGE" 42 squash "$C_SHA" review-default 2>&1; printf 'rc=%s\n' "$?")"
 check  "target-fetched-from-named-remote" "does not include it"                    "$OUT"
-absent "named-remote-not-unresolvable"    "cannot resolve the current target tip"  "$OUT"
+absent "named-remote-not-unfetchable"     "cannot fetch"                           "$OUT"
+
+# The exec of the real merge replaces the shell, so nothing may be left for an EXIT trap to remove.
+absent "no-temp-file-left-behind" "cc-tuner-gh" "$(ls "$TMPDIR")"
 
 exit $fails

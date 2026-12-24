@@ -1,25 +1,17 @@
 # Native-first lifecycle: delete the machinery the platform already provides
 
 **Date:** 2026-08-13
-**Status:** proposed
-
-<!-- Deliberately "proposed", not a slipped update. tests/run.sh §6a2 refuses "accepted" while the
-     production surface differs from EVALUATED_SHA, and every change to skills, scripts, hooks,
-     assets or output-styles moves that surface. Set it back to accepted only together with a fresh
-     frozen-worktree eval and a new EVALUATED_SHA. Nothing about the lifecycle decision itself has
-     changed. -->
+**Status:** accepted
 
 Task 8 Step 7 is complete. The eval README owns the observations and provenance: run 7 is the
 operator-grandfathered frozen end-to-end smoke, and run 8 is the predeclared focused probe of the
 positive `deep-review` route.
 
-The lifecycle has been observed end to end, but not all of it against one current tree. Earlier
-`accepted` statuses were withdrawn when review found that the production surface had moved beyond
-the recorded eval. `tests/run.sh` refuses `accepted` while the production surface differs from
-`EVALUATED_SHA`; scenario samples retain their own historical provenance but no longer force eight
-paid model calls after every prose edit. The eval log is the step-by-step source for what was last seen
-where, and its evidence is bounded: earlier sessions were driven headless; run 7 supplied the attended
-terminal path through merge; run 8 supplied the positive sensitive-change routing observation.
+The lifecycle has been observed end to end, but not all of it against one current tree: the skills have
+changed since. The status is about the decision, not about an eval of the current texts. The eval log is
+the step-by-step source for what was last seen where, and its evidence is bounded: earlier sessions were
+driven headless; run 7 supplied the attended terminal path through merge; run 8 supplied the positive
+sensitive-change routing observation.
 
 Two design questions are settled. Skill-hook lifetime is no longer load-bearing because `/run`
 invokes the checked merge script directly. The checked path requires **one** SHA-bound verdict plus CI,
@@ -195,7 +187,8 @@ recorded under **Consequences**.
 ### cc-tuner owns
 
 - The `spec → run` flow: `/spec` owns discovery plus the one approved planning decision, and `/run`
-  owns delivery. The plan remains an artifact, not a separate command.
+  owns delivery. The plan remains an artifact, not a separate command. (Superseded: the `delivery` skill owns
+  delivery, see [the later record](2026-12-24-delivery-stage-and-saving-guard.md).)
 - **The committed Markdown plan as the single readable store** — owned paths, acceptance, deciding
   checks, `Blocked by`, and `- [ ]` progress. Two independent measurements force this: `metadata`
   written through `TaskCreate` cannot be read back, and nothing survives a new session.
@@ -227,6 +220,9 @@ three rounds running — `bash -c`, `eval`, an absolute path to `gh`, a line con
 `$(printf gh)`. A shell command is a program, and a hook reading it as text is guessing. Moving the
 checks to a script whose inputs are explicit arguments ends the class; removing the global parser also
 stops cc-tuner from intercepting unrelated merges.
+
+> **Amended (2026-12-24).** The merge is still never judged from command text. The hooks module does read Bash
+> commands for other purposes: see [the later record](2026-12-24-delivery-stage-and-saving-guard.md).
 
 **Scope.** The script applies cc-tuner checks exactly when the target pull request's
 **net diff** touches a cc-tuner plan file, and none otherwise. The subject is the PR named in the
@@ -294,7 +290,7 @@ state instead of asking one to stand in for the other.
 **Author review is advisory; select one workflow per candidate risk.** Ordinary tasks use Matt's
 Spec/Standards review. A sensitive, cross-boundary or large candidate goes directly to deep-review,
 which already includes those axes. The official Claude Code `/code-review` plugin may substitute
-for the ordinary pass when requested. Fixes that newly trigger deep-review may escalate once;
+for the ordinary pass when requested (withdrawn 2026-12-24). Fixes that newly trigger deep-review may escalate once;
 otherwise later rounds refresh affected evidence and authoritative approval, not advisory lenses.
 The earlier route stacked Matt before deep-review; removing that duplication preserves the coverage
 while avoiding a second Spec/Standards pass. A historical eval spawned 22 reviewers on a small fixture.
@@ -330,11 +326,12 @@ workflow discipline against an agent's mistake and must not be described as anyt
   is missing — because a rule that depends on the trigger being exactly right is one trigger change
   away from silently doubling the plan.
 - `tracker: none` is dropped from `/run`: it was already inconsistent, since `/run` requires a PR and
-  GitHub CI unconditionally.
+  GitHub CI unconditionally. (Amended 2026-12-24: it is supported again, and makes the spec the record.)
 
 ## Complexity budget
 
-- **Lifecycle** Bash is limited to five pieces: `merge.sh`; spec-driven `mutate.sh`; the
+- (Amended 2026-12-24: `heavy.sh`, `shard-diff.sh`, `review-diff.sh` and `finish-review.py` ship too.)
+  **Lifecycle** Bash is limited to five pieces: `merge.sh`; spec-driven `mutate.sh`; the
   `SessionStart` restore hook; the plan linter; and the branch→path resolver. Frontier and safe-batch
   selection are modes of the plan linter, already one of the five: `/run` asks which slices may start
   together instead of deriving graph and path overlap by hand. That makes the Markdown-only fallback

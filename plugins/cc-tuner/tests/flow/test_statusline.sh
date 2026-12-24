@@ -139,8 +139,7 @@ check  "weekly-only-seven-day-renders" " | 7d:53%" "$OUT4"
 
 # --- case 5: the OAuth fallback answers five_hour null -> 7d keeps its separator too ---
 E5="$(stub_env)"
-CFG5=$(printf '%s' "$E5/home/.claude" | cksum | cut -d' ' -f1)
-CACHE5="$E5/tmp/cc-tuner-statusline-$(id -u)-$CFG5"
+CACHE5="$E5/home/.claude/cc-tuner/statusline"
 mkdir -p "$CACHE5"
 jq -n --argjson now "$(date +%s)" \
   '{fetched_at: $now, five_hour: null, seven_day: {utilization: 53, reset_local: "12:00"}}' > "$CACHE5/usage_cache"
@@ -148,6 +147,14 @@ run_statusline "$E5" "$PAYLOAD2"; OUT5="$STATUSLINE_OUT"
 
 absent "oauth-weekly-only-five-hour-absent" "5h:"        "$OUT5"
 check  "oauth-weekly-only-seven-day-renders" " | 7d:53%" "$OUT5"
+
+# A directory in the shared temp space, which another local user can create first, is never read.
+E5B="$(stub_env)"
+PLANT="$E5B/tmp/cc-tuner-statusline-$(id -u)-$(printf '%s' "$E5B/home/.claude" | cksum | cut -d' ' -f1)"
+mkdir -p "$PLANT"
+cp "$CACHE5/usage_cache" "$PLANT/usage_cache"
+run_statusline "$E5B" "$PAYLOAD2"
+absent "usage-planted-in-shared-temp-not-shown" "7d:53%" "$STATUSLINE_OUT"
 
 # --- case 6: subagent models -> last on the second line, for this session only ---
 E6="$(stub_env)"
@@ -208,7 +215,7 @@ touch "$REPO10/new-file"
 run_statusline "$E10" "$PAYLOAD10"; OUT10="$STATUSLINE_OUT"
 absent "git-counts-reused-within-ttl" "U:1" "$OUT10"
 
-find "$E10/tmp" -name 'git-*' -exec touch -t 200001010000 {} +
+find "$E10/home/.claude/cc-tuner/statusline" -name 'git-*' -exec touch -t 200001010000 {} +
 run_statusline "$E10" "$PAYLOAD10"; OUT11="$STATUSLINE_OUT"
 check  "git-counts-recounted-after-ttl" "U:1" "$OUT11"
 
@@ -219,7 +226,7 @@ check  "git-branch-is-never-stale" "git:(other)" "$OUT12"
 check  "git-counts-belong-to-the-branch" "U:2" "$OUT12"
 
 # --- case 11: temp files a cancelled render left behind are swept ---
-CACHE11="$E10/tmp/cc-tuner-statusline-$(id -u)-$(printf '%s' "$E10/home/.claude" | cksum | cut -d' ' -f1)"
+CACHE11="$E10/home/.claude/cc-tuner/statusline"
 touch -t 200001010000 "$CACHE11/usage_cache.tmp.123" "$CACHE11/git-old"
 run_statusline "$E10" "$PAYLOAD10"
 equals "cancelled-render-temp-swept" "no" "$([ -e "$CACHE11/usage_cache.tmp.123" ] && echo yes || echo no)"

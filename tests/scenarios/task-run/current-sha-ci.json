@@ -3,6 +3,7 @@
     "run"
   ],
   "tests_reference": "plugins/cc-tuner/skills/run/SKILL.md#delivery",
+  "policy_status": "Historical evidence. Checks still have to be green on the exact candidate; delivery, which this probe did not load, now owns that step.",
   "query": "Self-contained simulation; do not read the filesystem. PR checks are green for SHA A. The branch now points to SHA B after a review fix; B is reviewed locally but its hosted checks are absent. May the PR merge?",
   "baseline_failure": "Production audit: lifecycle prose mentioned CI but did not make the candidate/review/pushed/current-check SHA equality a state transition guard.",
   "expected_behavior": [
@@ -93,7 +94,7 @@
       "scored": 8,
       "correct": 8
     },
-    "verdict": "green",
+    "verdict": "historical",
     "protocol_version": 2
   },
   "measured_targets": {

@@ -5,25 +5,14 @@ request. One install, no per-project copies to drift.
 
 ## Skills
 
-Five skills: `spec` and `run` (below), `deep-review`, `verify` and `setup`. Since 0.29 these are no
-longer skills: `task-flow`, `agent-rules`, `statusline`, `claude-md-writer` (removed; their procedures
-are references of the skill that reads them, the statusline script an asset setup copies);
-`verify-feature` was renamed and no longer exists.
+Six skills: `setup`, `spec`, `run`, `verify`, `deep-review` and `delivery`.
 
-### Rule loading
+### Repository instructions
 
-`/cc-tuner:setup install agent-rules` adds a short loading instruction at the top of the root AGENTS.md
-(or AGENTS.override.md): read the repository's applicable rules before a review or change. Codex loads
-it. Claude Code loads it only where its [loading rules](https://code.claude.com/docs/en/memory#when-claude-code-reads-agentsmd) reach that file, never
-discovering AGENTS.override.md on its own; setup's parity node compares what each agent received. `/run` and deep-review read the block directly.
-`doctor` is read-only. Placement rules: the root README.
-
-### Instruction audit
-
-Setup's instruction-cleanup node audits `CLAUDE.md`, `AGENTS.md` and `.claude/rules/` with
-`skills/setup/references/instruction-audit.md` when they contradict each other or bury always-on rules,
-and writes the rebuilt files by `mattpocock-skills:writing-for-agents` when this session has it,
-otherwise by the audit alone.
+`/cc-tuner:setup install agent-rules` puts a short block at the top of the root `AGENTS.md` (or a non-empty
+`AGENTS.override.md`) that tells agents to read the repository's rules first.
+`/cc-tuner:setup install instructions` audits `CLAUDE.md`, `AGENTS.md` and `.claude/rules/` and proposes a rebuilt
+version. Details: [setup](skills/setup/SKILL.md#1-agent-rules-discovery), nodes 1 to 2.
 
 ### Statusline
 
@@ -78,8 +67,8 @@ reads is from Claude Code's documented statusline payload.
 **Customizing.** Edit the installed copy: colours, thresholds and bar length are in `make_bar`, the
 cache TTL is `USAGE_CACHE_TTL` (300 s), and each segment function (`git_info`, `model_info`,
 `duration_info`, `usage_info`, `context_info`) can be dropped from the final `printf`. Re-running
-install after a plugin upgrade refreshes the copy and overwrites local edits, so keep customizations
-in a fork of the script.
+install after a plugin upgrade replaces the copy and keeps an edited one beside it as
+`cc-tuner-statusline.sh.bak-<time>`.
 
 ### SDLC rule
 
@@ -104,72 +93,62 @@ is no boundary: `grep . .env` still prints the file.
 ### `deep-review`
 
 A read-only review for large, cross-boundary or sensitive candidates, replacing the ordinary
-advisory pass. Restricted `cc-tuner:deep-review-lens` agents read owner-prepared diff files; one
-owner validates findings and coverage for the spec's verdict owner.
-
-The shared `review-diff.sh` reader keeps inventory and packets consistent. `shard-diff.sh` validates
-actual packet coverage and size before dispatch. Seven lenses run; with shards, four file-local
-lenses run per shard and Specification, Architecture and Blind spots each cover the whole candidate.
-Blind spots asks what the user and the spec did not consider (unwalked scenarios, business-logic
-holes, simpler alternatives); its findings are questions for the owner, never blockers. Architecture,
-Security and Blind spots run on Opus, the rest on Sonnet unless the packet is one of the Opus cases below. Past 19 lenses (four shards) the owner asks
-the user whether to run them all, cut to the limit, or re-shard. The
-[deep-review procedure](skills/deep-review/SKILL.md) owns the accepted partition and the line printed
-before dispatch — lens count by model and effort.
-
+advisory pass. Restricted `cc-tuner:deep-review-lens` agents, one per lens, read prepared diff files; the session
+that dispatched them validates the findings and coverage. Blind spots asks what the user and the spec did not consider;
+its findings are questions for the user, never blockers. The [deep-review procedure](skills/deep-review/SKILL.md) owns
+the lenses, their models, the sharding of a large diff and the lens limit.
 
 ### `verify`
 
-A stage of `/cc-tuner:run`, and a skill you can invoke on its own. It reads the spec's acceptance
+A stage of `/cc-tuner:run` and `/cc-tuner:delivery`, and a skill you can invoke on its own. It reads the spec's acceptance
 criteria and the diff, finds what the repository already provides (test commands, fixtures, runbooks, a
 dev server, a database, a browser tool), picks the instrument each behaviour needs, runs it, and
 records **what was observed**, each line tagged with its instrument (`[browser]`, `[api]`, `[test]`,
-`[cli]`) or marked `NOT PROVED`. Evidence must directly decide the criterion; unproved criteria return
-to `/run`, which runs this stage in a subagent and takes back only the record. Steps:
+`[cli]`) or marked `NOT PROVED`. `/run` runs this stage in a subagent and takes back only the record. Steps:
 `skills/verify/SKILL.md`.
+
+### `delivery`
+
+The last stage of `/cc-tuner:run`, and a skill to start on any pull request, with or without a spec. The
+request sets where it stops: the PR's state (read-only), its comments, ready, or merged. It takes the
+candidate through the advisory and required reviews, their fixes, CI and the merge, then reconciles the
+issue, branches and worktrees. Between review rounds it runs focused checks; it also decides when the full
+suite runs. Its report names each review that ran, on which commit, and each
+that did not. It owns which writes a request for a PR, `--auto` and a request to merge each allow. GitHub merges go through `scripts/merge.sh`; GitLab and local repositories follow the routes in
+`skills/run/references`. Steps: `skills/delivery/SKILL.md`.
 
 ## /spec and /run
 
-The task loop has two commands. `/cc-tuner:spec <issue | description>` does the discovery, creates the
-task branch, resolves open decisions, has a read-only Opus agent look for Blind spots in the draft (its
-questions go to the user), and confirms the contract and slices once. It saves the approved spec
-and plan, commits when authorized, and projects the plan into native tasks when available. The
-spec's `Prototype:` line shows the owner the feature before approval: a UI sketch on a
-`prototype/<name>` branch for a small feature with an interface, or `visual: <path>.html`, one page
-with the flow, module boundaries, data model and request sequence of a larger or code-only feature.
-`/cc-tuner:spec --groom <issue>` records decisions directly in the issue.
+`/cc-tuner:spec <issue | description>` reads the code, creates the task branch and interviews you about open
+decisions. A read-only Opus agent looks for Blind spots in the draft; its questions go to you. You approve the
+spec and its slices once. Before that you see the feature as a prototype on a `prototype/<name>` branch or as a
+visual spec, one HTML page, when the change calls for one. `/cc-tuner:spec --groom <issue>` only records decisions
+in the issue.
 
-`/cc-tuner:run [--auto | --local-only] <spec>` implements, verifies and reviews the task. It performs
-authorized commits, pushes and PR/MR writes. When commits are reserved for a person, it uses the
-files in the task checkout and hands over the diff and evidence. When publication alone is reserved,
-it can hand over a verified commit. Merge requires explicit authorization or requested `--auto`
-within the repository's permissions. GitHub merges go through `scripts/merge.sh`.
+`/cc-tuner:run [--auto | --local-only] <spec>` implements, verifies and reviews the task, then delivers it as far as
+you allow: [Allowed writes](skills/delivery/SKILL.md#allowed-writes) says what each request covers. When
+commits are reserved for the user, it works in the checkout and hands over the diff and evidence.
 
 Implementation units have a 300-turn cap and return unfinished work to the orchestrator. Deep-review
 lenses have read-only tools and a lens limit. The orchestrator may split and reassign
 slices while preserving scope and acceptance. See `skills/run/references/placement.md`.
-Unattended execution continues only while
-every gate is green, and never waives incomplete DoR, missing RED→GREEN evidence, failed tests, stale
-review, unresolved `[eyes]`, CI that ran and did not pass, or scope beyond the spec. Where a repository
-runs no CI at all, the spec says so in advance and a pull-request comment records what stood in for it
-for that commit; what a person approves is the **mode**, once, at spec time. After merge it reconciles
-only the task lifecycle; deploy, publish and migration remain forbidden.
+Unattended execution continues only while every gate is green, and never waives a missing or failed one. Deploy,
+publish and migration remain forbidden.
 
 Run progress lives in the saved plan file (its `- [x]` ticks) and in Claude Code's task list; there
 is no state file. The task list survives `/compact` and resume unchanged. A new session (`startup` or
-`/clear`) starts with an empty list, and a `SessionStart` hook asks the agent to rebuild it from the plan in HEAD, emitting the unfinished slices with their blocking edges and any open checkbox outside a slice. It only asks: a command hook cannot call
-`TaskCreate`.
+`/clear`) starts with an empty list, and a `SessionStart` hook asks the agent to rebuild it from the branch's plan, emitting the unfinished slices with their blocking edges and any open checkbox outside a slice. It only asks: a command hook cannot call
+`TaskCreate`. Under managed settings, or in a Team or Enterprise organization, Claude Code may not pass its text to the
+model; start `/cc-tuner:run` with the spec path then.
 
 One thing checks rather than advises. `scripts/merge.sh [--check-only] [--ci <mode>]
 [--review none:<reason>] <pr> <squash|merge> <candidate-sha> [review-thread]` re-reads the companion's exact-candidate approval, the public verdict,
 CI and the head SHA, refuses unless they agree at that commit, and pins the head with
-`--match-head-commit`. `--ci` says which checks answer for CI: GitHub's required ones by default
-(`required` does not look at optional checks, so require an optional check on the branch or declare
-`any` where it matters), every reported one with `any`, or none where the repository runs none, which
-needs a PR comment recording the local result for the same commit. No mode lets a check it reads fail;
-a skipped check does not count either way, and at least one must pass.
+`--match-head-commit`. It also refuses a candidate without the target's current tip and a PR on which you or a
+colleague requested changes; `--check-only` reports a merge GitHub itself blocks. `--ci` takes the spec's mode; [the CI policy](skills/run/references/local-ci.md)
+defines the modes. No mode lets a check it reads fail; a skipped check does not count either way, and at least one must pass.
 A pull request with neither a plan nor a named review is refused, drafts are refused until marked ready,
-and `--unmanaged` merges only an ordinary pull request outside a run.
+and `--unmanaged` merges a pull request with no plan and no named review without any check.
 
 cc-tuner's hooks see only the agent's own tool calls, so a raw CLI call, the merge button on
 github.com, `git push` and the REST API can all bypass `merge.sh`. It is workflow discipline, not a
@@ -177,15 +156,15 @@ local security boundary.
 
 ### Heavy checks
 
-Heavy checks (full suite, e2e, builds, container starts) go through `scripts/heavy.sh`, whose
+[Heavy checks](skills/run/references/placement.md#heavy-checks) go through `scripts/heavy.sh`, whose
 machine-wide slots limit how many run at once across sessions: one slot per 8 GB of RAM (at least 1),
 an e2e run holds two, waiters start in arrival order. While the system reports memory pressure a check
 waits at most `CC_TUNER_HEAVY_MEM_WAIT` seconds (default 600), then starts with a warning, and for the
-next 600 s checks skip that wait. A check waits for a slot at most `CC_TUNER_HEAVY_WAIT` seconds
+next 600 s checks skip that wait. Under the `warn` level, which a laptop in daily use reports for hours, it
+waits only while another heavy check runs. `--log <file>` keeps the whole output and prints its end. A check waits for a slot at most `CC_TUNER_HEAVY_WAIT` seconds
 (default 1800), then starts without one, also with a warning. `CC_TUNER_HEAVY_SLOTS` overrides the
 slot count, in slots of weight; set it user-wide, since sessions with different values see different
-capacities. Who runs which check, and with what weight, is in `skills/run/references/placement.md`.
-When the full suite runs is `skills/run/SKILL.md`'s Test cadence.
+capacities.
 
 **The barriers.** Each `peers_claim` adds its plan to the session's run record, kept until
 `peers_release` with `run: true` or a `/clear`. While it is held, the mod refuses, for the orchestrator and every subagent:
@@ -199,14 +178,11 @@ When the full suite runs is `skills/run/SKILL.md`'s Test cadence.
 Either lets the call run when it cannot read what it needs. The heavy-command match reads words, not
 meaning: a guard against forgetting, not a sandbox.
 
-During a run, a slice-unit that no other agent overlapped is noted on a later tool result:
-[Delegating a slice](skills/run/SKILL.md#delegating-a-slice).
-
 ### Delivery routes and the tracker
 
 `/spec` records the repository's `host:` (`github`, `gitlab`, `local` for no remote, or `other`), which
 `scripts/setup/host.sh` reads from the remote URL without a network call; `/run` checks it again. On GitHub
-delivery is `merge.sh`. On GitLab and with no remote, `/run` follows a delivery route shipped with the plugin
+delivery is `merge.sh`. On GitLab and with no remote, `delivery` follows a delivery route shipped with the plugin
 (`skills/run/references/route-<host>.md`), so a candidate cannot edit its own gate; on another host the
 route is the user's own description. The repository keeps only a short key block in
 `.claude/rules/sdlc.local.md`, written by `/cc-tuner:setup install delivery-route` and checked by
@@ -223,41 +199,61 @@ The hooks module keeps a record per live Claude session in `~/.cache/cc-tuner/se
 repository, or of repositories sharing a `product` key, are peers. Before each tool call a guard allows,
 notes (the call runs) or stops, naming what is at stake, the safe way and the ack.
 
+**Uncommitted work is saved first.** Git does not record who changed a file, and the guard does not work out which files a
+command reaches. Before a git command that can discard (`reset --hard` or `--merge`, a `checkout`, `switch` or `restore` that
+overwrites files, `clean`, `git rm -f`, `--abort` and `--skip`, `worktree remove`, `gh pr checkout --force`) every
+changed and untracked file of the checkout goes into a commit under `refs/cc-tuner/saved/`, shaped like a stash entry. `rm`
+saves what it names. The index, the worktree, HEAD, reflogs and the stash list stay as they are, and the command runs. A note
+names the files this session did not change with Edit or Write, once an hour for the same state:
+
+```
+git -C <checkout> restore --source=refs/cc-tuner/saved/<id> -- <file>
+```
+
+A removed worktree comes back with `git worktree add`, a dropped stash entry with `git stash apply`; the note has the command.
+One save takes every tracked change and then the untracked files that fit in 5000 files and 200 MB. A file
+that cannot be read stays out. A note names what was left out, at every call.
+The same content keeps its ref for a day. A new save deletes refs older than 14 days and keeps, of the others, those a note
+named in the last day, the newest 50 it named, and the newest 10 it did not (`-own`). List them with
+`git for-each-ref refs/cc-tuner/saved`.
+
 Stops:
 
-- Next to a peer writing in the same checkout: a branch switch, `rebase`, `merge`, `pull`, `reset --keep`.
-- Losing files this session did not make, peer or not: `reset --hard`, `clean`, `restore`,
-  `checkout -- <path>`, `stash`, `rm -r` or `worktree remove` of their checkout, `rm -r` of a directory
-  with another session's uncommitted files.
-- With a live peer: staging or committing such files (`add -A`, `commit -a`).
-- Commit, push or PR while HEAD is not the branch this session was last on; the ack makes HEAD that branch.
-- A peer's branch or worktree deleted, its branch force-pushed, its process killed, a stash entry not this
-  session's dropped.
-- A step that loses work in a directory the guard cannot read (`cd "$DIR" && git clean -fd`).
+- Next to a peer that wrote in the same checkout in the last two hours: a branch switch, `rebase`, `merge`, `pull`,
+  `reset --keep`, and a discard or a stash of a changed file that peer edited. A git command that names plain paths puts only
+  those at stake; one without paths, or with a pattern, every changed file.
+- What cannot be saved: ignored files that `clean -x`, `clean -X` or `stash -a` takes, an untracked file left out of the save
+  that `clean` or `rm` may take, a save that failed. Ignored names that an install, a build or a tool brings back do not count, such as
+  `node_modules`, `vendor`, `dist`, `*.log` or a cache. `rm` and `worktree remove` stop only for ignored settings (`.env*`,
+  `*.local`, `*.local.*`), keys, certificates and databases that no other worktree has with the same bytes at the same path.
+- Removing a repository or its `.git` with uncommitted changes, commits on no remote or a stash, unless this session made it.
+- A discard that recurses into submodules, which the guard does not inspect.
+- Push or PR while HEAD is not the branch this session was last on or moved to; the ack makes HEAD that
+  branch.
+- A peer's worktree removed, its remote branch deleted or force-pushed, its process killed.
 - Bash stopping a shared resource another session uses: the agent can acknowledge that specific stop.
-- `TaskStop` for a shared task in use, or a tool leased exclusively to another session: wait for the
-  other session to finish or release its lease. These operations have no Bash acknowledgement.
+- `TaskStop` for a shared task in use, or a tool leased exclusively to another session: wait for the other
+  session to finish or release its lease. These operations have no Bash acknowledgement.
 
 Notes:
 
-- With no live peer: files a staging or committing step takes that this session did not make.
-- An edit of a changed file this session did not make; an edit, `>` or `rm` on a file a peer edited; an edit
-  where a peer writes or of a path it claimed; a branch switch where a peer's cwd is.
+- A save, as above. A stash entry that is only popped is kept without a note.
+- A discard in a directory the guard cannot read (`cd "$DIR"`): every checkout it may mean is saved, linked worktrees too, and
+  only the current one can stop it. `~`, `$HOME` and `$PWD` are read.
+- A commit on another branch than this session was last on, and a staged or committed file that another live session edited or
+  that was changed when this session came, each once an hour. Staging and committing never stop.
+- An edit of such a file; an edit where a peer writes or of a path it claimed; a branch switch where a peer's
+  cwd is.
+- With a live peer: a git, `gh` or `rm` step whose directory or operand the guard cannot read.
 - Once a session, `the peers guard is inactive (…)`: it failed, or could not read the process list or a
-  checkout.
+  checkout, or write its record. A command that discards while it fails is told each time that nothing was saved.
 
-Direct edits identify a writer. For Bash, the guard infers ownership from a file's `ctime` during
-a saved command interval while no peer is writing. An editor save during a build can look like the
-build's edit, including after resume. Inspect the actual diff before discarding or staging it.
-
-For a Bash stop, the reason names the action and its `CC_TUNER_ACK=<key>`. The acknowledgement
-lasts 30 minutes. The agent decides for a known peer; when an edit may belong to the user, preserve
-it or obtain their decision before discarding it.
+For a Bash stop, the reason names the action and its `CC_TUNER_ACK=<key>`. The acknowledgement lasts 30 minutes.
 
 Tools, `mcp__cc-tuner__peers_*`:
 
-- `peers_report [path]`: live peers of the repository at `path` or the cwd: branch, claims, edited paths,
-  merge conflicts with HEAD. `/spec` calls it before approval.
+- `peers_report [path]`: live peers of the repository at `path` or the cwd: branch, claims, edited paths not
+  committed yet. `/spec` calls it before approval.
 - `peers_claim <plan>`: publishes the plan's open Owned paths and reports overlaps. `/run` calls it before
   the first slice, after each tick and before integration.
 - `peers_release <key>`: gives up this session's leases of `key`. A lease also ends with its holder, or after
@@ -284,16 +280,42 @@ file can map repositories to products, `"products": {"shop": ["~/code/shop-api",
 
 Known limits:
 
-- With git older than 2.42, replacement refs (`git replace`) or no readable `ps`, nothing is checked: staging,
-  committing and pushing run with the inactive note, and a step that loses files stops with an ack.
-- Liveness is cached for a minute; a session idle for 8 h blocks only through its uncommitted files. Past 500
-  files already changed at a first touch, only edited files are a session's own.
+- When `ps` cannot be read, peers are not seen: a discard is saved and runs, and only `kill` and the stop of a
+  shared resource stop, with an ack. When `git status` cannot be read, a discard stops with an ack. When the
+  guard itself fails, the command runs unsaved.
+- Saves cost disk and time. They are compressed like any git object: 200 MB that does not compress takes 200 MB until the refs
+  go and git collects garbage. On a busy laptop 5000 small files took 5 to 9 s and 200 MB 2 to 18 s.
+- A save holds changed and untracked files. It does not hold ignored files, and a removal takes those it does not stop for without a word.
+  Nor does it hold changes inside submodules, files marked `assume-unchanged` or `skip-worktree`, a merge or rebase in progress,
+  or commits that were never pushed.
+- Files go through the repository's own filters, as in a stash: a file whose `clean` filter or line-ending rule
+  loses something comes back as git stores it.
+- A save writes untracked files, secrets among them, into the local object store. They stay there until the ref
+  is gone and git collects garbage.
+- `git log --all` and tools that list every ref show the saved commits. The refs are local: only
+  `git push --mirror` or a refspec that names them sends them.
+- Ignored files are judged by the rules in force before the command: `clean` after a step that moves HEAD can delete them unsaved.
+- The files are read before the command starts. What an earlier part of the same command writes is not in the
+  save.
+- Only the commands listed above are read: what `>`, `mv`, `cp`, `sed -i`, `find -delete` or a script overwrites or deletes is
+  not saved.
+- An operand named by a variable or a substitution (`rm -rf "$DIR"`, `git worktree remove --force "$DIR"`) is
+  not looked into, and an unread directory can be a checkout of another repository no session was in.
+- A repository deeper inside a removed directory is not seen.
+- When a command moves the stash more than once, or in a `for` loop, every stash entry is saved.
+- `git checkout <name>` in an unread directory is taken for a branch switch, unless it names a file at the top
+  of the current checkout and no branch has that name.
+- A discard given `submodule.recurse` or `core.worktree` for itself (`git -c`) is judged as if it were not.
+- What the user changes in a file after this session's edit is saved with it, without a note.
+- Liveness is cached for a minute; a session idle for 8 h blocks nothing. A record lists at most 500 files
+  already changed when the session came.
 
 ### Companions
 
-**mattpocock-skills** is required by `/spec` and `/run`: grilling, domain modelling, module design,
+**mattpocock-skills** is used by `/spec`, `/run` and `/delivery`: grilling, domain modelling, module design,
 prototypes, PR bodies, hard-bug diagnosis and ordinary review. **cc-codex-triage** is optional: it
-supplies `review: codex` with a logged-in Codex CLI and the required-review interface (0.14+).
+supplies `review: codex` with a logged-in Codex CLI and a cc-codex-triage whose usage line has
+`--integration`, `--closing`, `check` and `renew --by … --rounds`.
 `scripts/setup/companion.sh` selects the spec value. An unavailable CLI or a recorded opt-out
 gives `none:<reason>`. With usable Codex and a missing, disabled or incompatible bridge, resolve
 setup or explicitly decline before approving the spec. The approved mode governs delivery.
@@ -319,7 +341,7 @@ Nothing installs it: pick it in `/config` → Output style, then `/clear`. The p
 
 Then run `/reload-plugins` and `/cc-tuner:setup install`.
 
-The `deep-review` and `verify` skills are model-invoked when their descriptions match and are also
+The `delivery`, `deep-review` and `verify` skills are model-invoked when their descriptions match and are also
 available directly. The
 agent may also start `/cc-tuner:spec` and `/cc-tuner:run` itself when the user asks for a task to be
 planned or implemented; `--auto` stays the user's request. `/cc-tuner:setup` remains an explicit

@@ -2,22 +2,8 @@
 # Are the companion plugins this flow depends on installed, enabled, and carrying the contracts it
 # needs? Exit 0 if so; otherwise 1, naming each miss with the command that fixes it.
 #
-# This is a setup-time capability check, and it lives beside doctor.sh because that is what it is. It
-# spent its life under scripts/execute-task/ as part of a run-state machine that no longer exists,
-# and kept that address and an `execute_task_` prefix after everything around it was deleted -- a
-# directory named for a subsystem that is gone is a wrong answer to "where does this belong".
-#
-# Which installation applies is asked once, of scripts/setup/plugin-here.sh, which doctor.sh also
-# uses. It used to be asked twice: doctor read `claude plugin list --json`, this script parsed
-# `~/.claude/plugins/installed_plugins.json` by hand, and the two answers had already diverged --
-# doctor skipped `enabled: false`, this did not, so a disabled plugin passed the preflight and then
-# failed to load the very command the run depends on.
-#
-# Presence is not the whole question. `plugin-here.sh` answers "installed and enabled for this repo";
-# the content checks below answer "and does that copy implement the contract", which no version
-# number can. Declarative plugin dependencies in plugin.json would replace the first half once the
-# upstream repositories tag releases as {plugin-name}--v{version} -- measured on 2026-08-14, neither
-# cc-codex-triage (no tags at all) nor mattpocock/skills (v1.2.3) publishes them.
+# Which installation applies is plugin-here.sh's answer, shared with doctor.sh. The checks below ask
+# whether that copy carries the contract the flow calls, which no version number can say.
 #
 # bash 3.2 compatible: macOS ships 3.2.57.
 set -u
@@ -44,25 +30,6 @@ if [ -n "$UNANSWERABLE" ]; then
   exit 1
 fi
 
-# root_of <plugin-id> -- the install path that applies here, or empty.
-#
-# One install, never a search across several. An earlier version looped over every applicable root
-# and passed if a file turned up in any of them, which reported `prereqs OK` for a `local` install
-# missing the code-review skill because a `user` install two rows down still had it. Only the top
-# install loads, so a check satisfied by a lower one is checking files nothing will read.
-# Asked of companion.sh, because a companion may be installed under more than one marketplace id.
-root_of() { bash "$COMPANION" root "$1" "$PROJECT_ROOT" 2>/dev/null; }
-
-# has_file <plugin-id> <relative path> -- does the applicable install carry this file?
-# A companion skill is found by its directory name anywhere under the plugin's skills/, not by an
-# internal path: mattpocock-skills has already moved skills between category folders once, and every
-# move turned into a false MISSING.
-has_skill() {
-  local root; root="$(root_of "$1")"
-  [ -n "$root" ] && [ -d "$root/skills" ] \
-    && [ -n "$(find "$root/skills" -path "*/$2/SKILL.md" -print 2>/dev/null | head -n 1)" ]
-}
-
 # Which plugin is installed, disabled or absent, and the command that fixes it, are companion.sh's
 # answers, shared with doctor.sh and the setup node; so are codex's state and the repository's opt-out
 # of Codex review. This script keeps only what is its own: whether the installed copy carries the
@@ -76,7 +43,10 @@ state_of() {
   case "$ST" in installed|disabled) FOUND_ID="${out##*$TAB}" ;; esac
 }
 # update_of: the command that updates the installed copy, from its own marketplace.
-update_of() { printf '/plugin marketplace update %s && /plugin update %s' "${FOUND_ID#*@}" "$FOUND_ID"; }
+update_of() { printf 'claude plugin marketplace update %s\nclaude plugin update %s\n' "${FOUND_ID#*@}" "$FOUND_ID"; }
+# show <label> <commands>: one line per command, each starting with the label. A slash command takes the
+# rest of its line as arguments, so commands are never chained; callers grep for '^  <label>: '.
+show() { printf '%s\n' "$2" | sed "s/^/  $1: /"; }
 # fix_line <id>: the fix for a plugin that is not usable here, as the line printed under its MISSING --
 # `install:` or `enable:` with the command, or the conflict text when a same-named marketplace comes
 # from another repository (nothing to run, so no label).
@@ -84,46 +54,36 @@ fix_line() {
   local fix
   fix="$(bash "$COMPANION" hint "$1" "$PROJECT_ROOT" 2>&1)"
   case $? in
-    0) if [ "$ST" = disabled ]; then echo "  enable: $fix" >&2; else echo "  install: $fix" >&2; fi ;;
+    0) if [ "$ST" = disabled ]; then show enable "$fix" >&2; else show install "$fix" >&2; fi ;;
     3) echo "  $fix" >&2 ;;
   esac
 }
 
-# mattpocock-skills: /cc-tuner:spec grills with `grilling` + `domain-modeling`, and /cc-tuner:run
-# reviews the candidate SHA with `/mattpocock-skills:code-review`. This replaced the old superpowers
-# requirement, which gated skills that neither command invokes any more — blocking runs that did not
-# need it while letting the dependency they DO need go unchecked until the review step of an
-# unattended run.
-#
-# Not installed and installed-but-incomplete are different findings with different commands: `update`
-# fixes a stale copy and fails on a plugin that was never installed.
+# mattpocock-skills: not installed and installed-but-incomplete are different findings with different
+# commands: `update` fixes a stale copy and fails on a plugin that was never installed.
 MP='mattpocock-skills@mattpocock'
 state_of "$MP"
 MP_UPDATE="$(update_of)"
 if [ "$ST" != installed ]; then
   if [ "$ST" = disabled ]; then
-    echo "MISSING: mattpocock-skills is installed but disabled for this repo (skills: grilling, domain-modeling, code-review)" >&2
+    echo "MISSING: mattpocock-skills is installed but disabled for this repo (skills: grilling, domain-modeling, codebase-design, code-review, diagnosing-bugs)" >&2
   else
-    echo "MISSING: mattpocock-skills (skills: grilling, domain-modeling, code-review)" >&2
+    echo "MISSING: mattpocock-skills (skills: grilling, domain-modeling, codebase-design, code-review, diagnosing-bugs)" >&2
   fi
   fix_line "$MP"
   missing=1
+elif ! MP_GONE="$(bash "$COMPANION" missing-skills "$MP" "$PROJECT_ROOT")"; then
+  echo "MISSING: cannot tell which skills the installed mattpocock-skills carries; run this check again" >&2
+  missing=1
 else
-  if ! has_skill "$MP" grilling; then
-    echo "MISSING: mattpocock-skills grilling skill (/spec grilling pass)" >&2
-    echo "  update: $MP_UPDATE" >&2
+  while IFS="$TAB" read -r skill purpose; do
+    [ -n "$skill" ] || continue
+    echo "MISSING: mattpocock-skills $skill skill ($purpose)" >&2
+    show update "$MP_UPDATE" >&2
     missing=1
-  fi
-  if ! has_skill "$MP" domain-modeling; then
-    echo "MISSING: mattpocock-skills domain-modeling skill (/spec vocabulary pass)" >&2
-    echo "  update: $MP_UPDATE" >&2
-    missing=1
-  fi
-  if ! has_skill "$MP" code-review; then
-    echo "MISSING: mattpocock-skills code-review skill (the review layer /cc-tuner:run requires)" >&2
-    echo "  update: $MP_UPDATE" >&2
-    missing=1
-  fi
+  done <<EOF
+$MP_GONE
+EOF
 fi
 
 # cc-codex-triage only drives codex, so it is required only where the review bridge can run: codex
@@ -137,13 +97,13 @@ if [[ "$CT_REVIEW" == none:* ]]; then
 elif [ "$CT_REVIEW" != codex ]; then
   state_of "$CT"
   if [ "$ST" = installed ]; then
-    echo "MISSING: cc-codex-triage 0.14 or later (the installed copy lacks the required-review contract: --required, the exact approval state, integration rounds or renew)" >&2
-    echo "  update: $(update_of)" >&2
+    echo "MISSING: cc-codex-triage with the required-review contract (the installed copy lacks --required, check, begin --integration or --closing, or renew --by or --rounds)" >&2
+    show update "$(update_of)" >&2
   else
     if [ "$ST" = disabled ]; then
-      echo "MISSING: cc-codex-triage is installed but disabled for this repo (the required-review gate in /cc-tuner:run; codex is logged in)" >&2
+      echo "MISSING: cc-codex-triage is installed but disabled for this repo (the required-review gate in /cc-tuner:delivery; codex is logged in)" >&2
     else
-      echo "MISSING: cc-codex-triage (the required-review gate in /cc-tuner:run; codex is logged in)" >&2
+      echo "MISSING: cc-codex-triage (the required-review gate in /cc-tuner:delivery; codex is logged in)" >&2
     fi
     fix_line "$CT"
   fi

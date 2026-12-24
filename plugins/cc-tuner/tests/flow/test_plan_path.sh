@@ -180,6 +180,35 @@ check  "spec-dir-unreadable-pointer-fails" "cannot read the docs pointer" "$(run
 chmod 644 "$R9/.claude/rules/sdlc.local.md"
 rm -rf "$R9/sub"
 
+# --- create and resolve agree on the roots -------------------------------------------------------
+# A wiki/ that git does not track as a directory (a submodule, an ignored checkout) cannot hold a plan.
+RA="$(flow_repo)"
+( cd "$RA" && git checkout -q -b ignored-wiki && mkdir wiki && printf 'wiki/\n' > .gitignore && git add .gitignore && git commit -q -m ignore )
+check "create-ignores-an-untracked-wiki" "docs/task-plans/$TODAY-ignored-wiki.md" "$(run "$RA" create)"
+# A task that commits a wiki/ folder does not lose its plan, and does not get a second path for it.
+RB="$(flow_repo)"
+( cd "$RB" && git checkout -q -b notes )
+commit_plan "$RB" "docs/task-plans/2026-01-01-notes.md"
+( cd "$RB" && mkdir wiki && printf 'w\n' > wiki/README.md && git add wiki && git commit -q -m wiki )
+check "resolve-keeps-the-plan-when-wiki-appears" "docs/task-plans/2026-01-01-notes.md" "$(run "$RB" resolve)"
+OUT="$(run "$RB" create)"
+check "create-sees-the-plan-in-the-other-root" "already exists" "$OUT"
+check "create-names-the-plan-in-the-other-root" "docs/task-plans/2026-01-01-notes.md" "$OUT"
+# A plan under wiki/ is found when docs/ is the default root, and the reverse.
+RC="$(flow_repo)"
+( cd "$RC" && git checkout -q -b both )
+commit_plan "$RC" "wiki/task-plans/2026-01-01-both.md"
+check "resolve-finds-a-wiki-plan-without-a-tracked-wiki-readme" "wiki/task-plans/2026-01-01-both.md" "$(run "$RC" resolve)"
+check "resolve-local-finds-a-wiki-plan" "wiki/task-plans/2026-01-01-both.md" "$(run "$RC" resolve --local-only)"
+# A new plan goes where spec-dir points, the docs pointer included.
+RD="$(flow_repo)"
+( cd "$RD" && mkdir -p wiki .claude/rules && printf 'w\n' > wiki/README.md && printf 'docs: docs\n' > .claude/rules/sdlc.local.md \
+  && git add wiki .claude && git commit -q -m wiki-and-pointer )
+check "create-follows-the-docs-pointer" "docs/task-plans/$TODAY-main.md" "$(run "$RD" create)"
+check "create-and-spec-dir-agree"       "docs/PLANS" "$(run "$RD" spec-dir)"
+( cd "$RD" && rm .claude/rules/sdlc.local.md && git add -A && git commit -q -m no-pointer )
+check "create-uses-a-tracked-wiki" "wiki/task-plans/$TODAY-main.md" "$(run "$RD" create)"
+
 OUT="$(run "$R" bogus)"
 check "unknown-mode-fails" "usage:" "$OUT"
 

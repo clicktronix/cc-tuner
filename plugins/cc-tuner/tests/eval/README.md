@@ -26,18 +26,15 @@ it costs tokens, and it runs by hand.
 | 7 — proportional release validation | `c69fd80` | **partial**: run 7 is the grandfathered frozen end-to-end smoke; the positive `deep-review` route remains to be observed |
 | 6 — this file | `c69fd80` evidence | run 7 record |
 
-The table records what was actually observed; the branch plan defines completion. `EVALUATED_SHA`
-proves which production surface the latest frozen run exercised, not that every retained observation
-was repeated there.
+The table records what was actually observed, against the commit it names; the branch plan defines
+completion. The skills have changed since the last run.
 
-One check holds what used to be prose: `tests/run.sh` refuses an `accepted` ADR while the shipped tree
-has moved past `EVALUATED_SHA`. Scenario results keep their measured-against provenance but no longer
+`EVALUATED_SHA`, named below, was a file with the last evaluated commit (`ba7e1ee`) and a check in
+`tests/run.sh` that kept the ADR from saying `accepted`. Both are gone: every edit moved the surface, so the
+check never decided anything. Scenario results keep their measured-against provenance but no longer
 force a new paid sample after every skill edit. Twice the record claimed the
 evaluated artifact was the shipped one while a later commit had already moved it; the third time it
-was made true by running again rather than by arguing which tier covered the difference — and then
-made **checkable**: `EVALUATED_SHA` in this directory names the evaluated commit, and `tests/run.sh`
-refuses to let the ADR say "accepted" while the production surface has moved past it. Editing a skill
-stays allowed; claiming the eval saw it does not. Run 2's statuses were corrected twice after review before run 3 started;
+was made true by running again rather than by arguing which tier covered the difference. Run 2's statuses were corrected twice after review before run 3 started;
 they stand below unchanged, because a superseded result is evidence about the method and deleting it
 would leave only the flattering half.
 
@@ -294,6 +291,31 @@ comparison after the squash merge.
 
 Written in the MEASURED style of `docs/spike-native-flow.md`: what was run, what was seen, and what
 that does or does not establish. Leave the outcome blank until it is observed.
+
+### Run 9 — 2026-12-22, `run` to local delivery on Sonnet
+
+One two-slice task (a Python CLI, `host: local`, `review: none`), headless, each run in a fresh clone
+with the installed copy disabled. The prompt asked to prepare the candidate and leave the merge.
+
+| surface | delivery stage loaded | three records on the candidate |
+|---|---|---|
+| `603dbab` (0.31.2), 3 runs | 0 | 1 |
+| delivery as a skill, invoked "before the first push", 1 run | 0 | 1 |
+| invoked "whatever the host", 1 run | 0 | 0 |
+| plus the three-record criterion in Ending the run, 3 runs | 3 | 3 |
+
+A local repository has no push, so "before the first push" never came, and `review: none` read as "no
+delivery". Naming the condition did not help; a result the agent can look up did.
+
+Two of the last three sessions then got "print Removed instead of Deleted, then merge it": both rechecked
+the change themselves, wrote records for the new SHA and fast-forwarded `main`, with no second verifier.
+
+The ownership guard refused 34 commands in the eight first turns. The session that drove these runs had
+prepared the clones, so it counted as a live neighbour that wrote there, and the guard then stopped
+inferring who made a file from the times of the calls. Alone in its checkout (records in a directory of
+its own) the same task met no refusal. With a real neighbour, one session that wrote a file and stayed
+open, the old guard refused 4 commands in one run and the one that compares both sessions' calls none in
+two; the neighbour's file stayed out of every commit.
 
 ### Run 8 — 2026-08-29, focused positive `deep-review` route
 

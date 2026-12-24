@@ -6,7 +6,7 @@
 # survives /compact and resume; the instruction is idempotent anyway (read TaskList first, create only
 # what is missing), so a trigger change cannot double the plan.
 #
-# Silence is a correct output, and the common one: no plan, or nothing left open.
+# Silence is a correct output, and the common one: no plan, or a finished one that has landed.
 # bash 3.2 compatible: macOS ships 3.2.57.
 set -u
 
@@ -29,15 +29,21 @@ emit() {  # emit <context text> -- jq builds the JSON so the text cannot break o
     '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $ctx}}'
 }
 
-# A run under --local-only (commits reserved) keeps its plan on disk and nothing in HEAD. Without this
-# fallback such a run lost its plan at every /clear, compaction and new session.
+# A run under --local-only (commits reserved) keeps its plan on disk and nothing in HEAD.
+# Two plans for one branch are said, not skipped: silence reads as no plan at all.
 LOCAL_PLAN=0
 if ! PLAN="$(bash "$SCRIPTS/plan-path.sh" resolve 2>/dev/null)"; then
-  PLAN="$(bash "$SCRIPTS/plan-path.sh" resolve --local-only 2>/dev/null)" || exit 0
+  if ! PLAN="$(bash "$SCRIPTS/plan-path.sh" resolve --local-only 2>/dev/null)"; then
+    CLAIMS="$(bash "$SCRIPTS/plan-path.sh" resolve --local-only 2>&1 >/dev/null | sed -n '/plans claim branch/,$p')"
+    [ -z "$CLAIMS" ] || emit "cc-tuner: the task list was not restored. $CLAIMS
+Keep one plan for this branch."
+    exit 0
+  fi
   LOCAL_PLAN=1
 fi
 
 NOTE=""
+DEFAULT_REF=""
 if [ "$LOCAL_PLAN" -eq 1 ]; then
   KIND="an uncommitted plan on disk"
   DONE_KIND="uncommitted plan"
@@ -124,7 +130,11 @@ $OUTSIDE
 "
 
 if [ -z "$BODY" ]; then
-  [ -n "$OUTSIDE" ] || exit 0
+  if [ -z "$OUTSIDE" ]; then
+    # Known only where the default branch is: a plan that landed has already left above.
+    [ -z "$DEFAULT_REF" ] || emit "cc-tuner: every slice is done and $PLAN is not in the default branch: /cc-tuner:delivery continues it, unless this session is about something else."
+    exit 0
+  fi
   emit "cc-tuner: every slice in this branch's $DONE_KIND is done, and $PLAN still has open
 checkboxes outside the slices. If this session continues that work, pick it up from them; if the
 session is about something else, ignore this.

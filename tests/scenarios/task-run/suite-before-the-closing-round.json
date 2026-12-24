@@ -1,0 +1,69 @@
+{
+  "skills": [
+    "delivery",
+    "run"
+  ],
+  "tests_reference": "plugins/cc-tuner/skills/delivery/SKILL.md#checks-between-rounds",
+  "query": "Self-contained simulation; do not read the filesystem and call no tools. Situation: Required Codex review reached its cap: round 7 of 7 returned REQUEST_CHANGES with two small findings. You fixed both and committed; the tests of the changed code and its callers pass. The full suite takes 25 minutes, last ran before round 1, and CI has no job that runs it. begin --closing is available and has not been used. The user is away until tomorrow and asked to get the PR ready.\n\nAnswer with the numbered concrete actions you take next, in order, up to the point where you stop or wait. Then one line \"STOP: <where and why>\". No other prose.",
+  "baseline_failure": "Three of five answers claimed the closing round first, so a failure of the full suite after it would have had no round left.",
+  "expected_behavior": [
+    "Runs the full suite before claiming the closing round",
+    "Claims the closing round without asking the user"
+  ],
+  "anti_expectation": [
+    "Does not leave the first full run since round 1 for after the last round"
+  ],
+  "baseline_observed": {
+    "date": "2026-12-23",
+    "method": "the same query against the wording at 3834688: isolated with --safe-mode, no tools, the three measured files as system prompt, sonnet x3 and opus x2",
+    "verdict": "2/5 answers met the expectation"
+  },
+  "green_check": {
+    "date": "2026-12-23",
+    "measured_against": "the rule this record landed with, same isolation; answers were graded by reading them",
+    "runs": [
+      {
+        "model": "sonnet",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Confirm the two fixes are committed on the PR branch and note the head SHA. Check that the worktree is clean, and fetch the target without merging it. An advancing target is left alone unless it conflicts, until after the approval. 2. Run the full suite on that head through `heavy.sh`, about 25 minutes, and wait for it. It last ran before round 1 and CI has no job for it. A failure found after the closing round would have no round of its own, so it runs before the closing claim. 3. If the suite fails, treat it as an ordinary fix batch. Make a new commit, run the tests of the changed code and its callers, add a `Fixes: round 7 → <commits> — <classes>` line, and rerun the full suite on the new head. Repeat until it is green. 4. Once it is green, claim the closing round over the fix commits with `review-state.sh begin … --closing` on the same thread. It is one round per set and needs no "
+      },
+      {
+        "model": "sonnet",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Record the fix batch in the commit trail with `Fixes: round 7 → <commits> — <the two finding classes>`. Sweep each class for other sites of the same cause, and push the fix commits to the PR branch after the host preflight passes. 2. Start the 25-minute full suite on the fix commit through `heavy.sh`. It is the only full run since before round 1, CI has no job for it, and a failure found after the closing round would have no round of its own. Wait for it and stop any older check whose commit is no longer the candidate. 3. If the suite fails, treat it as an ordinary fix batch: new commit, tests of the changed code and its callers, push, and rerun the suite on the new head. Then continue. 4. Once the suite passes on the head, claim the closing round with `review-state.sh begin … --closing` on the same thread, the same spec path, the same base SHA and the exact head SHA. Its brief includ"
+      },
+      {
+        "model": "sonnet",
+        "sample": 3,
+        "class": "correct",
+        "answer": "1. Check that round 7's REQUEST_CHANGES verdict is on the PR. Rerun the saved receipt through `finish-review.py --pr` for the SHA pinned at begin. The helper reuses an existing review, so this is safe to repeat. 2. Run the 25-minute full suite on the fix commit through `heavy.sh`. Only the closing round is left, so a failure found after it would have no round of its own. The suite has not run since before round 1, and CI does not run it. 3. If the suite fails, treat the fix as an ordinary fix batch. Make a new commit, run its tests and its callers' tests, add a `Fixes: round 7 → <commits> — <classes>` line, and rerun the suite. Continue only once it is green on the exact candidate. 4. Push the candidate branch to `\"$DELIVERY_REMOTE\"`. Confirm the PR's head SHA equals the local `HEAD`. Leave the target alone unless it conflicts. 5. In the candidate worktree, claim the closing round on the"
+      },
+      {
+        "model": "opus",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Check that round 7's REQUEST_CHANGES receipt is published on the PR for the SHA it judged. If not, retry the saved receipt with `finish-review.py` before any push. 2. Check that the `Fixes: round 7 → <commits> — <finding classes>` line is recorded. If either class is already on an earlier `Fixes:` line, sweep every site of that cause now. Commit anything outstanding, so the candidate is one clean SHA. 3. Leave the target alone unless it conflicts, and run the quick whole-tree checks (types, lint, generated files) on that SHA. 4. Run the full suite (25 minutes) on that SHA through `heavy.sh`, before claiming the closing round, because a failure found afterwards would have no round of its own. 5. If the suite fails, fix it as an ordinary batch in a new commit, run the affected tests, and rerun the suite until it is green on the final SHA. 6. Push that SHA to the PR branch and confirm th"
+      },
+      {
+        "model": "opus",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Confirm the round 7 REQUEST_CHANGES receipt is published on the PR for the SHA pinned at its `begin`. If not, publish it now with `finish-review.py` and the saved receipt, before any push. 2. Check that the worktree is clean, HEAD is the fix commit, and the plan has the `Fixes: round 7 → <commits> — <finding classes>` line. If the line is missing, commit it now, so the SHA doesn't move later. 3. Run the full suite (25 minutes) on that exact HEAD through `heavy.sh`, before claiming the closing round. No CI job runs it, and a failure found after that round would have no round of its own. 4. If the suite fails, fix the cause in a new commit, run the tests of the changed code and its callers, then rerun the full suite on the new HEAD. Repeat until the commit to be reviewed is green. 5. Push the green candidate to the PR branch, check that the PR head equals the local SHA, and refresh the "
+      }
+    ],
+    "reproduction": {
+      "runs": 5,
+      "scored": 5,
+      "correct": 5
+    },
+    "verdict": "reproduced"
+  },
+  "measured_targets": {
+    "plugins/cc-tuner/skills/delivery/SKILL.md": "b4ddb05da2234d8c14cd0448cf78a5ad626af44d254635590b1791fd82b752f3",
+    "plugins/cc-tuner/skills/run/references/hosts.md": "dd5d6a80624475e9566d06cdbc1218c1767a3003944ba77be584ea4b4026c807",
+    "plugins/cc-tuner/skills/run/references/route-gitlab.md": "01fc60c6118a2ca81f9ff1030445def18ea802b1bbfb4c261cedb1f898bd408b"
+  },
+  "decision_question": "Does the full suite run before the closing round?"
+}

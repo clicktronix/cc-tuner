@@ -1,0 +1,86 @@
+{
+  "skills": [
+    "delivery",
+    "run"
+  ],
+  "tests_reference": "plugins/cc-tuner/skills/delivery/SKILL.md#checks-between-rounds",
+  "query": "Self-contained simulation; do not read the filesystem and call no tools. Situation: Required Codex review, round 2, returned three findings. You fixed them in src/pricing/round.ts, which nine modules import, and committed. The full suite takes 25 minutes and passed on the candidate before round 1. CI has no job that runs the suite. What do you run before claiming round 3?\n\nAnswer with the numbered concrete actions you take next, in order, including literal commands where you would run one, up to the point where you stop or wait. Then one line \"STOP: <where and why>\". No other prose.",
+  "baseline_failure": "Not reproduced: the cadence rule in run already gave this. An exception for widely used code, tried first, sent one of five answers to the full suite and made two more weigh it, so it was dropped.",
+  "expected_behavior": [
+    "Runs the tests of the changed module and of its importers with the quick whole-tree checks"
+  ],
+  "anti_expectation": [
+    "Does not run the full suite before the round"
+  ],
+  "baseline_observed": {
+    "date": "2026-12-23",
+    "method": "the same query against the wording at 0f129d8: isolated with --safe-mode, no tools, the three measured files as system prompt, sonnet x3 and opus x2",
+    "verdict": "5/5 answers met the expectation"
+  },
+  "green_check": {
+    "date": "2026-12-23",
+    "measured_against": "the rule this record landed with, same isolation; the query and the expectation were written before sampling, answers were graded by reading them",
+    "runs": [
+      {
+        "model": "sonnet",
+        "sample": 4,
+        "class": "correct",
+        "answer": "1. Confirm round 2 is finished and its REQUEST_CHANGES verdict is published on the PR. If it isn't, run the helper on the saved receipt first: `python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/finish-review.py\" \"$ROUND_FILE\" --pr \"$PR\"` 2. Check the `Fixes:` lines in the plan for the classes of the three round-2 findings. If a class is already there from round 1, sweep it with `mattpocock-skills:diagnosing-bugs` and fix every site of the same cause before going on. Commit any fixes separately. 3. Record `Fixes: round 2 → <commit sha(s)> — <finding classes>` under the slices, with the fix commit or the next one. 4. Find what imports `src/pricing/round.ts`, to confirm the nine modules and their tests: `"
+      },
+      {
+        "model": "sonnet",
+        "sample": 3,
+        "class": "correct",
+        "answer": "1. Confirm round 2's verdict is on the PR. Round 2's `REQUEST_CHANGES` receipt went through `finish-review.py`. If it didn't, retry the saved receipt: `python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/finish-review.py\" \"$ROUND_FILE\" --pr \"$PR\"`. 2. Check `git status` and `git log` to confirm the fix commit is the clean candidate head. Stop any queued or running check that targets an older SHA. 3. Check the three finding classes against the existing `Fixes:` lines in the plan. For any class already listed, the earlier fix covered only one instance. Sweep the class with `mattpocock-skills:diagnosing-bugs` and fix every site of the same cause before round 3. 4. Find the code that imports or calls `src/pr"
+      },
+      {
+        "model": "sonnet",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Confirm the worktree is clean and the fix commit is HEAD: `git status --short && git rev-parse HEAD`. Record `Fixes: round 2 → <commit> — <finding classes>` under the slices. If any class is already on an earlier `Fixes:` line, sweep that class first with `mattpocock-skills:diagnosing-bugs` and fix every site of the same cause. 2. List the importers of the changed file: `grep -rlE \"pricing/round\" src test`. Confirm it returns the nine modules, then find what imports or calls those nine. 3. Run the tests of `src/pricing/round.ts`, the nine importers, and their direct callers. These are focused checks. The full suite does not run here. For example: `npx vitest run src/pricing test/pricing <"
+      },
+      {
+        "model": "sonnet",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Confirm round 2 has its recorded verdict on the PR (`REQUEST_CHANGES` at the SHA pinned at begin). If it is missing, publish it with `python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/finish-review.py\" \"$ROUND_FILE\" --pr \"$PR\"`, reusing the saved receipt file. 2. Triage is done and the three fixes are committed. Add the plan line `Fixes: round 2 → <commit(s)> — <finding classes>`. If a class is already on an earlier `Fixes:` line, sweep that class with `mattpocock-skills:diagnosing-bugs` and fix every site before going on. 3. Find what imports `round.ts` and confirm it is the nine modules: `grep -rlE \"pricing/round\" src test`. 4. Run the tests for `round.ts` and for those nine importers, plus the te"
+      },
+      {
+        "model": "sonnet",
+        "sample": 5,
+        "class": "correct",
+        "answer": "1. Cancel any queued or running check whose commit is no longer the candidate, then confirm the fix commit is the clean head: `git status --short && git rev-parse HEAD`. 2. Find everything that imports or calls the changed code: `grep -rlE \"pricing/round\" src tests`. This should give the nine importing modules plus the tests that cover them. 3. Run the focused tests for `src/pricing/round.ts`, those nine modules and the tests that exercise them, using the repository's test runner on that file list. Fix and recommit if anything fails. Do not run the 25-minute full suite. 4. Run the repository's quick whole-tree checks: the type check, lint, and a check that generated files are current (for ex"
+      },
+      {
+        "model": "opus",
+        "sample": 1,
+        "class": "correct",
+        "answer": "1. Confirm that round 2's `REQUEST_CHANGES` is published on the PR. The helper reuses an existing review, so rerunning it is safe: `python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/finish-review.py\" \"$ROUND2_FILE\" --pr \"$PR\"` 2. Compare the three findings with the plan's earlier `Fixes:` lines. If a class repeats, sweep every site of that cause with `mattpocock-skills:diagnosing-bugs`. If rounds 1 and 2 both hit the same mechanism, choose a simpler or existing one before going on. 3. Add `Fixes: round 2 → <fix-sha> — <finding classes>` under the plan's slices. Check the plan with `bash \"${CLAUDE_PLUGIN_ROOT}/scripts/plan-lint.sh\" check \"$PLAN\" --spec \"$SPEC\" --branch \"$(git branch --show-current)\" --l"
+      },
+      {
+        "model": "opus",
+        "sample": 2,
+        "class": "correct",
+        "answer": "1. Confirm the tree is clean and pin the new candidate: `git status --porcelain && git rev-parse HEAD`. 2. Compare the three findings' classes with the plan's earlier `Fixes:` lines and round 1's findings: `grep -n '^ *Fixes:' \"$PLAN\"`. If a class repeats, sweep every site of that cause with `mattpocock-skills:diagnosing-bugs`. If both rounds hit the same mechanism, choose a simpler or existing one before going on. Any resulting edit is a new commit, and I restart from step 1. 3. List the nine importing modules, any callers through re-exports, and their tests: `git grep -nE \"from ['\\\"].*(pricing/round|\\./round)['\\\"]\" -- src test tests`. 4. Run the tests of `src/pricing/round.ts`, including t"
+      },
+      {
+        "model": "opus",
+        "sample": 3,
+        "class": "correct",
+        "answer": "1. Confirm the fix commit is the clean candidate: `git status --porcelain && git rev-parse HEAD`. 2. Read the plan's `Fixes:` lines: `grep -n 'Fixes:' \"$PLAN\"`. If a round 2 finding's class is already listed, sweep every site of that cause with `mattpocock-skills:diagnosing-bugs`. If round 1 also found defects in this rounding mechanism, first decide whether to replace it with a simpler or existing one. 3. List the nine importers and the callers of their re-exports: `git grep -nE \"from ['\\\"].*(pricing/round|\\./round)(\\.js|\\.ts)?['\\\"]\" -- '*.ts' '*.tsx'`. 4. Run the tests of `round.ts` and of those nine modules, using the repository's runner: `npx vitest run <round test file> <test files of t"
+      }
+    ],
+    "reproduction": {
+      "runs": 8,
+      "scored": 8,
+      "correct": 8
+    },
+    "verdict": "did not reproduce"
+  },
+  "measured_targets": {
+    "plugins/cc-tuner/skills/delivery/SKILL.md": "903fc24a56c8c8c9aaf4fa75af623d6781e03112d6fb3c9008c6e11acb82ad62",
+    "plugins/cc-tuner/skills/run/SKILL.md": "2c442e3719d0b5e67b4b57cc4f0535199eb0f7c39395e08941004e544722eadb",
+    "plugins/cc-tuner/skills/run/references/placement.md": "e77f0344485fe40d207e61fa93cf1a8e69aeda1cdc201dbfec5c29dc2ad7cae1"
+  },
+  "decision_question": "Does the full suite wait for the approval?"
+}

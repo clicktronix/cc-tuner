@@ -5,8 +5,6 @@ Procedure for the **SDLC rule** node of `/cc-tuner:setup`. Claude Code plugins c
 
 Rerun **Locate** at the start of each Bash call; shell variables do not persist between calls.
 
-**Run the steps in the order they are numbered.**
-
 ## Contents
 
 - [Locate the template and the repo](#locate-the-template-and-the-repo)
@@ -42,32 +40,30 @@ The template carries no substitution tokens; it installs verbatim, byte for byte
 
 ## install
 
-1. **No existing file** → write it fail-closed and atomically (same-dir tmp → `mv`) — success is
-   claimed only after every step actually succeeded:
+Run the steps in order.
+
+1. **An unfinished rename.** When node 0 reports `leftover .claude/rules/…`, report its fix and end this node.
+   A new pair written beside the old files would hide the repository's own overrides.
+2. **`sdlc.md`.**
+   - Missing → write it with the block below.
+   - `cmp -s "$SRC" "$DEST"` or `bash "$PLUGIN/scripts/setup/sdlc-format.sh" "$SRC" "$DEST"` succeeds → report
+     "up to date" and leave its formatting.
+   - Anything else, with or without our marker → show `diff "$DEST" "$SRC"`, say that local edits belong in
+     `sdlc.local.md`, and ask (AskUserQuestion: overwrite / keep). On **overwrite**, use the block below and offer to
+     move the local edits to `$LOCAL` after step 3. On **keep**, report "kept existing file — not updated".
+
    ```bash
+   [ ! -L "$DEST" ] || { echo "ERROR: $DEST is a symlink; update its target by hand"; exit 1; }
    mkdir -p "$ROOT/.claude/rules" || { echo "ERROR: cannot create $ROOT/.claude/rules"; exit 1; }
    TMP=$(mktemp "$ROOT/.claude/rules/.sdlc.XXXXXX") || { echo "ERROR: mktemp failed"; exit 1; }
-   if cp "$SRC" "$TMP" && cmp -s "$SRC" "$TMP" && mv "$TMP" "$DEST"; then
+   if cp "$SRC" "$TMP" && cmp -s "$SRC" "$TMP" && chmod 644 "$TMP" && mv "$TMP" "$DEST"; then
      echo "Installed $DEST"
    else
      rm -f "$TMP"; echo "ERROR: failed to write $DEST"; exit 1
    fi
    ```
-2. **Existing file.** If `cmp -s "$SRC" "$DEST"` or
-   `bash "$PLUGIN/scripts/setup/sdlc-format.sh" "$SRC" "$DEST"` succeeds, report "up to date".
-   Preserve its formatting and continue at step 5 to check `sdlc.local.md`.
-3. **Existing file with our marker** (first line contains the `cc-tuner:sdlc v` marker) but different
-   content → show `diff "$DEST" "$SRC"` to the user. Hand-edits would be lost
-   — they belong in `sdlc.local.md`. Ask before overwriting (AskUserQuestion: overwrite /
-   keep). On **overwrite**, write via the same guarded tmp+`mv` writer as branch 1 and suggest
-   moving any local edits visible in the diff into `$LOCAL`. On **keep**, report "kept existing
-   file — not updated" and mark this node kept; the other nodes still run.
-4. **Existing file WITHOUT our marker** — a legacy hand-maintained copy of this rule, carried
-   between repositories before the plugin existed. Show the diff, say this replaces the legacy copy
-   with the canonical versioned one, and ask before overwriting — same overwrite/keep semantics as
-   branch 3. Never overwrite a legacy file silently.
-5. **Deltas file** — if `$LOCAL` does not exist, create it (plain `if`, not `|| ... &&` — that chain
-   would echo "Created" even when the file already exists):
+3. **`sdlc.local.md`**, always, also after **keep**:
+
    ```bash
    if [ ! -f "$LOCAL" ]; then
      if { printf '%s\n' "# SDLC — repo-specific deltas" "" &&
@@ -78,18 +74,17 @@ The template carries no substitution tokens; it installs verbatim, byte for byte
      fi
    fi
    ```
-   If the companions node declined `cc-codex-triage` in this run while `$LOCAL` did not yet exist, its
-   decision was held for this step: now that the file exists, run the **Record the decline** block of
-   [companions.md](companions.md#record-the-decline).
-6. If `$ROOT/.claude/rules/no-tiny-doc-prs.md` exists, tell the user that policy is now a case study
-   in [case-studies.md](../../run/references/case-studies.md#tiny-documentation-pr) rather than a rule, and ask whether to delete it. Never delete
-   without confirmation.
+
+   Then record a decline the companions node is holding, as
+   [companions.md](companions.md#record-the-decline) says.
+4. **`no-tiny-doc-prs.md`.** If `$ROOT/.claude/rules/no-tiny-doc-prs.md` exists, say that the policy is now a
+   [case study](../../run/references/case-studies.md#tiny-documentation-pr), not a rule, and ask whether to delete it.
 
 ## Verification
 
 - [ ] A new or replaced `$DEST` matches the template byte for byte. An existing file that
       differs only in formatting stays untouched. Report an explicit keep decision separately.
 - [ ] Re-running the node reports "up to date" and writes nothing to `$DEST` (it may still create
-      a missing `$LOCAL` — that is by design, branch 2).
+      a missing `$LOCAL`).
 - [ ] A failed read/mkdir/write reports ERROR and exits non-zero — no success message is ever
       printed for an operation that did not happen.

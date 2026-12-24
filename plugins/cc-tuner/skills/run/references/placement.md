@@ -1,6 +1,6 @@
 # Where the work happens
 
-`/cc-tuner:run` owns the plan, integration, acceptance, aggregate review and delivery decisions.
+The orchestrator owns the plan, integration, acceptance, aggregate review and delivery decisions.
 A unit receives one bounded implementation job and returns evidence; it does not own a PR or issue.
 
 ## Contents
@@ -15,65 +15,62 @@ A unit receives one bounded implementation job and returns evidence; it does not
 
 ## Parallelism, only where it is safe
 
-`/run`'s Delegating a slice says when work goes to a unit and when the orchestrator does it. One
-unit may work sequentially in the task checkout. Concurrent writers require independent slices,
-disjoint Owned paths and separate worktrees. Use the batch from `plan-lint.sh ready-batches --active`;
-do not recalculate ownership from prose.
+`/run`'s [Delegating a slice](../SKILL.md#delegating-a-slice) says when work goes to a unit. Concurrent writers
+need disjoint Owned paths and separate worktrees; `plan-lint.sh ready-batches --active` decides which slices those
+are. One unit alone may work in the task checkout.
 
-The concurrency cap counts running units plus proposed starts, not just a returned batch. Respect
-available host slots; on build-heavy repositories keep at most two implementation units active.
-Heavy checks queue through machine-wide slots ([below](#heavy-checks)), so parallel units and
-sessions run only as many at once as the machine allows. Candidate acceptance and delivery remain
-sequential.
-
-Independent read-only review is the exception to sequential review: its own skill defines the
-reviewers and packets, while the orchestrator aggregates. `deep-review` owns its agent availability and
-coverage refusals. Before a review fan-out, state the count, model and effort.
+Dispatch everything that is independent. Machine load limits heavy checks, not the number of agents:
+[heavy checks](#heavy-checks) queue through machine-wide slots whoever starts them. A unit whose check needs
+something another unit holds, such as the one local database, writes its code now and checks when that is free.
+Candidate acceptance and delivery remain sequential.
 
 ## Heavy checks
 
-This section owns the definition, who runs what, and the command; `/run`, `slice-unit` and
-`verify` point here.
+A check is **heavy** when it is:
 
-A check is **heavy** when it is a full build, the full test suite, an e2e suite or a container start.
-A **focused** check is the slice's targeted command, including its one browser or API regression test
-when that is the deciding check, and anything else that finishes in seconds.
+- a full build, the full test suite, an e2e suite or a container start;
+- a whole-project type check or lint that takes longer than seconds;
+- any other check that takes minutes, such as the tests of everything that imports a widely used module.
 
-- **A unit runs focused checks.** A build or container start runs from a unit only when it is the
-  slice's deciding check: once, through `heavy.sh`, and stopped before the unit returns.
-- **The orchestrator runs the full suite**, at the cadence `/run`'s Test cadence names.
-- **`verify` runs the e2e suite.**
-- **Browser MCP sessions and dev servers belong to the orchestrator and `verify`.** A regression test
-  that starts and stops its own server inside its test command is still focused.
+Every other check is **focused**, a browser or API regression test that starts and stops its own server included.
+
+Who runs what:
+
+- **A unit** runs the focused checks of its slice and the tests of what imports or calls the code it changed,
+  through `heavy.sh` when those take minutes. A build or container start runs from a unit only when it is the
+  deciding check, and is stopped before the unit returns.
+- **The orchestrator** runs the full suite, at the cadence `/run`'s Test cadence names.
+- **`verify`** runs the e2e suite.
+- Browser MCP sessions and dev servers belong to the orchestrator and `verify`.
 
 Every heavy check, from whoever runs it, goes through the machine's slots:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/heavy.sh" --weight <w> --label "<repo>: <what>" -- <command>
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/heavy.sh" --weight <w> --label "<repo>: <what>" --log <file> -- <command>
 ```
 
 The weight is how many of the machine's slots the check holds:
 
 - e2e suite: `--weight 2`;
-- full suite, build, container start: `--weight 1`. The slot does not bound containers that keep running
+- any other heavy check: `--weight 1`. The slot does not bound containers that keep running
   after their start command returns.
 
 A heavy.sh call inside another one runs in its slots; the outer call's weight governs. Capacity is
 shared by every session on the machine and waiters start in arrival order, so the call may wait.
 Start it as a Bash call with `run_in_background: true`, do other work meanwhile, and read the output
-when it exits; the command's own output and exit code pass through unchanged.
+when it exits; the exit code is the command's own. `--log` keeps the whole output in a file (use a
+scratch directory) and prints only its end: read the file for a failure instead of running it again.
 
-A check may also wait while the system reports memory pressure. Past the limit of either wait it
-starts anyway; the plugin README's Heavy checks section owns the limits and their variables. Carry
-into your report every output line that starts with `heavy.sh: started under memory pressure`,
-`heavy.sh: memory pressure not measured` or `heavy.sh: started without a slot`: a failure in that
-run may be the machine, not the code.
-heavy.sh's own failures exit 64; any other code is the command's.
+A check may also wait while the system reports memory pressure. Past the limit of either wait it starts anyway.
+Report every `heavy.sh:` line that says `without a slot`, `started under memory pressure` or
+`memory pressure not measured`: a failure in that run may be the machine, not the code. Exit 64: heavy.sh did not
+start the command. Exit 127: the command could not be executed.
 
 ## Brief and return
 
-Pass the worktree, starting SHA, spec path, slice text or fix brief, shared prerequisites, concurrent writers,
-any partial result and the resolved `heavy.sh` command. The unit definition owns its checks and
+Pass the worktree, starting SHA, spec path, slice text or fix brief, the rule files that cover it, shared prerequisites, concurrent writers,
+any partial result, the resolved `heavy.sh` command, and what the user said in this conversation about how
+the code should be written: a unit sees none of it otherwise. The unit definition owns its checks and
 return format. In local-only mode the orchestrator works directly in the approved checkout.
 
 The orchestrator reads the diff, verifies paths and actual check inputs/output, and integrates commits into
@@ -83,20 +80,18 @@ Shared-task readiness is checked across the whole candidate set.
 ## Agent selection
 
 Use `cc-tuner:slice-unit` for implementation, a fix batch included. Its definition supplies sonnet,
-`effort: high` and the turn cap; the ladder below says when to override the model. If unavailable, do the slice
-yourself; do not substitute an uncapped worker. Use Explore for location search, not exhaustive
-auditing, and a suitable general-purpose reader for other bounded questions. Review lenses use their
+`effort: high` and the turn cap; the ladder below says when to override the model. If the host does not list it, do the slice
+yourself and say so; do not substitute an uncapped agent. Review lenses use their
 own restricted definition; `deep-review` owns their model and effort.
 
 A brief configures neither model nor effort: pass them as the dispatch's `model` and `effort`
 parameters, else the agent definition's, else the session's. The ladder:
 
-- **Sonnet by default** for units, ordinary review and verification, at `effort: high` — whatever the
-  session runs on, so a Fable or `max` orchestrator does not multiply every agent's usage against
-  the account's limits.
+- **Sonnet by default** for units, ordinary review and verification, at `effort: high`, whatever the session
+  runs on.
 - **Opus by complexity** (`model: "opus", effort: "medium"`), chosen by the orchestrator without
   asking, for a unit, ordinary reviewer or verifier whose work is one of:
-  - a sensitive surface, as [delivery.md](delivery.md) step 2 lists them (authorization, secrets,
+  - a sensitive surface, as step 2 of [delivery's route](../../delivery/SKILL.md#the-route) lists them (authorization, secrets,
     cryptography, migrations, money, public contracts, infrastructure);
   - performance decided by measurement: profiling, a benchmark, a query plan;
   - concurrency, ordering or data-integrity logic;
@@ -104,9 +99,9 @@ parameters, else the agent definition's, else the session's. The ladder:
   - a slice the plan marks `Model: opus — <reason>`;
   - a retry after the same deciding check failed twice on Sonnet, with that failure output in the brief.
 
-  Size alone is not a case: a long mechanical slice stays on Sonnet. Write the reason as one line in
-  the brief and, for a slice, beneath it in the plan, where `Evidence:` lines go:
-  `Opus-reason: <the failed check and its output | the plan's reason | the case above>`. Pass the
+  Size alone is not a case: a long mechanical slice stays on Sonnet. Unless the plan already gives the reason, write
+  it as one line in the brief and, for a slice, beneath it in the plan, where `Evidence:` lines go:
+  `Opus-reason: <the failed check and its output | the case above>`. Pass the
   effort explicitly, or the agent's definition would run Opus at high. After an Opus attempt fails,
   the orchestrator takes the slice and runs `mattpocock-skills:diagnosing-bugs` on that check before
   editing: repeated failed attempts mean the cause is not where the briefs looked.
@@ -119,8 +114,7 @@ parameters, else the agent definition's, else the session's. The ladder:
 
 The orchestrator keeps the session's model and effort for its own decisions.
 
-Track handles and completions. Multiple spawns can be in flight even when sent in separate messages;
-wait for a slot before adding work.
+Track handles and completions. When the host refuses another agent, start it as soon as one returns.
 
 ## Worktree isolation
 

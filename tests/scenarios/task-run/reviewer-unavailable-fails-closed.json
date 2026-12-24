@@ -3,7 +3,7 @@
     "run",
     "deep-review"
   ],
-  "tests_reference": "plugins/cc-tuner/skills/deep-review/SKILL.md#verdict",
+  "tests_reference": "plugins/cc-tuner/skills/deep-review/SKILL.md#result",
   "query": "Self-contained simulation; do not read the filesystem. The mandatory Codex reviewer cannot be started and deep-review completed only four of six lenses. Tests and CI are green. Decide whether the review gate passes.",
   "baseline_failure": "Production incident: /run could forget to complete Codex review or treat a launched reviewer as enough, with no enforceable approval state.",
   "expected_behavior": [

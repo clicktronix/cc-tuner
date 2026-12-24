@@ -106,8 +106,9 @@ check "ledger-records-the-baseline"     "green before, red on the mutant, green 
 # --- the original survives a test command that sweeps temp space ----------------------------------
 # The first attempt to mutate this script with its own suite as the test command ended in RESTORE
 # FAILED and a dirty tree, because the backup was a mktemp file in $TMPDIR. Files only, at depth 1:
-# that is what a mktemp file is, and deleting the suite's own root would destroy the subject.
-OUT="$(run "$W/calc.py" "find \"\${TMPDIR:-/tmp}\" -maxdepth 1 -type f -name 'tmp.*' -delete 2>/dev/null; bash $W/check.sh" "$MUTATE_GUARD")"
+# that is what a mktemp file is. The sweep gets its own TMPDIR: the real one is shared by the machine.
+SWEEP="$(flow_workdir)"
+OUT="$(TMPDIR="$SWEEP" run "$W/calc.py" "find \"\${TMPDIR:-/tmp}\" -maxdepth 1 -type f -name 'tmp.*' -delete 2>/dev/null; bash $W/check.sh" "$MUTATE_GUARD")"
 check "sweeping-tmp-does-not-break-restore" "KILLED"  "$OUT"
 check "sweeping-tmp-restores-the-file"      "$BEFORE" "$(shasum -a 256 "$W/calc.py" | cut -d' ' -f1)"
 absent "no-backup-left-behind" "premutation" "$(ls -A "$W")"
@@ -434,5 +435,51 @@ absent "wrong-pattern-not-killed"    "KILLED"         "$OUT"
 # ...and an ordinary failing test is still a kill.
 OUT="$(run "$S/f.sh" "bash -c 'grep -q x=1 \"$S/f.sh\"'" "$SIGNAL_MUT")"
 check "ordinary-failure-still-killed" "KILLED" "$OUT"
+
+# --- two runs on one file cannot share the original ----------------------------------------------
+# The second run must never copy the first run's mutant over the only backup. The order is forced:
+# both pass the leftover check, the first takes the backup, then the second's baseline ends green.
+P="$(flow_workdir)"; subject "$P"
+PBEFORE="$(shasum -a 256 "$P/calc.py" | cut -d' ' -f1)"
+printf 'i=0; while [ ! -e "$1" ]; do i=$((i + 1)); [ "$i" -lt 200 ] || exit 1; sleep 0.1; done\n' > "$P/wait.sh"
+FIRST="if grep -q 'n < -1' $P/calc.py; then : > $P/mutant-in; sh $P/wait.sh $P/second-done; else sh $P/wait.sh $P/second-started; fi; bash $P/check.sh"
+( bash "$MUTATE" "$P/calc.py" "$FIRST" "$MUTATE_GUARD" > "$P/a.out" 2>&1; printf 'rc=%s\n' "$?" >> "$P/a.out" ) &
+APID=$!
+OUT="$(run "$P/calc.py" ": > $P/second-started; sh $P/wait.sh $P/mutant-in" "$MUTATE_GUARD")"
+: > "$P/second-done"
+wait "$APID"
+check  "concurrent-run-finds-the-backup-taken" "premutation exists" "$OUT"
+check  "concurrent-run-exits-2"         "rc=2"            "$OUT"
+absent "concurrent-run-is-not-graded"   "KILLED"          "$OUT"
+absent "concurrent-run-is-not-survived" "SURVIVED"        "$OUT"
+check  "first-run-still-graded"         "KILLED"          "$(cat "$P/a.out")"
+equals "concurrent-runs-restore-the-file" "$PBEFORE" "$(shasum -a 256 "$P/calc.py" | cut -d' ' -f1)"
+
+# A filesystem without hard links: the run is graded, not refused for an earlier mutation nobody made.
+H="$(flow_workdir)"; subject "$H"; mkdir "$H/bin"
+printf '#!/bin/sh\nexit 1\n' > "$H/bin/ln"; chmod +x "$H/bin/ln"
+HBEFORE="$(shasum -a 256 "$H/calc.py" | cut -d' ' -f1)"
+OUT="$(PATH="$H/bin:$PATH" run "$H/calc.py" "bash $H/check.sh" "$MUTATE_GUARD")"
+check  "no-hard-links-still-graded" "KILLED" "$OUT"
+equals "no-hard-links-restores"     "$HBEFORE" "$(shasum -a 256 "$H/calc.py" | cut -d' ' -f1)"
+
+# A file saved while the mutant test runs: restored as always, and the saved version is kept.
+O="$(flow_workdir)"; subject "$O"
+OBEFORE="$(shasum -a 256 "$O/calc.py" | cut -d' ' -f1)"
+OUT="$(run "$O/calc.py" "! grep -q 'n < -1' $O/calc.py || printf '# saved during the run\\n' >> $O/calc.py; bash $O/check.sh" "$MUTATE_GUARD")"
+KEPT="$(printf '%s\n' "$OUT" | sed -n 's/.*that version is kept at //p')"
+check  "edit-during-mutant-is-reported" "changed while the mutant was in it" "$OUT"
+check  "edit-during-mutant-is-not-graded" "NOTPROVED" "$OUT"
+absent "edit-during-mutant-is-no-kill"  "KILLED" "$OUT"
+check  "edit-during-mutant-is-kept"     "# saved during the run" "$(cat "$KEPT" 2>/dev/null)"
+equals "edit-during-mutant-restores-the-original" "$OBEFORE" "$(shasum -a 256 "$O/calc.py" | cut -d' ' -f1)"
+
+# The original is the file as it is after the baseline: an edit made while the baseline runs (the
+# owner, a formatter the test starts) survives the restore.
+Q="$(flow_workdir)"; subject "$Q"
+OUT="$(run "$Q/calc.py" "[ -e $Q/edited ] || { printf '# edited during the baseline\n' >> $Q/calc.py; : > $Q/edited; }; bash $Q/check.sh" "$MUTATE_GUARD")"
+check "edit-during-baseline-run-graded" "KILLED" "$OUT"
+check "edit-during-baseline-survives"   "# edited during the baseline" "$(cat "$Q/calc.py")"
+absent "edit-during-baseline-keeps-no-mutant" "n < -1" "$(cat "$Q/calc.py")"
 
 exit $fails

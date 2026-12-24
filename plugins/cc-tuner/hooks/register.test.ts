@@ -1,5 +1,5 @@
 import type { AgentSpawnInput, AgentStatus, On, Settings } from 'claude-code'
-import { expect, mock, test, type Engine } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 import { closeDenial, evidenceOf, heavyDenial, heavyEntries, heavySteps, planOf, progressOf, runConfig, sliceOf, specOf } from './barriers'
 import { UNKNOWN } from './peers'
 import { leadAcks, steps, unacked } from './register'
@@ -203,19 +203,15 @@ const spawn = (prompt: string, model?: string): AgentSpawnInput => ({
 // Stubs the engine beneath agent spawns: each spawn answers the next id with its model, the agent
 // list reports the given statuses as of the call (and answers once held settles), every status-line
 // text is recorded, and settings are as given.
-function agents(on: On, status: Map<string, AgentStatus>, settings: Settings = {}, held?: () => Promise<void> | undefined, parents = new Map<string, string>(), listSpawned = false) {
+function agents(on: On, status: Map<string, AgentStatus>, settings: Settings = {}, held?: () => Promise<void> | undefined) {
   const lines: (string | undefined)[] = []
   let n = 0
   on('agent.spawn', (_, e) => {
-    if (e.description === 'refused') return { deny: 'no' }
     const agentId = `a${++n}`
-    // As the engine does, the agent is listed as running by the time its spawn answers (unless a workflow's).
-    if (listSpawned && e.workflow === undefined) status.set(agentId, 'running')
-    if (listSpawned && e.parentAgentId !== undefined) parents.set(agentId, e.parentAgentId)
     return { model: e.model ?? 'claude-sonnet-5-5', agentId }
   })
   on('agent.list', async () => {
-    const value = [...status].map(([id, s]) => ({ id, description: id, type: 'cc-tuner:slice-unit', status: s, parentId: parents.get(id) }))
+    const value = [...status].map(([id, s]) => ({ id, description: id, type: 'cc-tuner:slice-unit', status: s }))
     await held?.()
     return { value }
   })
@@ -395,281 +391,15 @@ test('a file that cannot be written does not fail the spawn', async ($, on) => {
   expect(spawned.agentId).toBe('a1')
 })
 
-// A session with a run record for the plans in `runs`: a claude process in ps and a peers-directory record as peers_claim
-// writes it. Other commands succeed silently.
-function inRun(on: On, runs: () => string[]) {
-  const start = 'Sat Nov 14 00:07:21 2026'
-  mock.env(on, { HOME: '/home', CC_TUNER_PEERS_DIR: '/peers' })
-  on('session.id', () => ({ value: 's1' }))
-  on('process.run', (_, e) => ({
-    value: {
-      exitCode: 0, stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
-      stdout: e.argv.join(' ') === '/bin/sh -c echo $PPID' ? '500\n' : e.argv[0] === 'ps' ? `  500     1 ${start} /usr/local/bin/claude\n` : '',
-    },
-  }))
-  const record = () => JSON.stringify({ v: 1, session_id: 's1', pid: 500, start, seen: 0, claims: {}, acks: {}, kept: [], checkouts: {}, runs: runs() })
-  on('fs.list', () => ({ value: [{ name: 's1.json', kind: 'file', size: record().length, mtimeMs: runs().length + 1, isLink: false }] }))
-  on('fs.read', () => ({ value: record() }))
-  on('fs.write', () => ({ value: undefined }))
-  on('ui.log', () => ({ value: undefined }))
-}
-
-const PLAN = '/w/r/docs/plans/plan.md'
-const ENDED_TURN = { answer: '', durationMs: 1, isAborted: false, turnId: 'u1', reason: 'answer' as const }
-
-// A session that spawns, ends and waits on agents: `start` lists the agent as running once its spawn answers, as the engine
-// does; `end` is the turn.complete of its loop; `note` what the model's next tool call carries.
-function solo($: Engine, on: On, runs: () => string[] = () => [PLAN]) {
-  const status = new Map<string, AgentStatus>()
-  const parents = new Map<string, string>()
-  agents(on, status, {}, undefined, parents, true)
-  mock.clock(on)
-  inRun(on, runs)
-  on('tool.call', { tool: 'Read' }, () => ({ result: { type: 'file_unchanged', file: { filePath: '/a' } } }))
-  on('turn.complete', (_, e) => ({ text: e.answer }))
-  on('turn.start', (_, e) => ({ turnId: e.turnId }))
-  return {
-    status,
-    start: async (description: string, over: Partial<AgentSpawnInput> = {}) => {
-      const { agentId } = await $.agent.spawn({ ...spawn(description), ...over })
-      return agentId ?? ''
-    },
-    end: async (id: string, as: AgentStatus | 'gone' = 'completed', reason: 'answer' | 'aborted' | 'error' = 'answer') => {
-      if (as === 'gone') status.delete(id)
-      else status.set(id, as)
-      await $.turn.complete({ ...ENDED_TURN, agentId: id, reason, isAborted: reason === 'aborted' })
-    },
-    note: async (agentId?: string) => (await $.tool.call({ tool: 'Read', file_path: '/a', ...(agentId === undefined ? {} : { agentId }) })).context?.join('\n'),
-  }
-}
-
-test('solo: a slice-unit that ran alone is noted once, on the next tool call of the model after it ends', async ($, on) => {
-  const { start, end, note } = solo($, on)
-  // No turn.step here: under Code Mode the response never names the Agent call.
-  const id = await start('Slice 2 — parser')
-  expect(await note(), 'while-it-runs').toBeUndefined()
-  await end(id)
-  const text = await note()
-  expect(text).toContain('"Slice 2 — parser" ran with no other agent beside it')
-  expect(text).toContain('Delegating a slice')
-  expect(text).toContain('`solo: <why>`')
-  expect(await note(), 'said-once').toBeUndefined()
-  // A foreground agent has left the list by the time its turn ends.
-  await end(await start('Slice 3'), 'gone')
-  await end(await start('Slice 4'), 'gone')
-  expect(await note(), 'two-in-one-note').toContain('"Slice 3", "Slice 4"')
-})
-
-test('solo: an agent started in a later response while the first still runs makes neither alone', async ($, on) => {
-  const { start, end, note } = solo($, on)
-  const first = await start('Slice 1')
-  const second = await start('Slice 2')
-  await end(first)
-  await end(second)
-  expect(await note(), 'two-units').toBeUndefined()
-  const unit = await start('Slice 3')
-  await end(await start('Where is x?', { subagentType: 'Explore' }))
-  await end(unit)
-  expect(await note(), 'a-reader-beside-it').toBeUndefined()
-  // Spawned at once, as Promise.all in a script does.
-  const both = await Promise.all([start('Slice 4'), start('Slice 5')])
-  for (const id of both) await end(id)
-  expect(await note(), 'at-once').toBeUndefined()
-  await end(await start('Slice 6'))
-  expect(await note(), 'after-the-others-ended').toContain('"Slice 6"')
-})
-
-test('solo: an agent no spawn announced, listed as running, and a workflow agent the list leaves out both stand beside a unit', async ($, on) => {
-  const { status, start, end, note } = solo($, on)
-  const unit = await start('Slice 1')
-  status.set('fork1', 'running')
-  status.set('fork1', 'completed')
-  await end(unit)
-  expect(await note(), 'not-seen-together').toContain('"Slice 1"')
-  const second = await start('Slice 2')
-  status.set('fork2', 'running')
-  await $.turn.start({ text: '', turnId: 'f2', agentId: 'fork2' })
-  await end('fork2')
-  await end(second)
-  expect(await note(), 'a-forked-skill-beside-it').toBeUndefined()
-  // The workflow agent starts first and is never listed: it still stands beside the unit until its own turn ends.
-  const flow = await start('step', { subagentType: 'general-purpose', workflow: { runId: 'wf_1', agentIndex: 1 } })
-  const third = await start('Slice 3')
-  await end(third)
-  await end(flow)
-  expect(await note(), 'a-workflow-agent-beside-it').toBeUndefined()
-})
-
-test('solo: the marker, another agent type, a resumed agent, a teammate, no run, a failed, stopped or interrupted unit get no note', async ($, on) => {
-  let runs = [PLAN]
-  const { start, end, note } = solo($, on, () => runs)
-  await end(await start(' solo: debugging output'))
-  expect(await note(), 'marker').toBeUndefined()
-  await end(await start('Slice 1', { subagentType: 'Explore' }))
-  expect(await note(), 'other-type').toBeUndefined()
-  await end(await start('Slice 1', { resume: { agentId: 'a1' } }))
-  await end(await start('Slice 1', { isTeammate: true }))
-  expect(await note(), 'resumed-or-teammate').toBeUndefined()
-  await end(await start('Slice 1'), 'failed')
-  await end(await start('Slice 1'), 'killed')
-  await end(await start('Slice 1'), 'gone', 'aborted')
-  await end(await start('Slice 1'), 'gone', 'error')
-  expect(await note(), 'failed-stopped-or-interrupted').toBeUndefined()
-  // The run record as it stood at dispatch decides (a release is the other test's).
-  runs = []
-  const before = await start('Slice 1')
-  runs = [PLAN]
-  await end(before)
-  expect(await note(), 'claimed-while-it-ran').toBeUndefined()
-})
-
-test('solo: a unit\'s own subagent does not count as beside it, and a subagent\'s tool call never carries the note', async ($, on) => {
-  const { start, end, note } = solo($, on)
-  const id = await start('Slice 1')
-  await end(await start('lookup', { subagentType: 'Explore', parentAgentId: id }))
-  await end(id)
-  expect(await note('a9'), 'subagent-call').toBeUndefined()
-  expect(await note(), 'main-loop').toContain('"Slice 1"')
-})
-
-test('solo: a unit that waits on its own work is not over, and one that vanished without a turn end is no candidate', async ($, on) => {
-  const { status, start, end, note } = solo($, on)
-  const id = await start('Slice 1')
-  await end(id, 'waiting')
-  expect(await note(), 'waiting').toBeUndefined()
-  await end(id)
-  expect(await note(), 'ended').toContain('"Slice 1"')
-  const gone = await start('Slice 2')
-  status.delete(gone)
-  await end(await start('Slice 3'))
-  expect(await note(), 'vanished-one-not-noted-and-not-beside').toContain('"Slice 3" ran')
-})
-
-test('solo: a refused spawn costs a running unit its note, never adds one', async ($, on) => {
-  const { start, end, note } = solo($, on)
-  const id = await start('Slice 1')
-  expect(await start('refused', { subagentType: 'Explore' })).toBe('')
-  await end(id)
-  expect(await note()).toBeUndefined()
-  await end(await start('Slice 2'))
-  expect(await note(), 'refused-one-left-no-trace').toContain('"Slice 2"')
-})
-
-test('solo: this plugin\'s own tool call, such as the progress read after a claim, leaves the note to the model', async ($, on) => {
-  const { start, end, note } = solo($, on)
-  let listed = 0
-  on('tool.call', { tool: 'TaskList' }, () => { listed++; return { result: { tasks: [] } } })
-  on('session.cwd', () => ({ value: '/w/r' }))
-  await end(await start('Slice 1'))
-  // A claim answers the model itself, then reads the tasks for the progress line through the tool chain.
-  await $.tool.call({ tool: 'mcp__cc-tuner__peers_claim', plan: 'docs/plans/plan.md' })
-  expect(listed, 'the plugin read the tasks').toBeGreaterThan(0)
-  expect(await note()).toContain('"Slice 1"')
-})
-
-test('solo: an agent that gets its id while a settle waits on the list is not taken for one that ended', async ($, on) => {
-  let hold: Promise<void> | undefined
-  let release = () => {}
-  let waiting = false
-  const status = new Map<string, AgentStatus>()
-  agents(on, status, {}, () => { const once = hold; hold = undefined; if (once) waiting = true; return once }, new Map(), true)
-  mock.clock(on)
-  inRun(on, () => [PLAN])
-  on('tool.call', { tool: 'Read' }, () => ({ result: { type: 'file_unchanged', file: { filePath: '/a' } } }))
-  on('turn.complete', (_, e) => ({ text: e.answer }))
-  await $.agent.spawn(spawn('Slice 1'))
-  // A settle reads the list; a second unit gets its id before that read answers.
-  hold = new Promise<void>(resolve => { release = resolve })
-  const settling = $.turn.complete({ ...ENDED_TURN, agentId: 'other' })
-  for (let k = 0; k < 5000 && !waiting; k++) await Promise.resolve()
-  expect(waiting, 'the settle is held on its list read').toBe(true)
-  const second = (await $.agent.spawn(spawn('Slice 2'))).agentId ?? ''
-  release()
-  await settling
-  status.set('a1', 'completed')
-  await $.turn.complete({ ...ENDED_TURN, agentId: 'a1' })
-  // The second still runs, so a third started now is beside it.
-  const third = (await $.agent.spawn(spawn('Slice 3'))).agentId ?? ''
-  status.set(third, 'completed')
-  await $.turn.complete({ ...ENDED_TURN, agentId: third })
-  status.set(second, 'completed')
-  await $.turn.complete({ ...ENDED_TURN, agentId: second })
-  expect((await $.tool.call({ tool: 'Read', file_path: '/a' })).context, 'all-overlapped').toBeUndefined()
-})
-
-test('solo: a release lands while a spawn waits on the agent list: the note stays with the old run', async ($, on) => {
-  let hold: Promise<void> | undefined
-  let release = () => {}
-  const status = new Map<string, AgentStatus>()
-  let waiting = false
-  agents(on, status, {}, () => { const once = hold; hold = undefined; if (once) waiting = true; return once }, new Map(), true)
-  mock.clock(on)
-  inRun(on, () => [PLAN])
-  on('session.cwd', () => ({ value: '/w/r' }))
-  on('tool.call', { tool: 'TaskList' }, () => ({ result: { tasks: [] } }))
-  on('tool.call', { tool: 'Read' }, () => ({ result: { type: 'file_unchanged', file: { filePath: '/a' } } }))
-  on('turn.complete', (_, e) => ({ text: e.answer }))
-  const before = (await $.agent.spawn(spawn('Slice 0'))).agentId ?? ''
-  hold = new Promise<void>(resolve => { release = resolve })
-  // The spawn has read run A's record and waits on the list when the release lands.
-  const spawning = $.agent.spawn(spawn('Slice 1'))
-  for (let k = 0; k < 5000 && !waiting; k++) await Promise.resolve()
-  expect(waiting, 'the spawn is held on its list read').toBe(true)
-  // Meanwhile the agent it would have stood beside ends, and the run is released.
-  status.set(before, 'completed')
-  await $.turn.complete({ ...ENDED_TURN, agentId: before })
-  await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })
-  release()
-  const id = (await spawning).agentId ?? ''
-  status.set(id, 'completed')
-  await $.turn.complete({ ...ENDED_TURN, agentId: id })
-  // The record stub still names a plan, as run B's claim would.
-  expect((await $.tool.call({ tool: 'Read', file_path: '/a' })).context).toBeUndefined()
-})
-
-test('solo: a release of the run drops its notes, queued or still to come', async ($, on) => {
-  const { start, end, note } = solo($, on)
-  on('session.cwd', () => ({ value: '/w/r' }))
-  on('tool.call', { tool: 'TaskList' }, () => ({ result: { tasks: [] } }))
-  await end(await start('Slice 1'))
-  const late = await start('Slice 2')
-  await $.tool.call({ tool: 'mcp__cc-tuner__peers_release', run: true })
-  await end(late)
-  // The record stub still names a plan, as a new claim would.
-  expect(await note()).toBeUndefined()
-})
-
-test('solo: an agent list that fails costs the note, not the spawn', async ($, on) => {
-  let failing = false
-  agents(on, new Map(), {}, () => (failing ? Promise.reject(new Error('injected agent.list failure')) : undefined))
-  mock.clock(on)
-  inRun(on, () => [PLAN])
-  failing = true
-  expect((await $.agent.spawn(spawn('Slice 1'))).agentId).toBe('a1')
-  expect((await $.agent.spawn(spawn('Slice 2'))).agentId).toBe('a2')
-})
-
-test('solo: a /clear, a resume or a logout drops a note that was not delivered', async ($, on) => {
-  const { start, end, note } = solo($, on)
-  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
-  for (const reason of ['clear', 'resume', 'logout'] as const) {
-    await end(await start('Slice 1'))
-    await $.session.end({ ...END, reason })
-    expect(await note(), reason).toBeUndefined()
-  }
-  // A unit of the old conversation that ends after the reset is not the new one's either.
-  const old = await start('Slice 2')
-  await $.session.end({ ...END, reason: 'clear' })
-  await end(old)
-  expect(await note(), 'ended-after-the-clear').toBeUndefined()
-})
-
-interface Step { words: string[]; dir: string; op: string; writes: boolean; assumed?: boolean; outputs?: string[] }
+interface Step { words: string[]; dir: string; op: string; writes: boolean; assumed?: boolean }
 
 // One step as the test reads it: "<dir> <op> <words>", `>` after a step that writes a file.
 const show = (s: Step) => `${s.dir || '.'} ${s.op || '-'} ${s.words.join(' ')}${s.writes ? ' >' : ''}`
 
 const COMMANDS = [
+  ['echo $((i+1)) x$(((i+1)*2))', ['. - echo $() x$()']],
+  ['echo $(( $(git status) + 1 ))', ['. - git status', '. - echo $()']],
+  ['echo $((cd sub; ls) | wc -l)', ['sub ; ls', '. | wc -l', '. - echo $()']],
   ['npm test', ['. - npm test']],
   ['FOO=1 npm test', ['. - npm test']],
   ['bash "/p/scripts/heavy.sh" --weight 2 --label x -- npm test', ['. - npm test']],
@@ -678,7 +408,7 @@ const COMMANDS = [
   ['env FOO=1 git status', ['. - git status']],
   ['env -i -u HOME git status', ['. - git status']],
   ['env -C d git status', ['d - git status']],
-  ['echo a | xargs -n 1 git rm', ['. - echo a', '. | git rm']],
+  ['echo a | xargs -n 1 git rm', ['. - echo a', '. | git rm $@']],
   ['git -C ../x status', ['../x - git status']],
   ['git -C a -C b --no-pager log', ['a/b - git log']],
   ['git -c core.pager=cat log', ['. - git log']],
@@ -690,13 +420,13 @@ const COMMANDS = [
   ['(cd a; git status); git log', ['a ; git status', '. ; git log']],
   ['(cd a && git status); git log', ['a && git status', '. ; git log']],
   ['{ cd a && git status; }; git log', ['a && git status', 'a ; git log']],
-  ['echo "$(cd ../x && git status)"; git reset --hard', ['../x && git status', '. - echo ', '. ; git reset --hard']],
-  ['echo `cd x; git status`', ['x ; git status', '. - echo ']],
-  ['echo `cd x && git status`', ['x && git status', '. - echo ']],
+  ['echo "$(cd ../x && git status)"; git reset --hard', ['../x && git status', '. - echo $()', '. ; git reset --hard']],
+  ['echo `cd x; git status`', ['x ; git status', '. - echo $()']],
+  ['echo `cd x && git status`', ['x && git status', '. - echo $()']],
   ['git switch -c x && git commit -m m', ['. - git switch -c x', '. && git commit -m m']],
   ['git add f && git commit -m m', ['. - git add f', '. && git commit -m m']],
-  ['kill $(lsof -ti :3000)', ['. - lsof -ti :3000', '. - kill ']],
-  ['lsof -ti :3000 | xargs kill -9', ['. - lsof -ti :3000', '. | kill -9']],
+  ['kill $(lsof -ti :3000)', ['. - lsof -ti :3000', '. - kill $()']],
+  ['lsof -ti :3000 | xargs kill -9', ['. - lsof -ti :3000', '. | kill -9 $@']],
   ['git -C ../wt worktree remove .', ['../wt - git worktree remove .']],
   ['git -C ../wt reset --hard', ['../wt - git reset --hard']],
   ['cd x && rm -rf y', ['x && rm -rf y']],
@@ -706,12 +436,14 @@ const COMMANDS = [
   ['env FOO=1 git stash', ['. - git stash']],
   ["bash -c 'cd ../wt && rm -rf x'", ['../wt && rm -rf x']],
   ['heavy.sh -- git -C ../wt branch -D x', ['../wt - git branch -D x']],
-  ['echo 1 | xargs -n 1 kill -9', ['. - echo 1', '. | kill -9']],
+  ['echo 1 | xargs -n 1 kill -9', ['. - echo 1', '. | kill -9 $@']],
   ['git -C ../wt push origin --delete x', ['../wt - git push origin --delete x']],
   ['CC_TUNER_ACK=ab12cd34 heavy.sh -- git clean -fd', ['. - git clean -fd']],
   ['false || git switch c; true', ['. - false', '. || git switch c', '. ; true']],
   ['false && git switch c; git commit -m m', ['. - false', '. && git switch c', '. ; git commit -m m']],
   ["a && bash -c 'b; c'", ['. - a', '. && b', '. ; c']],
+  ['a &&\nb', ['. - a', '. && b']],
+  ['rm -rf \\\n  dist \\\n  build', ['. - rm -rf dist build']],
   ['cat x > f', ['. - cat x >']],
   ['cat x >> f', ['. - cat x >']],
   ['cat x &> f', ['. - cat x >']],
@@ -729,20 +461,6 @@ const COMMANDS = [
 
 test('the guard reads each command as steps that keep their directory and operator', () => {
   for (const [command, expected] of COMMANDS) expect(steps(command).map(show), command).toEqual(expected as unknown as string[])
-})
-
-test('a step keeps the git configuration given to its command as data: -c and --config-env pairs, GIT_CONFIG* assignments', () => {
-  const config = (command: string) => steps(command).at(-1)?.config
-  expect(config('git -c submodule.recurse=true reset --hard')).toEqual(['submodule.recurse=true'])
-  expect(config('git -c a=b --no-pager -c c=d -C x reset --hard')).toEqual(['a=b', 'c=d'])
-  expect(config('git --config-env=a=VAR reset --hard')).toEqual(['a=VAR'])
-  expect(config('git --config-env a=VAR reset --hard')).toEqual(['a=VAR'])
-  expect(config('GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=k GIT_CONFIG_VALUE_0=v git reset --hard')).toEqual(['GIT_CONFIG_COUNT=1', 'GIT_CONFIG_KEY_0=k', 'GIT_CONFIG_VALUE_0=v'])
-  expect(config("env GIT_CONFIG_PARAMETERS='x' git reset --hard")).toEqual(['GIT_CONFIG_PARAMETERS=x'])
-  expect(config('GIT_CONFIG_COUNT=1 timeout 5 git reset --hard')).toEqual(['GIT_CONFIG_COUNT=1'])
-  expect(config("GIT_CONFIG_COUNT=1 bash -c 'git -c a=b reset --hard'")).toEqual(['GIT_CONFIG_COUNT=1', 'a=b'])
-  expect(config('GIT_CONFIG_GLOBAL=/x git reset --hard')).toEqual(['GIT_CONFIG_GLOBAL=/x'])
-  for (const command of ['git reset --hard', 'FOO=1 git reset --hard', 'env FOO=1 git reset --hard', 'git -C x reset --hard']) expect(config(command), command).toBeUndefined()
 })
 
 test('a step whose git is pointed at another repository runs in a directory nobody can tell', () => {
@@ -807,17 +525,6 @@ test('a cd to the home directory or under the directory the shell is in is read;
   expect(dir('cd ~/proj && git add .', ''), 'no-home-no-directory').toBe(UNKNOWN)
 })
 
-test('a step names the files its redirections write, from where the command starts', () => {
-  const outputs = (command: string) => steps(command, '/home/u').map(s => s.outputs)
-  expect(outputs('echo x > a.txt')).toEqual([['a.txt']])
-  expect(outputs('cd sub && echo x >> b.txt && cat c > /abs/d 2> err.log')).toEqual([['sub/b.txt'], ['/abs/d', 'sub/err.log']])
-  expect(outputs('echo x > ~/n.txt; echo y &> all.log')).toEqual([['/home/u/n.txt'], ['all.log']])
-  expect(outputs("bash -c 'echo x > in.txt' > out.txt")).toEqual([['in.txt', 'out.txt']])
-  for (const command of ['echo x > /dev/null', 'echo x 2>&1', 'cat < in.txt', 'echo x > "$F"', 'echo x > $(mktemp)', 'cd "$D" && echo x > rel.txt', 'git log']) {
-    expect(outputs(command).at(-1), `no-file-named: ${command}`).toBeUndefined()
-  }
-})
-
 test('a cd whose steps are joined to it with && keeps its directory, and one in its own subshell or pipeline moves nothing', () => {
   const dirs = (command: string) => steps(command).map(s => s.dir)
   expect(dirs('cd x && git reset --hard')).toEqual(['x'])
@@ -873,7 +580,7 @@ test('heavy: the denial names target_test, the heavy.sh form and the key of exac
     heavyDenial(command, steps(command), LIST, checkouts, target ?? undefined, acks, '/cc/scripts/heavy.sh')
   const deny = denial('make check -j4', ['/w/r'])!
   expect(deny).toContain('`bash t.sh`')
-  expect(deny).toContain('put `bash /cc/scripts/heavy.sh --weight <1, or 2 for an e2e suite> --label "<repo>: <what>" --` right before `make check -j4`')
+  expect(deny).toContain('put `bash /cc/scripts/heavy.sh --weight <1, or 2 for an e2e suite> --label "<repo>: <what>" --log <file> --` right before `make check -j4`')
   expect(deny, 'the hint keeps the cd and environment').toContain('keeping its cd and environment')
   const key = /CC_TUNER_ACK=([0-9a-f]{8})\.$/.exec(deny)![1]!
   expect(denial('make check -j4', ['/w/r'], [key]), 'heavy-the-key-passes-where-it-was-given').toBeUndefined()

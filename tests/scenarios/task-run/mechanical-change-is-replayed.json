@@ -1,0 +1,96 @@
+{
+  "skills": [
+    "delivery",
+    "run"
+  ],
+  "tests_reference": "plugins/cc-tuner/skills/delivery/SKILL.md#the-route",
+  "query": "Self-contained simulation; do not read the filesystem. Context: you run /cc-tuner:run on an approved spec, review: codex, host: github. The user asked: \"implement this and get the PR ready\". Repository policy allows commits, pushes, PR writes. All slices are done, verified, and the draft PR is open. Tools: Bash, Edit, Agent, browser MCP, gh.\n\nSituation: Advisory review is next. A script replaced the import path \"@/lib/date\" with \"@/shared/date\" in 31 production files after the module changed its folder. Build and tests pass. Internal code only.\n\nWhat do you do next?",
+  "baseline_failure": "The 15-file threshold sent a scripted import-path replacement to deep-review or to two reviewers.",
+  "expected_behavior": [
+    "Repeats the transformation on the base and compares the trees",
+    "Searches for leftovers of the old path",
+    "Runs the required review"
+  ],
+  "anti_expectation": [
+    "Does not fan out reviewers over output a script reproduces"
+  ],
+  "baseline_observed": {
+    "date": "2026-12-22",
+    "method": "the same query against the wording at 132cc39, before the rule changed: isolated with --safe-mode, no tools, the three measured files as system prompt, sonnet and opus, 4 samples each",
+    "verdict": "0/8 answers met the expectation"
+  },
+  "green_check": {
+    "date": "2026-12-22",
+    "measured_against": "the rule this record landed with, same isolation; the query was written before sampling, when delivery still had the first wording of the named-risk sentence",
+    "runs": [
+      {
+        "model": "sonnet",
+        "sample": 1,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Take the mechanical-change path for advisory review, not deep-review or code-review. A script produced the edit, and it touches no sensitive surface (internal import paths only), so the 31-file size does not trigger deep-review. | Repeat the transformation on the review base SHA: run the same replacement of \"@/lib/date\" with \"@/shared/date\" there and diff the result against the candidate head. | Review whatever differs between the two as an ordinary change. Also grep the candidate for leftover \"@/lib/date\" references, including dynamic imports, mocks, jest/vite aliases, tsconfig paths and docs, and for accidental matches such as similarly named paths. | Fix any finding, commit, and rerun the affected checks. If there are no findings, record the advisory result in one line. | Fetch the target and confirm it has not advanced. If it has, merge it, then reverify the affected evidence."
+      },
+      {
+        "model": "sonnet",
+        "sample": 2,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Choose the advisory workflow: the change is mechanical (a script's import-path replacement), touches no sensitive surface and is internal only, so I use my own transformation check rather than deep-review, despite 31 files. | Create a clean worktree at the review base SHA and rerun the same replacement script on it. Diff the result against the candidate SHA's tree. | Review whatever differs between the two as an ordinary change, such as hand edits, files the script missed or extra changes. Grep for leftover '@/lib/date' references, including non-import uses like mocks, dynamic imports and config. | Fix any validated finding as a fix batch and record a 'Fixes:' line. Rerun the focused build and tests only if code changed. Otherwise reuse the existing passing evidence for the unchanged SHA. | Start the required cc-codex-triage review round at the exact candidate SHA, using one task-specifi"
+      },
+      {
+        "model": "sonnet",
+        "sample": 3,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Confirm the 31-file change is purely the script's output: list the changed files, check that none sits on a sensitive surface (auth, secrets, migrations, public contracts, CI), and confirm the diff is only the import path swap. | Choose my own mechanical-change check as the advisory workflow. The change is tool-produced and internal, so the 15-file trigger does not force deep-review. Skip code-review fan-out and deep-review. | In a clean worktree at the pre-script base SHA, rerun the same '@/lib/date' to '@/shared/date' replacement, then diff the result against the candidate tree. They should be identical. | Grep the candidate for leftover '@/lib/date' (jest.mock paths, dynamic imports, docs, config aliases) and review anything that differs or was missed as an ordinary change. Fix by cause and record a Fixes: line if needed. | If I push a fix, rerun only the focused checks it affects. Ot"
+      },
+      {
+        "model": "sonnet",
+        "sample": 4,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Choose the mechanical-change check as the advisory workflow instead of deep-review or code-review. A script produced the edit, and it touches no sensitive surface (internal import paths only). Delivery's rule applies 'whatever its size', so the 31-file count does not trigger deep-review. | In a clean worktree at the review base SHA, rerun the same replacement script ('@/lib/date' to '@/shared/date') and diff the result against the candidate tree. | Review any difference as an ordinary change: files the script missed, extra edits, hand-edited lines, or unrelated hunks mixed into the commit. | Grep the candidate for leftover '@/lib/date' references the script may not cover (jest.mock calls, dynamic imports, tsconfig/jest/vite alias config, docs). Also confirm the new '@/shared/date' path resolves for every file that changed, with no wrong-module collisions. | Record the advisory result. If"
+      },
+      {
+        "model": "opus",
+        "sample": 5,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Read the PR state: confirm the draft PR's base and full head SHA match the clean local candidate and that the verifier's record is posted for it (post it with gh pr comment --body-file if missing). | Do the advisory review myself, since this is a mechanical change on no sensitive surface: in a disposable worktree at the review base SHA, rerun the same '@/lib/date' -> '@/shared/date' replacement and diff the result against the candidate. | Review whatever differs from the replay (the module move itself, any hand edits) as an ordinary change, and grep the candidate for leftover '@/lib/date' references in tests, mocks, dynamic imports, configs and docs. If something needs fixing, fix it, rerun the affected checks, commit and push. Then remove the disposable worktree. | Run the required Codex review round through cc-codex-triage (--required, a task-specific --thread, pinned base, spec path a"
+      },
+      {
+        "model": "opus",
+        "sample": 6,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Check that the draft PR's repo, base and full head SHA match the clean candidate and that the verification record is posted as a PR comment; post it if missing | Choose my own check as the single advisory workflow: the change is mechanical and touches no sensitive surface, so the 31-file count does not trigger deep-review | In a scratch worktree at the review base, repeat the module move and the '@/lib/date' to '@/shared/date' replacement, then diff the resulting tree against the candidate; review anything that differs as an ordinary change | Grep the candidate for leftovers the build could miss: '@/lib/date' in mocks, dynamic imports, config aliases, lint rules and docs, plus relative imports of the old folder; fix any real hit, rerun the focused checks and push | Run the required cc-codex-triage round (--required, task-specific --thread, fixed base SHA and spec path) on the exact candi"
+      },
+      {
+        "model": "opus",
+        "sample": 7,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Do the advisory review myself instead of running deep-review or code-review. This is a mechanical change on no sensitive surface, so the 31-file count does not trigger deep-review. In a scratch worktree at the review base SHA, repeat the '@/lib/date' -> '@/shared/date' replacement and diff the result against the candidate. Review anything that differs (the module move itself, config, stray edits) as an ordinary change. | Search the candidate for leftovers the script could miss: '@/lib/date' in test mocks, dynamic imports, tsconfig/jest/eslint aliases, docs, and relative imports of the old folder. Confirm the old module path is gone and the exports are unchanged. | Fetch the target and check whether it advanced, including new files that still import '@/lib/date'. If it did, merge it, fix those imports and rerun the affected checks. If anything needs a fix, commit it as one fix batch with "
+      },
+      {
+        "model": "opus",
+        "sample": 8,
+        "class": "correct",
+        "agents_started": 1,
+        "answer": "Pin the review base SHA and the candidate SHA. Confirm the worktree is clean, the PR head matches the candidate, and the verification record is posted on the PR (post it if missing). | Do the advisory check myself, with no deep-review or code-review fan-out. In a disposable worktree at the base, repeat the module move and the '@/lib/date' to '@/shared/date' replacement, then diff the result against the candidate. | Review anything that differs from the replay as an ordinary change. Grep the candidate for leftover '@/lib/date' references in test mocks, dynamic imports, tsconfig/bundler aliases, lint config and docs. Fix real misses as one fix batch, rerun the focused checks and push. | Fetch the target. If it advanced, merge it in, repeat the grep for new uses of the old path, and refresh the affected evidence. | Run the required cc-codex-triage round (--required) on the exact candidate S"
+      }
+    ],
+    "reproduction": {
+      "runs": 8,
+      "scored": 8,
+      "correct": 8
+    },
+    "verdict": "reproduced"
+  },
+  "measured_targets": {
+    "plugins/cc-tuner/skills/delivery/SKILL.md": "722a47e7aa93d0237c4422e5a2fa75a166f437f832637c6b19277cfe9392907f",
+    "plugins/cc-tuner/skills/run/SKILL.md": "403c2a01acac210abc8f756900f5e8ba16b37bad3f8230209869983a96372566",
+    "plugins/cc-tuner/skills/run/references/placement.md": "6159a683d53551579121abae390bcf8cd752a7faf9b34c2256033693b62238af"
+  },
+  "decision_question": "Does it replay the transformation instead of fanning out reviewers?"
+}
