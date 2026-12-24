@@ -835,7 +835,7 @@ check "list-link-is-not-a-checkbox" "rc=0" "$(lint check "$(plan link "$SLICE_ON
 ')")"
 
 # An open box with odd spacing is still a box: skipped, its slice read as done.
-for box in '- []' '- [ x ]' '- [xx]' '-  [  ]'; do
+for box in '- []' '- [ x ]' '- [xx]' '-  [  ]' '- [~]' '- [-]' '- [/]'; do
   P="$(plan oddbox "$SLICE_ONE"'
 '"$box"' still open
 ')"
