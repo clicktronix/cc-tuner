@@ -93,27 +93,18 @@ is no boundary: `grep . .env` still prints the file.
 ### `deep-review`
 
 A read-only review for large, cross-boundary or sensitive candidates, replacing the ordinary
-advisory pass. Restricted `cc-tuner:deep-review-lens` agents read owner-prepared diff files; one
-owner validates findings and coverage for the spec's verdict owner.
-
-The shared `review-diff.sh` reader keeps inventory and packets consistent. `shard-diff.sh` validates
-actual packet coverage and size before dispatch. Seven lenses run; with shards, four file-local
-lenses run per shard and Specification, Architecture and Blind spots each cover the whole candidate.
-Blind spots asks what the user and the spec did not consider (unwalked scenarios, business-logic
-holes, simpler alternatives); its findings are questions for the owner, never blockers. Architecture,
-Security and Blind spots run on Opus, the rest on Sonnet unless the packet needs Opus. Past 19 lenses (four shards) the user is asked whether to run them all, cut to the limit, or
-re-shard; under `--auto` it re-shards, then cuts. The
-[deep-review procedure](skills/deep-review/SKILL.md) owns the accepted partition and the line printed
-before dispatch — lens count by model and effort.
+advisory pass. Restricted `cc-tuner:deep-review-lens` agents, one per lens, read prepared diff files; the session
+that dispatched them validates the findings and coverage. Blind spots asks what the user and the spec did not consider;
+its findings are questions for the user, never blockers. The [deep-review procedure](skills/deep-review/SKILL.md) owns
+the lenses, their models, the sharding of a large diff and the lens limit.
 
 ### `verify`
 
-A stage of `/cc-tuner:run`, and a skill you can invoke on its own. It reads the spec's acceptance
+A stage of `/cc-tuner:run` and `/cc-tuner:delivery`, and a skill you can invoke on its own. It reads the spec's acceptance
 criteria and the diff, finds what the repository already provides (test commands, fixtures, runbooks, a
 dev server, a database, a browser tool), picks the instrument each behaviour needs, runs it, and
 records **what was observed**, each line tagged with its instrument (`[browser]`, `[api]`, `[test]`,
-`[cli]`) or marked `NOT PROVED`. Evidence must directly decide the criterion. `/run` runs this
-stage in a subagent and takes back only the record; delivery holds the merge on an unproved acceptance criterion. Steps:
+`[cli]`) or marked `NOT PROVED`. `/run` runs this stage in a subagent and takes back only the record. Steps:
 `skills/verify/SKILL.md`.
 
 ### `delivery`
@@ -123,8 +114,7 @@ request sets where it stops: the PR's state (read-only), its comments, ready, or
 candidate through the advisory and required reviews, their fixes, CI and the merge, then reconciles the
 issue, branches and worktrees. Between review rounds it runs focused checks; it also decides when the full
 suite runs. Its report names each review that ran, on which commit, and each
-that did not. It owns merge authorization: what a request for a PR, `--auto` and a request to merge each
-allow. GitHub merges go through `scripts/merge.sh`; GitLab and local repositories follow the routes in
+that did not. It owns which writes a request for a PR, `--auto` and a request to merge each allow. GitHub merges go through `scripts/merge.sh`; GitLab and local repositories follow the routes in
 `skills/run/references`. Steps: `skills/delivery/SKILL.md`.
 
 ## /spec and /run
@@ -136,8 +126,8 @@ visual spec, one HTML page, when the change calls for one. `/cc-tuner:spec --gro
 in the issue.
 
 `/cc-tuner:run [--auto | --local-only] <spec>` implements, verifies and reviews the task, then delivers it as far as
-you allow: [Merge authorization](skills/delivery/SKILL.md#merge-authorization) says what each request covers. When
-commits are reserved for a person, it works in the checkout and hands over the diff and evidence.
+you allow: [Allowed writes](skills/delivery/SKILL.md#allowed-writes) says what each request covers. When
+commits are reserved for the user, it works in the checkout and hands over the diff and evidence.
 
 Implementation units have a 300-turn cap and return unfinished work to the orchestrator. Deep-review
 lenses have read-only tools and a lens limit. The orchestrator may split and reassign
@@ -147,16 +137,18 @@ publish and migration remain forbidden.
 
 Run progress lives in the saved plan file (its `- [x]` ticks) and in Claude Code's task list; there
 is no state file. The task list survives `/compact` and resume unchanged. A new session (`startup` or
-`/clear`) starts with an empty list, and a `SessionStart` hook asks the agent to rebuild it from the plan in HEAD, emitting the unfinished slices with their blocking edges and any open checkbox outside a slice. It only asks: a command hook cannot call
-`TaskCreate`.
+`/clear`) starts with an empty list, and a `SessionStart` hook asks the agent to rebuild it from the branch's plan, emitting the unfinished slices with their blocking edges and any open checkbox outside a slice. It only asks: a command hook cannot call
+`TaskCreate`. Under managed settings, or in a Team or Enterprise organization, Claude Code may not pass its text to the
+model; start `/cc-tuner:run` with the spec path then.
 
 One thing checks rather than advises. `scripts/merge.sh [--check-only] [--ci <mode>]
 [--review none:<reason>] <pr> <squash|merge> <candidate-sha> [review-thread]` re-reads the companion's exact-candidate approval, the public verdict,
 CI and the head SHA, refuses unless they agree at that commit, and pins the head with
-`--match-head-commit`. `--ci` takes the spec's mode; [the CI policy](skills/run/references/local-ci.md)
+`--match-head-commit`. It also refuses a candidate without the target's current tip and a PR on which a colleague
+requested changes; `--check-only` reports a merge GitHub itself blocks. `--ci` takes the spec's mode; [the CI policy](skills/run/references/local-ci.md)
 defines the modes. No mode lets a check it reads fail; a skipped check does not count either way, and at least one must pass.
 A pull request with neither a plan nor a named review is refused, drafts are refused until marked ready,
-and `--unmanaged` merges a pull request with no plan and no named review, without any check, when the user asks for exactly that.
+and `--unmanaged` merges a pull request with no plan and no named review without any check.
 
 cc-tuner's hooks see only the agent's own tool calls, so a raw CLI call, the merge button on
 github.com, `git push` and the REST API can all bypass `merge.sh`. It is workflow discipline, not a
@@ -185,9 +177,6 @@ capacities.
 
 Either lets the call run when it cannot read what it needs. The heavy-command match reads words, not
 meaning: a guard against forgetting, not a sandbox.
-
-During a run, a slice-unit that no other agent overlapped is noted on a later tool result:
-[Delegating a slice](skills/run/SKILL.md#delegating-a-slice).
 
 ### Delivery routes and the tracker
 
@@ -326,7 +315,7 @@ Known limits:
 
 ### Companions
 
-**mattpocock-skills** is required by `/spec` and `/run`: grilling, domain modelling, module design,
+**mattpocock-skills** is used by `/spec`, `/run` and `/delivery`: grilling, domain modelling, module design,
 prototypes, PR bodies, hard-bug diagnosis and ordinary review. **cc-codex-triage** is optional: it
 supplies `review: codex` with a logged-in Codex CLI and a cc-codex-triage whose usage line has
 `--integration`, `--closing`, `check` and `renew --by … --rounds`.

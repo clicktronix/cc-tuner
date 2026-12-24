@@ -16,3 +16,5 @@ entry files, and confirmed by asking the real Codex, read-only, which instructio
 **Consequences.** Adding an agent is a row in the entry-file reference and, when it has a CLI, one
 observation call; no loader logic enters a script. The observation costs one Codex call per doctor
 run and is skipped, with its reason, when Codex is not ready.
+
+> **Amended (2026-12-24).** The observation is `codex debug prompt-input`, which makes no model call.

@@ -195,7 +195,8 @@ recorded under **Consequences**.
 ### cc-tuner owns
 
 - The `spec → run` flow: `/spec` owns discovery plus the one approved planning decision, and `/run`
-  owns delivery. The plan remains an artifact, not a separate command.
+  owns delivery. The plan remains an artifact, not a separate command. (Superseded: the `delivery` skill owns
+  delivery, see [the later record](2026-12-24-delivery-stage-and-saving-guard.md).)
 - **The committed Markdown plan as the single readable store** — owned paths, acceptance, deciding
   checks, `Blocked by`, and `- [ ]` progress. Two independent measurements force this: `metadata`
   written through `TaskCreate` cannot be read back, and nothing survives a new session.
@@ -227,6 +228,9 @@ three rounds running — `bash -c`, `eval`, an absolute path to `gh`, a line con
 `$(printf gh)`. A shell command is a program, and a hook reading it as text is guessing. Moving the
 checks to a script whose inputs are explicit arguments ends the class; removing the global parser also
 stops cc-tuner from intercepting unrelated merges.
+
+> **Amended (2026-12-24).** The merge is still never judged from command text. The hooks module does read Bash
+> commands for other purposes: see [the later record](2026-12-24-delivery-stage-and-saving-guard.md).
 
 **Scope.** The script applies cc-tuner checks exactly when the target pull request's
 **net diff** touches a cc-tuner plan file, and none otherwise. The subject is the PR named in the
@@ -294,7 +298,7 @@ state instead of asking one to stand in for the other.
 **Author review is advisory; select one workflow per candidate risk.** Ordinary tasks use Matt's
 Spec/Standards review. A sensitive, cross-boundary or large candidate goes directly to deep-review,
 which already includes those axes. The official Claude Code `/code-review` plugin may substitute
-for the ordinary pass when requested. Fixes that newly trigger deep-review may escalate once;
+for the ordinary pass when requested (withdrawn 2026-12-24). Fixes that newly trigger deep-review may escalate once;
 otherwise later rounds refresh affected evidence and authoritative approval, not advisory lenses.
 The earlier route stacked Matt before deep-review; removing that duplication preserves the coverage
 while avoiding a second Spec/Standards pass. A historical eval spawned 22 reviewers on a small fixture.
@@ -330,11 +334,12 @@ workflow discipline against an agent's mistake and must not be described as anyt
   is missing — because a rule that depends on the trigger being exactly right is one trigger change
   away from silently doubling the plan.
 - `tracker: none` is dropped from `/run`: it was already inconsistent, since `/run` requires a PR and
-  GitHub CI unconditionally.
+  GitHub CI unconditionally. (Amended 2026-12-24: it is supported again, and makes the spec the record.)
 
 ## Complexity budget
 
-- **Lifecycle** Bash is limited to five pieces: `merge.sh`; spec-driven `mutate.sh`; the
+- (Amended 2026-12-24: `heavy.sh`, `shard-diff.sh`, `review-diff.sh` and `finish-review.py` ship too.)
+  **Lifecycle** Bash is limited to five pieces: `merge.sh`; spec-driven `mutate.sh`; the
   `SessionStart` restore hook; the plan linter; and the branch→path resolver. Frontier and safe-batch
   selection are modes of the plan linter, already one of the five: `/run` asks which slices may start
   together instead of deriving graph and path overlap by hand. That makes the Markdown-only fallback

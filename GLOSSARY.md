@@ -5,6 +5,10 @@ and review to delivery.
 
 ## Roles
 
+**User**:
+The person who asked for the work and decides its scope, reserved writes and `[eyes]` criteria.
+_Avoid_: owner, human
+
 **Orchestrator**:
 The session that owns the plan, the units, their environment and every decision from slice
 completion to delivery.
@@ -25,6 +29,21 @@ _Avoid_: task, step, chunk
 The findings of one review round, grouped by cause and fixed together.
 _Avoid_: fix slice, review slice
 
+## Review
+
+**Candidate**:
+The exact commit that is verified, reviewed and merged; a new commit is a new candidate.
+
+**Advisory review**:
+The one review pass that supplies findings before the verdict.
+
+**Round**:
+One required review of one candidate, ending in a verdict. The closing round covers the last fixes after the cap.
+_Avoid_: iteration, pass
+
+**Verdict**:
+`APPROVE` or `REQUEST_CHANGES` on one candidate, from Codex or, without it, the orchestrator.
+
 ## Checks
 
 **Focused check**:
@@ -37,7 +56,7 @@ than seconds, or any other check that takes minutes.
 _Avoid_: gate (for a single check), full gate
 
 **Heavy-command list**:
-The repository's own, owner-approved list of commands that start a heavy check.
+The repository's own, user-approved list of commands that start a heavy check.
 _Avoid_: gate list, blocked commands
 
 **Claim**:
@@ -71,5 +90,5 @@ _Avoid_: rule sync
 
 **Visual spec**:
 A single HTML page in the spec's directory that shows a feature's flow, boundaries and data for the
-owner to open before approval.
+user to open before approval.
 _Avoid_: mockup (for a UI sketch), diagram doc
