@@ -144,8 +144,8 @@ model; start `/cc-tuner:run` with the spec path then.
 One thing checks rather than advises. `scripts/merge.sh [--check-only] [--ci <mode>]
 [--review none:<reason>] <pr> <squash|merge> <candidate-sha> [review-thread]` re-reads the companion's exact-candidate approval, the public verdict,
 CI and the head SHA, refuses unless they agree at that commit, and pins the head with
-`--match-head-commit`. It also refuses a candidate without the target's current tip and a PR on which a colleague
-requested changes; `--check-only` reports a merge GitHub itself blocks. `--ci` takes the spec's mode; [the CI policy](skills/run/references/local-ci.md)
+`--match-head-commit`. It also refuses a candidate without the target's current tip and a PR on which you or a
+colleague requested changes; `--check-only` reports a merge GitHub itself blocks. `--ci` takes the spec's mode; [the CI policy](skills/run/references/local-ci.md)
 defines the modes. No mode lets a check it reads fail; a skipped check does not count either way, and at least one must pass.
 A pull request with neither a plan nor a named review is refused, drafts are refused until marked ready,
 and `--unmanaged` merges a pull request with no plan and no named review without any check.

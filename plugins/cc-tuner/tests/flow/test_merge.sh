@@ -605,7 +605,7 @@ check  "thread-scoped-reaches-checker"    "check review-default" "$(cat "$D/code
 # A person's request for changes stops the merge until that person, or a dismissal, lifts it.
 stand() { jq -nc --argjson own "$APPROVED" --arg sha "$SHA" --args '$own + [$ARGS.positional | to_entries[] | (.value | split(":")) as [$who, $state]
   | {author:{login:$who}, authorAssociation:($ENV.ASSOC // "MEMBER"), state:$state, submittedAt:"2026-01-0\(.key + 2)T00:00:00Z", body:"", commit:{oid:$sha}}]' "$@"; }
-for c in "colleague:CHANGES_REQUESTED" "colleague:APPROVED colleague:CHANGES_REQUESTED" "colleague:CHANGES_REQUESTED colleague:COMMENTED" "a:CHANGES_REQUESTED b:APPROVED"; do
+for c in "colleague:CHANGES_REQUESTED" "colleague:APPROVED colleague:CHANGES_REQUESTED" "colleague:CHANGES_REQUESTED colleague:COMMENTED" "a:CHANGES_REQUESTED b:APPROVED" "agent-bot:CHANGES_REQUESTED"; do
   D="$(world "$PLAN_FILES" "$(stand $c)" "$GREEN_CI")"
   OUT="$(run "$D" 42 squash "$SHA")"
   check  "objection-stops [$c]"           "requested changes on 42"                      "$OUT"

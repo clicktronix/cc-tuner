@@ -193,13 +193,13 @@ TRUSTED="$(printf '%s' "$PRJSON" | jq -c --arg me "$ME" '
     comments: [ .comments[]? | select((.author.login // "") == $me) ] }')" \
   || die "cannot read the records on $PR"
 
-# A person who asked for changes is asked again, whatever the records say: the latest review of each other
-# account that approves, requests changes or is dismissed is that account's standing. Only people with a
-# stake in the repository count; a stranger's review is not evidence, as above.
+# A person who asked for changes is asked again, whatever the records say: the latest review of each
+# account that approves, requests changes or is dismissed is that account's standing. The user's own counts too:
+# cc-tuner itself only comments. A stranger's does not, as above.
 refuse_objections() { # refuse_objections <pr-json>
   local who
-  who="$(printf '%s' "$1" | jq -r --arg me "$ME" '
-    [ .reviews[]? | select((.author.login // "") != $me and ((.authorAssociation // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) and ((.state // "") | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))) ]
+  who="$(printf '%s' "$1" | jq -r '
+    [ .reviews[]? | select(((.authorAssociation // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) and ((.state // "") | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))) ]
     | group_by(.author.login) | map(sort_by(.submittedAt // "") | last | select(.state == "CHANGES_REQUESTED") | .author.login) | join(", ")')" \
     || die "cannot read the reviews on $PR"
   [ -z "$who" ] \
