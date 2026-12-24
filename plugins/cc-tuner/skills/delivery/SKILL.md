@@ -22,7 +22,7 @@ When `/run` hands over a verified candidate, start at [The route](#the-route).
 | The user asks | Do | Leave |
 |---|---|---|
 | what is its state, was it reviewed | read and [report](#the-report) | everything: no push, comment, rerun or fix |
-| handle the comments | check each one against the code, fix the confirmed ones, push, answer all | unrelated CI failures, the merge |
+| handle the comments | check each one against the code, fix the confirmed ones, push if [allowed](#allowed-writes), answer all | unrelated CI failures, the merge |
 | get it ready | the whole [route](#the-route) up to the merge | the merge |
 | merge it | what is missing of "get it ready", then merge this PR | other PRs, deployment, migrations |
 
@@ -90,12 +90,13 @@ A write is **reserved** when the user, the repository's instructions or a permis
 person. Any other write is allowed once the task covers it:
 - `/cc-tuner:spec` covers the task branch, its commits, the planned issue and its card, not a push;
 - `/cc-tuner:run` covers commits and board and tracker updates, except with `--local-only`;
-- a `/cc-tuner:run` the user asked for, whoever started it and without `--local-only`, or a request about a PR other
-  than its state, also covers the push, the PR, its records and comments;
+- a `/cc-tuner:run` the user asked for, whoever started it and without `--local-only`, also covers the push, the PR,
+  its records and comments;
+- a request about a PR other than its state covers its records and comments, and on the user's own PR the push;
 - `--auto` or a request to merge also covers the merge. Nothing here covers a deployment, release or migration.
 
-On someone else's PR a push needs the user's request. A request to merge covers one commit there, merging the target
-into its branch; report any other change you would make.
+On someone else's PR, push only when asked to push; a request to merge covers only merging the target into its branch.
+Report any other change you would make.
 
 Continue through the last allowed write, then hand over the first reserved one with its command.
 

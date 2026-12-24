@@ -157,7 +157,8 @@ Pass it the spec, the candidate worktree and SHA, the heavy-check command, the c
 output path, a fresh file in the records directory, which outlives the worktree and a reboot:
 
 ```bash
-RECORDS=$(git rev-parse --path-format=absolute --git-common-dir)/cc-tuner/records && mkdir -p "$RECORDS" && echo "$RECORDS"
+REPO=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+RECORDS="${XDG_CACHE_HOME:-$HOME/.cache}/cc-tuner/records/$(basename "$REPO")" && mkdir -p "$RECORDS" && echo "$RECORDS"
 ```
 
 Read the file before delivery and keep it, every `NOT PROVED` line included, through handoff or publication.
