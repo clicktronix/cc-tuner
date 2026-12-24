@@ -23,7 +23,7 @@ github=$(sed -n 's/.*`\(gh pr comment <pr> --body-file [^`]*\)`.*/\1/p' "$FLOW_P
 cmp "$VERIFY_FILE" "$work/github-body"
 
 glab() {
-  [ "$*" = 'api --hostname gitlab.example --method POST projects/7/merge_requests/2/notes --input -' ] || return 2
+  [ "$*" = 'api --hostname gitlab.example --method POST projects/7/merge_requests/2/notes --header Content-Type: application/json --input -' ] || return 2
   jq -jr '.body' > "$work/gitlab-body"
 }
 export GITLAB_PROJECT_ID=7 DELIVERY_HOST=gitlab.example

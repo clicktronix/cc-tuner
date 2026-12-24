@@ -15,11 +15,11 @@ Pass `--repo "$GITLAB_REPO"` to every `glab mr` command, and `--hostname "$DELIV
 to every `glab api` command, also in a command you hand over. Below, **the MR** is what
 `glab api "projects/$GITLAB_PROJECT_ID/merge_requests/<iid>" --hostname "$DELIVERY_HOST"` returns.
 
-**Records** are MR notes. Publish the verifier's file:
+**Records** are MR notes. Publish the verifier's file. glab sets no content type for `--input`:
 
 ```bash
 jq -Rs '{body: .}' < "$VERIFY_FILE" | glab api --hostname "$DELIVERY_HOST" --method POST \
-  "projects/$GITLAB_PROJECT_ID/merge_requests/<iid>/notes" --input -
+  "projects/$GITLAB_PROJECT_ID/merge_requests/<iid>/notes" --header 'Content-Type: application/json' --input -
 ```
 
 Publish any other record from a file. `--resolvable=false` keeps the note from opening a thread that can block the
