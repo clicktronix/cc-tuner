@@ -373,7 +373,7 @@ cur != "" && $0 !~ /^[ \t]*(Owned paths|Deciding check|Delivers|Blocked[ \t]+by)
 # Any other box is a near miss like the headings above (another list marker, `- []`, `- [ x ]`, `- [~]`):
 # skipped, it would read a slice with open boxes as done. A ticked one outside every slice hides no
 # open work.
-/^[ \t]*(-|[*+]|[0-9]+[.)])[ \t]+\[([ \txX]*|[^]]?[^]]?)\]([ \t]|$)/ {
+/^[ \t]*(-|[*+]|[0-9]+[.)])[ \t]+\[([ \txX]*|[^]A-Za-z0-9]?)\]([ \t]|$)/ {
   if (cur == "" && $0 ~ /\[[xX]\]/) next
   err[++e] = "line " NR ": \"" trim($0) "\" is not read as a criterion; write criteria as \"- [ ] ...\""
   next

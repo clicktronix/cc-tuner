@@ -844,6 +844,14 @@ for box in '- []' '- [ x ]' '- [xx]' '-  [  ]' '- [~]' '- [-]' '- [/]'; do
   check "odd-box-rc1 ($box)"     "rc=1"                          "$OUT"
 done
 
+# A label in brackets is a note, not a box.
+for label in '[P1]' '[1]' '[ui]'; do
+  P="$(plan label "$SLICE_ONE"'
+- '"$label"' a note
+')"
+  check "bracket-label-is-no-box ($label)" "rc=0" "$(lint check "$P")"
+done
+
 # --- a template left unfilled is not a plan ---------------------------------------------------
 # A title, field or criterion that is wholly <...> is the template's text, and it would reach /run as work.
 for repl in \
