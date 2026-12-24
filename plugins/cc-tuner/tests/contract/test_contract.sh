@@ -120,8 +120,8 @@ need "run-codex-required-review"    '--required' "$DELIVERY"
 # Sentence matching used to grade task recovery, review routing, deferral and publication order.
 # Rephrasing those instructions broke the tests without changing those decisions; retaining the
 # expected sentence in a contradictory paragraph would pass. Do not repair that by pinning the new
-# wording. Semantic review covers instruction changes; model-eval provenance is tracked separately
-# in EVALUATED_SHA. tests/flow exercises the helpers, not the model's choice to invoke them.
+# wording. Semantic review covers instruction changes; tests/eval/README.md records what models were
+# observed to do. tests/flow exercises the helpers, not the model's choice to invoke them.
 need "spec-writes-the-plan"         'plan-path.sh" create' "$SPEC"
 need "spec-validates-the-plan"      'plan-lint.sh" check' "$SPEC"
 need "spec-lints-the-design-record" 'spec-lint.py" design' "$SPEC"

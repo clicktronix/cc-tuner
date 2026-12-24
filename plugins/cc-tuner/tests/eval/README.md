@@ -26,18 +26,15 @@ it costs tokens, and it runs by hand.
 | 7 — proportional release validation | `c69fd80` | **partial**: run 7 is the grandfathered frozen end-to-end smoke; the positive `deep-review` route remains to be observed |
 | 6 — this file | `c69fd80` evidence | run 7 record |
 
-The table records what was actually observed; the branch plan defines completion. `EVALUATED_SHA`
-proves which production surface the latest frozen run exercised, not that every retained observation
-was repeated there.
+The table records what was actually observed, against the commit it names; the branch plan defines
+completion. The skills have changed since the last run.
 
-One check holds what used to be prose: `tests/run.sh` refuses an `accepted` ADR while the shipped tree
-has moved past `EVALUATED_SHA`. Scenario results keep their measured-against provenance but no longer
+`EVALUATED_SHA`, named below, was a file with the last evaluated commit (`ba7e1ee`) and a check in
+`tests/run.sh` that kept the ADR from saying `accepted`. Both are gone: every edit moved the surface, so the
+check never decided anything. Scenario results keep their measured-against provenance but no longer
 force a new paid sample after every skill edit. Twice the record claimed the
 evaluated artifact was the shipped one while a later commit had already moved it; the third time it
-was made true by running again rather than by arguing which tier covered the difference — and then
-made **checkable**: `EVALUATED_SHA` in this directory names the evaluated commit, and `tests/run.sh`
-refuses to let the ADR say "accepted" while the production surface has moved past it. Editing a skill
-stays allowed; claiming the eval saw it does not. Run 2's statuses were corrected twice after review before run 3 started;
+was made true by running again rather than by arguing which tier covered the difference. Run 2's statuses were corrected twice after review before run 3 started;
 they stand below unchanged, because a superseded result is evidence about the method and deleting it
 would leave only the flattering half.
 
