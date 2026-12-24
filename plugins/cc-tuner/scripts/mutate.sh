@@ -50,7 +50,7 @@ Prints one ledger line (paste it, do not retype it) and the tail of each log it 
   MUTATION   exit 2   the mutation command failed or left the file byte-identical
   SYNTAX     exit 2   the mutant does not parse, or no syntax check is known for this file
   NOTRUN     exit 2   the mutant run was killed from outside (HUP, INT, KILL or TERM)
-  NOTPROVED  exit 2   the test is red on the restored file too, so something else is breaking it
+  NOTPROVED  exit 2   the test is red on the restored file too, or the file was replaced during the mutant run
   UNEXPECTED exit 2   the mutant broke the test, but not with the text --expect named
 
 KILLED claims exactly: green, red with the mutant, green again. Any other failing status of the mutant
@@ -73,6 +73,7 @@ USAGE
 
 RUN_DIR=""       # this run's logs and bytecode caches
 BACKUP=""        # the original, outside the working tree
+EDITED=""        # set when the file was replaced while the mutant was in it
 BACKUP_LIVE=""   # set while the working file may differ from the original
 MUTANT=""        # the mutant's hash: anything else in the file at restore time was saved during the run
 TEST_PID=""
@@ -212,6 +213,7 @@ restore() {
       kept="$(mktemp "$BACKUP.edited.XXXXXX" 2>/dev/null)" && cp "$FILE" "$kept" 2>/dev/null \
         || restore_failed "NOT RESTORED (the file changed during the run and no copy of it can be kept)"
       printf 'mutate: %s changed while the mutant was in it; that version is kept at %s\n' "$FILE" "$kept" >&2
+      EDITED=1
     fi
   fi
   tmp="$(mktemp "$TARGET_DIR/.mutate.restore.XXXXXX" 2>/dev/null)" \
@@ -287,6 +289,10 @@ fi
 run_test mutant
 rc=$?
 restore
+if [ -n "$EDITED" ]; then
+  printf 'NOTPROVED  %s  rc=%s  the file was replaced while the mutant test ran, so the result says nothing about the mutant  %s\n' "$FILE" "$rc" "$MUT_CMD"
+  exit 2
+fi
 
 if [ "$rc" -eq 0 ]; then
   rm -rf "$RUN_DIR" 2>/dev/null

@@ -469,6 +469,8 @@ OBEFORE="$(shasum -a 256 "$O/calc.py" | cut -d' ' -f1)"
 OUT="$(run "$O/calc.py" "! grep -q 'n < -1' $O/calc.py || printf '# saved during the run\\n' >> $O/calc.py; bash $O/check.sh" "$MUTATE_GUARD")"
 KEPT="$(printf '%s\n' "$OUT" | sed -n 's/.*that version is kept at //p')"
 check  "edit-during-mutant-is-reported" "changed while the mutant was in it" "$OUT"
+check  "edit-during-mutant-is-not-graded" "NOTPROVED" "$OUT"
+absent "edit-during-mutant-is-no-kill"  "KILLED" "$OUT"
 check  "edit-during-mutant-is-kept"     "# saved during the run" "$(cat "$KEPT" 2>/dev/null)"
 equals "edit-during-mutant-restores-the-original" "$OBEFORE" "$(shasum -a 256 "$O/calc.py" | cut -d' ' -f1)"
 
