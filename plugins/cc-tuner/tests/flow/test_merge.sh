@@ -69,10 +69,12 @@ D="$(cd "$(dirname "$0")" && pwd)"
 printf '%s\n' "$*" >> "$D/calls"
 serve() { [ -f "$D/$1" ] || exit 1; cat "$D/$1"; }
 case "$1 $2" in
-  "api user")  serve user ;;
+  "api user")
+    [ ! -f "$D/user-err" ] || { cat "$D/user-err" >&2; exit 1; }
+    serve user ;;
   "api repos/"*)
     case "$*" in *--paginate*) ;; *) exit 1 ;; esac
-    [ ! -f "$D/api-fail" ] || exit 1
+    [ ! -f "$D/api-fail" ] || { cat "$D/api-fail" >&2; exit 1; }
     serve api-files ;;
   "pr view")
     [ ! -f "$D/pr-err" ] || { cat "$D/pr-err" >&2; exit 1; }
@@ -80,9 +82,11 @@ case "$1 $2" in
     # merge.sh is busy consulting CI and the companion.
     n=0; [ ! -f "$D/pr-view-count" ] || n="$(cat "$D/pr-view-count")"; n=$((n + 1)); printf '%s\n' "$n" > "$D/pr-view-count"
     [ "$n" -le 1 ] || [ ! -f "$D/on-reread" ] || sh "$D/on-reread"
+    [ "$n" -le 1 ] || [ ! -f "$D/reread-err" ] || { cat "$D/reread-err" >&2; exit 1; }
     if [ "$n" -gt 2 ] && [ -f "$D/pr.json.3" ]; then serve pr.json.3
     elif [ "$n" -gt 1 ] && [ -f "$D/pr.json.2" ]; then serve pr.json.2; else serve pr.json; fi ;;
   "pr checks")
+    [ ! -f "$D/checks-err" ] || { cat "$D/checks-err" >&2; exit 1; }
     # Real `gh pr checks` exits 1 and reports on stderr when there is nothing to report; it never
     # returns an empty array. A stub that returns [] tests a CLI that does not exist -- the behaviour
     # the deleted runctl.sh had already learned and documented.
@@ -585,7 +589,7 @@ ARCHIVED_FILES='[{"path":"docs/ARCHIVE/task-plans/2026-01-01-retry.md"},{"path":
 D="$(world "$ARCHIVED_FILES" '[]' '[]')"
 OUT="$(run_without_thread "$D" 42 squash "$SHA")"
 check  "no-plan-no-intent-refused"      "carries no plan file and no review was named" "$OUT"
-check  "no-plan-no-intent-names-the-checked-way-first" "or --review none:<who judged the candidate>" "${OUT%%--unmanaged*}"
+check  "no-plan-no-intent-names-the-checked-way-first" "or --review none:<reason>" "${OUT%%--unmanaged*}"
 check  "no-plan-no-intent-says-what-unmanaged-skips" "--unmanaged skips them all"         "$OUT"
 check  "no-plan-no-intent-rc1"          "rc=1"                                         "$OUT"
 absent "no-plan-no-intent-no-merge"     "MERGED"                                       "$OUT"
@@ -839,6 +843,45 @@ check "unreadable-file-list-refused" "refusing rather than guessing" "$(run "$D"
 
 D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"; rm -f "$D/user"
 check "unknown-identity-refused" "rc=1" "$(run "$D" 42 squash "$SHA")"
+
+# Every forge call that fails says why.
+for failed in "user-err:cannot identify the authenticated GitHub account" "api-fail:cannot read the file list" \
+  "checks-err:cannot read required CI checks" "reread-err:cannot re-read pull request"; do
+  D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"; printf 'HTTP 403: rate limit exceeded\nmore\n' > "$D/${failed%%:*}"
+  OUT="$(run "$D" 42 squash "$SHA")"
+  check  "${failed%%:*}-is-refused"      "${failed#*:}"                          "$OUT"
+  check  "${failed%%:*}-carries-gh-error" "(gh said: HTTP 403: rate limit exceeded)" "$OUT"
+  absent "${failed%%:*}-no-merge"        "MERGED"                                "$OUT"
+done
+
+# A finished pull request is named as one, before the target or the records are judged.
+for state in MERGED CLOSED; do
+  D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
+  jq -c --arg s "$state" '.state = $s' "$D/pr.json" > "$D/pr.state" && mv "$D/pr.state" "$D/pr.json"
+  for mode in "" --check-only; do
+    OUT="$(run "$D" $mode 42 squash "$SHA")"
+    check  "$state-is-named [$mode]" "42 is already $(printf '%s' "$state" | tr 'A-Z' 'a-z')" "$OUT"
+    check  "$state-rc1 [$mode]"      "rc=1"        "$OUT"
+    absent "$state-no-merge [$mode]" "MERGED pr merge" "$OUT"
+    absent "$state-no-would-merge [$mode]" "would merge" "$OUT"
+  done
+done
+
+# The head moves, or a person asks for changes, while the checks run: the read before the merge sees it.
+for mode in "" --check-only; do
+  D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
+  jq -c --arg h "$OTHER_SHA" '.headRefOid = $h' "$D/pr.json" > "$D/pr.json.2"
+  OUT="$(run "$D" $mode 42 squash "$SHA")"
+  check  "head-moved-during-check-refused [$mode]" "head $SHA -> $OTHER_SHA" "$OUT"
+  absent "head-moved-during-check-no-merge [$mode]" "MERGED" "$OUT"
+  absent "head-moved-during-check-no-would-merge [$mode]" "would merge" "$OUT"
+  D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
+  jq -c '.reviews += [{author:{login:"colleague"}, authorAssociation:"MEMBER", state:"CHANGES_REQUESTED", submittedAt:"2026-03-03T00:00:00Z", body:"wait"}]' "$D/pr.json" > "$D/pr.json.2"
+  OUT="$(run "$D" $mode 42 squash "$SHA")"
+  check  "late-change-request-refused [$mode]" "colleague requested changes" "$OUT"
+  absent "late-change-request-no-merge [$mode]" "MERGED" "$OUT"
+  absent "late-change-request-no-would-merge [$mode]" "would merge" "$OUT"
+done
 
 # --- the candidate or the target is not in this clone ----------------------------------------------
 # Without the candidate's commit the ancestry test fails, and it used to report "the target advanced".

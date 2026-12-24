@@ -40,7 +40,7 @@ while :; do
       case "$2" in
         codex)      REVIEW_MODE=codex ;;
         none:?*)    REVIEW_MODE=none; REVIEW_REASON="${2#none:}" ;;
-        none|none:) die "--review none needs a reason: --review 'none:<who decided, and why>'" ;;
+        none|none:) die "--review none needs a reason: --review 'none:<reason>'" ;;
         *)          die "unknown --review mode '$2' (expected codex or none:<reason>)" ;;
       esac
       REVIEW_GIVEN=1
@@ -87,10 +87,16 @@ case "$PR" in ''|*[!0-9]*) die "pass a pull request number or URL for $REPOSITOR
 
 GH_ERR="$(mktemp "${TMPDIR:-/tmp}/cc-tuner-gh.XXXXXX")" || die "cannot create a temporary file"
 trap 'rm -f "$GH_ERR"' EXIT
+gh_said() { printf '(gh said: %s)' "$(grep -m1 . "$GH_ERR" | cut -c1-200)"; }
 
 # A pull request opened from a fork lives in the base repository, not in the one this remote pushes to.
-PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json headRefOid,baseRefName,isDraft,reviews,comments 2>"$GH_ERR")" \
-  || die "cannot resolve pull request '$PR' in $REPOSITORY, the repository remote '$REMOTE' pushes to (gh said: $(grep -m1 . "$GH_ERR" | cut -c1-200)). A pull request opened from a fork lives in the base repository, which this script does not deliver to"
+PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json state,headRefOid,baseRefName,isDraft,reviews,comments 2>"$GH_ERR")" \
+  || die "cannot resolve pull request '$PR' in $REPOSITORY, the repository remote '$REMOTE' pushes to $(gh_said). A pull request opened from a fork lives in the base repository, which this script does not deliver to"
+
+case "$(printf '%s' "$PRJSON" | jq -r '.state // ""')" in
+  MERGED) die "$PR is already merged: nothing to merge. Do not integrate or review again; finish delivery from the merged state" ;;
+  CLOSED) die "$PR is already closed without a merge. Ask the user before reopening it" ;;
+esac
 
 HEAD_SHA="$(printf '%s' "$PRJSON" | jq -r '.headRefOid // empty')"
 [ -n "$HEAD_SHA" ] || die "pull request $PR reports no head commit"
@@ -106,8 +112,8 @@ BASE_REF="$(printf '%s' "$PRJSON" | jq -r '.baseRefName // empty')"
 
 # `gh pr view --json files` stops at 100 files; the paginated REST list does not.
 PLAN_PATTERN="$(bash "$SCRIPT_DIR/plan-path.sh" pattern)" || die "cannot read the plan-path contract"
-FILES="$("$GH" api "repos/$PROJECT/pulls/$PR/files" --hostname "$FORGE_HOST" --paginate --jq '.[].filename' 2>/dev/null)" \
-  || die "cannot read the file list of $PR — refusing rather than guessing whether it is a cc-tuner run"
+FILES="$("$GH" api "repos/$PROJECT/pulls/$PR/files" --hostname "$FORGE_HOST" --paginate --jq '.[].filename' 2>"$GH_ERR")" \
+  || die "cannot read the file list of $PR — refusing rather than guessing whether it is a cc-tuner run $(gh_said)"
 HAS_PLAN=no
 if printf '%s\n' "$FILES" | grep -Eq "$PLAN_PATTERN"; then
   HAS_PLAN=yes
@@ -127,7 +133,7 @@ if [ -n "$UNMANAGED" ]; then
   exec "$GH" pr merge "$PR" --repo "$REPOSITORY" --"$STRATEGY" --match-head-commit "$HEAD_SHA"
 fi
 if [ "$HAS_PLAN" = no ] && [ -z "$REVIEW_THREAD" ] && [ -z "$REVIEW_GIVEN" ]; then
-  die "$PR carries no plan file and no review was named. Pass its review thread, or --review none:<who judged the candidate> when no Codex review runs: every other check still applies. --unmanaged skips them all and is only for a merge the user asked to do unchecked."
+  die "$PR carries no plan file and no review was named. Pass its review thread, or --review none:<reason> when no Codex review runs: every other check still applies. --unmanaged skips them all and is only for a merge the user asked to do unchecked."
 fi
 
 # --match-head-commit pins the head, not the target: with the target advanced past the candidate,
@@ -150,9 +156,9 @@ git -C "$MERGE_ROOT" merge-base --is-ancestor "$TARGET_TIP" "$SHA" 2>/dev/null \
 # Required review. codex: cc-codex-triage's own exact-candidate state, checked in this worktree.
 # none: a recorded decision, printed so the log says who waived what.
 if [ "$REVIEW_MODE" = codex ]; then
-  CODEX_ROW="$(bash "$SCRIPT_DIR/setup/plugin-here.sh" 'cc-codex-triage@cc-codex-triage' "$MERGE_ROOT" 2>/dev/null)" \
+  CODEX_ROOT="$(bash "$SCRIPT_DIR/setup/companion.sh" root 'cc-codex-triage@cc-codex-triage' "$MERGE_ROOT" 2>/dev/null)" \
     || die "cannot resolve the enabled cc-codex-triage installation for this worktree (a spec without Codex review declares review: none:<reason>)"
-  CODEX_CHECK="${CODEX_ROW%%$TAB*}/scripts/review-state.sh"
+  CODEX_CHECK="$CODEX_ROOT/scripts/review-state.sh"
   [ -f "$CODEX_CHECK" ] || die "the enabled cc-codex-triage has no review-state.sh checker"
   [ -n "$REVIEW_THREAD" ] \
     || die "a Codex-reviewed merge requires the same review-thread passed to cc-codex-triage"
@@ -178,7 +184,7 @@ else
   printf 'cc-tuner merge: no Codex review for this candidate: %s\n' "$REVIEW_REASON" >&2
 fi
 
-ME="$("$GH" api user --hostname "$FORGE_HOST" --jq .login 2>/dev/null)" || die "cannot identify the authenticated GitHub account"
+ME="$("$GH" api user --hostname "$FORGE_HOST" --jq .login 2>"$GH_ERR")" || die "cannot identify the authenticated GitHub account $(gh_said)"
 
 # Every cc-tuner record on the pull request counts only when the authenticated account wrote it: on
 # a public repository anyone can comment, and a marker from someone else is not this run's evidence.
@@ -190,12 +196,16 @@ TRUSTED="$(printf '%s' "$PRJSON" | jq -c --arg me "$ME" '
 # A person who asked for changes is asked again, whatever the records say: the latest review of each other
 # account that approves, requests changes or is dismissed is that account's standing. Only people with a
 # stake in the repository count; a stranger's review is not evidence, as above.
-OBJECTIONS="$(printf '%s' "$PRJSON" | jq -r --arg me "$ME" '
-  [ .reviews[]? | select((.author.login // "") != $me and ((.authorAssociation // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) and ((.state // "") | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))) ]
-  | group_by(.author.login) | map(sort_by(.submittedAt // "") | last | select(.state == "CHANGES_REQUESTED") | .author.login) | join(", ")')" \
-  || die "cannot read the reviews on $PR"
-[ -z "$OBJECTIONS" ] \
-  || die "$OBJECTIONS requested changes on $PR. Answer the review and ask for another one, or have the user dismiss it on GitHub"
+refuse_objections() { # refuse_objections <pr-json>
+  local who
+  who="$(printf '%s' "$1" | jq -r --arg me "$ME" '
+    [ .reviews[]? | select((.author.login // "") != $me and ((.authorAssociation // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) and ((.state // "") | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))) ]
+    | group_by(.author.login) | map(sort_by(.submittedAt // "") | last | select(.state == "CHANGES_REQUESTED") | .author.login) | join(", ")')" \
+    || die "cannot read the reviews on $PR"
+  [ -z "$who" ] \
+    || die "$who requested changes on $PR. Answer the review and ask for another one, or have the user dismiss it on GitHub"
+}
+refuse_objections "$PRJSON"
 
 # The decision is the latest record about the head, from the review stream or a comment: a verdict,
 # or under --review none a user's decision to merge without an approval (the review cap reached, the
@@ -259,7 +269,7 @@ if ! CHECKS="$("$GH" pr checks "$PR" --repo "$REPOSITORY" $CI_SELECT --json name
     NONE_REPORTED=1
     CHECKS='[]'
   else
-    die "cannot read $CI_LABEL CI checks for $HEAD_SHA"
+    die "cannot read $CI_LABEL CI checks for $HEAD_SHA $(gh_said)"
   fi
 fi
 TOTAL="$(printf '%s' "$CHECKS" | jq -r 'length // 0')"
@@ -295,8 +305,8 @@ fi
 # Movement during the checks above. Only --match-head-commit is atomic, and only for the head.
 CHECKED_TIP="$TARGET_TIP"
 reread() {
-  CURRENT_PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json headRefOid,mergeStateStatus,reviewDecision 2>/dev/null)" \
-    || die "cannot re-read pull request '$PR' after the checks"
+  CURRENT_PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json headRefOid,mergeStateStatus,reviewDecision,reviews 2>"$GH_ERR")" \
+    || die "cannot re-read pull request '$PR' after the checks $(gh_said)"
   MERGE_STATE="$(printf '%s' "$CURRENT_PRJSON" | jq -r '.mergeStateStatus // ""')"
 }
 reread
@@ -309,6 +319,7 @@ fetch_target_tip
 CURRENT_HEAD="$(printf '%s' "$CURRENT_PRJSON" | jq -r '.headRefOid // empty')"
 [ "$CURRENT_HEAD" = "$HEAD_SHA" ] && [ "$TARGET_TIP" = "$CHECKED_TIP" ] \
   || die "PR head or target changed while merge readiness was checked (head ${HEAD_SHA} -> ${CURRENT_HEAD:-?}, target ${CHECKED_TIP} -> ${TARGET_TIP}); re-run against the current state"
+refuse_objections "$CURRENT_PRJSON"
 
 # GitHub decides the real merge, and a bypass actor may merge what it blocks. The preflight is what
 # other repositories of a shared task rely on, so it reports a block instead of "all check out".
