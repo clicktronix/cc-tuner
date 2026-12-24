@@ -43,7 +43,8 @@ here, with the report.
 - host: the first field of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/host.sh" --delivery`, passed to the
   [preflight](../run/references/hosts.md). When it answers `missing` for a delivery block, leave the PR's files
   alone: check the CLI login and follow the plugin's route for that host with the destination `host.sh` printed;
-- target: the PR's base; strategy: the one the repository allows, asked once when it allows several;
+- target: the PR's base; strategy: the one the repository allows; of several, the one its merged PRs used. Ask only when
+  they do not show one;
 - acceptance: the PR description and its issue. Write the list to a file, pass it wherever a step names the spec,
   and show it with the first report; ask when there is none;
 - review: `none:no spec`, so you judge the candidate after step 2. Required Codex review needs a spec
