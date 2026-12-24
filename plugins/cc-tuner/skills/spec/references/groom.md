@@ -11,7 +11,7 @@ and under `other` unless `docs/agents/issue-tracker.md` describes comments.
 
 The route through `/spec`: read (section 1) → interview (section 3) → tag the acceptance criteria
 (section 4) → the blind-spots pass (section 5) over what was gathered → one record on the issue.
-Skip section 2, the design task list, Prototype, Design and everything after the blind-spots pass.
+Skip section 2, Prototype, Design and everything after the blind-spots pass.
 Write nothing but that record: research findings go into its Sources, and a term or ADR that
 `domain-modeling` settles into its Decisions, for the later `/spec` to write on its branch.
 

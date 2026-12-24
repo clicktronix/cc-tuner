@@ -55,7 +55,7 @@ glab api "projects/$GITLAB_PROJECT_ID/merge_requests/<iid>/notes?sort=asc&order_
 4. **DoD.** Publish it as an MR note.
 5. **Approvals and objections.** Both are a person's decision, under `--auto` too, and no note of yours stands in:
    - `glab api "projects/$GITLAB_PROJECT_ID/merge_requests/<iid>/approvals" --hostname "$DELIVERY_HOST"` must show
-     `approved` true or `approvals_left` 0. Otherwise ask a human to approve in GitLab.
+     `approved` true or `approvals_left` 0. Otherwise ask for an approval in GitLab.
    - `glab api "projects/$GITLAB_PROJECT_ID/merge_requests/<iid>/reviewers" --hostname "$DELIVERY_HOST"` must show no
      reviewer with `state` `requested_changes`. Otherwise answer the review and ask that reviewer for another one.
 6. **CI.** Run `glab mr update <iid> --ready --repo "$GITLAB_REPO"` on a draft and wait for the pipeline that starts.
@@ -75,7 +75,7 @@ glab api "projects/$GITLAB_PROJECT_ID/merge_requests/<iid>/notes?sort=asc&order_
    - run `glab api --method PUT "projects/$GITLAB_PROJECT_ID/merge_requests/<iid>" --hostname "$DELIVERY_HOST" -F squash=<true for squash, false for merge>`;
    - read the MR again: a `squash` other than the value sent is a stop, under `--check-only` too.
 8. **Merge, pinned.** Re-read the MR's `squash`, approvals, reviewers and pipeline with the shared gate's list. Under
-   delivery's **Merge authorization**, run this, with `--squash` for `merge: squash`:
+   delivery's **Allowed writes**, run this, with `--squash` for `merge: squash`:
 
    ```bash
    glab mr merge <iid> --sha <head> --auto-merge=false --yes --repo "$GITLAB_REPO"

@@ -2,6 +2,8 @@
 
 **Goal:** <what becomes true>
 **Issue:** #N | <URL or issue file path> | none
+**Baseline:** <current failure or missing behavior with evidence>
+**Scope:** <owned modules and consumers>; out of scope: <boundaries>
 **Architecture:** <ownership, data/control flow, and rejected alternatives>
 
 ## Domain model and design
@@ -11,13 +13,6 @@ ADR: <path>[, <path>...] | none — <reason>
 Prototype: prototype/<name> | visual: <path>.html | not needed — <reason>
 Seams: <where the acceptance tests drive the change, in codebase-design terms>
 Modules: <modules added or whose interface moves, with their seam> | unchanged — <reason>
-
-## Definition of Ready
-- [x] Problem/baseline: <current failure or missing behavior with evidence>
-- [x] Scope: <owned modules and consumers>; out of scope: <boundaries>
-- [x] Acceptance: every criterion below has a deciding check
-- [x] Test plan: commands, expected first failure, environment, and data are explicit
-- [x] Delivery: each repository's branch, target, host, tracker, and CI source are explicit
 
 ## Acceptance criteria
 - [ ] [machine] <criterion> — checked by: <exact command or MCP step>
@@ -32,13 +27,11 @@ Modules: <modules added or whose interface moves, with their seam> | unchanged �
 
 ## Definition of Done
 Recorded before merge where the host keeps records (PR comment, MR note, git note), not ticked here (it would move the reviewed SHA).
+The verdict, the head, CI and the verification are checked at the merge.
 - Regression check was observed failing for the expected reason before the fix
-- `target_test`, `full_test`, static/build, runtime, and acceptance checks passed as specified; verify's
-  record is published where the route puts records
 - Complete diff and formatter/autofix output were read; no unexplained files remain
-- One advisory route ran (with at most one escalation to deep-review); valid findings were addressed
-  or concretely refuted; the required review `review:` names approved the exact candidate SHA
-- The head of the PR, MR or, with no remote, the branch equals the reviewed SHA, and CI is green on that SHA under the mode `ci:` declares
+- Every review finding was fixed or concretely refuted
+- <what else this task needs, or remove the line>
 
 ## Completion and reconciliation
 Reported after merge, not committed.

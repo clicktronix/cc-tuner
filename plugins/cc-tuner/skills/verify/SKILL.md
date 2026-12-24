@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Decides what would actually prove a change works, runs it, and records what was observed. Use when /cc-tuner:run reaches verification before a candidate goes to review, or on its own when asked to verify that a change actually works.
+description: Decides what would actually prove a change works, runs it, and records what was observed. Use when /cc-tuner:run or /cc-tuner:delivery needs a verified candidate, or on its own when asked to verify that a change actually works.
 allowed-tools: Bash, Read, Glob, Grep, mcp__chrome-devtools
 ---
 
@@ -10,7 +10,7 @@ allowed-tools: Bash, Read, Glob, Grep, mcp__chrome-devtools
 
 Prove the agreed outcome with evidence that directly tests each acceptance criterion. Select checks
 from the behaviour and repository capabilities, not file extensions. Existing tests can prove a
-criterion when they exercise it; a green suite alone does not establish unrelated behaviour.
+criterion when they exercise it.
 
 ## 1. Read what has to be true
 
@@ -40,7 +40,7 @@ Look before inventing. In order:
   Playwright, `curl`, a CLI entry point, a REPL.
 
 Name what you found and what you did not. "No browser tooling is available here" is a finding that
-changes the plan; pretending otherwise produces a verification nobody ran.
+changes the plan.
 
 ## 3. Choose the proof, per behaviour
 
@@ -49,6 +49,14 @@ before running anything: reuse them when the checked code, dependencies, configu
 environment still match. Record the source run/commit and why it covers this candidate. Re-run
 affected checks after relevant changes, missing evidence or uncertainty; honour required fresh runs.
 A new commit alone does not need another identical local build; review and CI bind the final SHA.
+
+### After a later commit
+
+Re-check the criteria the commit affects. When a result changed, publish a new record that lists every criterion,
+since the merge reads only the latest one. Otherwise leave the record and note what you saw, with its SHA, beside the
+DoD evidence, or in the report without a spec.
+
+### The instrument
 
 Choose the instrument for the claim:
 
@@ -72,7 +80,8 @@ result, not a failure to produce one.
 ## 4. Run it and record what was observed
 
 Record, per criterion: the command or the interaction, and **what came back** — the status code, the
-row count, the screenshot, the printed value. Not "works as expected".
+row count, the screenshot, the printed value. Not "works as expected". The record is published: name a secret or a
+personal value, never print it.
 
 Match evidence to the claim: typecheck/lint can prove a typing/formatting criterion, and an approved
 non-code baseline/diff check can prove a documentation edit. They do not prove runtime behaviour.

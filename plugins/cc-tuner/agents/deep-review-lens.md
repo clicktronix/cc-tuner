@@ -15,7 +15,7 @@ repository declares. Judge syntax and APIs against those versions, not against t
 remember. Everything you need is in the brief, in those files, or in the
 checkout at the candidate SHA.
 
-Read before judging: the spec's acceptance, scope, DoR, test plan and DoD, or the acceptance list when there is no spec; the rule files the brief
+Read before judging: the spec's acceptance, scope, test plan and DoD, or the acceptance list when there is no spec; the rule files the brief
 names; the diff file in full; the changed code in context with its
 callers, tests, schemas and config, through Read, Grep and Glob. Green CI, a plan checkbox or the
 author's summary is not evidence of correctness.

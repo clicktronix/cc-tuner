@@ -53,19 +53,18 @@ acceptance against the final candidate set before any merge. Give each required 
 spec, the primary spec, companion diffs and SHAs. Record the PR/MR, candidate SHA, thread and CI
 policy per participant on the primary PR/MR, or in the local report for a remote-less task.
 
-Apply [hosts.md](hosts.md) in every checkout at startup and delivery. A missing credential or route
-keeps that participant's publication pending; independent local slices and combined verification
-can proceed. A participant whose commit or publication belongs to a person follows the local
+Apply [hosts.md](hosts.md) in every checkout at startup and delivery. A participant whose commit or publication the
+user keeps follows the local
 handoff in `/run`. Preserve the full candidate set for the eventual coordinated delivery.
 
 Before merging any participant, run the preflight in every candidate's checkout, using its own PR,
 SHA, strategy, CI mode and review thread: `merge.sh --check-only` for a GitHub candidate, every route step
-up to the merge for the others. All must pass.
+up to the merge for the others. All must pass, except that a
+refusal only a person can lift, such as a merge queue, hands over that merge in its place in the order.
 Every participant carries its own committed plan; one without it is prepared and its candidate
-evidence re-earned. `merge.sh` refuses a PR with neither a plan nor a named review, and refuses
-`--unmanaged` for one that has either — never use `--unmanaged` to deliver a companion.
+evidence re-earned.
 
-Follow `/cc-tuner:delivery`'s **Merge authorization** for every participating repository. When authorized, merge
+Follow `/cc-tuner:delivery`'s **Allowed writes** for every participating repository. When authorized, merge
 in the primary spec's declared order with each repository's checked command (`merge.sh`, or its route).
 Otherwise hand the passing candidates and ordered merge commands to the user; observe merges before
 reconciliation. If a target advances meanwhile, follow delivery's target synchronization, refresh affected

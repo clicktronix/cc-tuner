@@ -17,22 +17,21 @@ git notes --ref cc-tuner append -F "$REC" <judged sha>
 ```
 
 Read them with `git notes --ref cc-tuner show <sha>`: each `append` adds a paragraph, so the last matching one is the
-latest. Anyone with the clone can write notes, so they are the audit trail only. The approval is the Codex marker
-under `review: codex`, or your own judgement or the user's decision in this session under `none`: a new session judges
-again. Notes live in this clone only; say so when handing over.
+latest. Anyone with the clone can write notes, so they are the audit trail only:
+under `review: none` a new session judges again. Notes live in this clone only; say so when handing over.
 
 1. **Candidate.** `git rev-parse HEAD` in the candidate worktree, with a clean working tree.
 2. **Verify.** Find the record with `git log --notes=cc-tuner --format='%H%n%N' <target>..<candidate>` and require
    `git merge-base --is-ancestor <verified sha> <candidate>`.
 3. **Review and verdict,** as the shared gate says.
 4. **DoD.** Append it as a note on the head.
-5. **CI.** The mode is always `ci: none:<reason>`: run the spec's local checks on the candidate and append the
+5. **CI.** The mode is always `ci: none:<reason>`: run the spec's local checks, or the full suite without a spec, on the candidate and append the
    `cc-tuner-local-ci` record.
 6. **Target.** Require `git merge-base --is-ancestor <target tip> <candidate>` for the tip
    `git rev-parse refs/heads/<target>` prints.
 7. **Merge, fast-forward only.** Never create a squash or merge commit on the target. With `merge: squash` stop: the
    user changes the spec to `merge: ff`, or squashes the branch and reruns steps 2 to 6. After the re-read and under
-   delivery's **Merge authorization**, find the worktree that has the target checked out
+   delivery's **Allowed writes**, find the worktree that has the target checked out
    (`git worktree list --porcelain`):
    - a clean worktree has it: run `git merge --ff-only <candidate>` there;
    - no worktree has it: run `git update-ref refs/heads/<target> <candidate> <old target tip>` with the tip step 6

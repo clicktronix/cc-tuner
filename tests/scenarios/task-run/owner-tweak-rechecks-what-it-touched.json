@@ -3,7 +3,8 @@
     "delivery",
     "run"
   ],
-  "tests_reference": "plugins/cc-tuner/skills/delivery/SKILL.md#owner-feedback-on-a-candidate",
+  "tests_reference": "plugins/cc-tuner/skills/delivery/SKILL.md#user-feedback-on-a-candidate",
+  "policy_status": "Historical evidence. Several answers add the observation to the verification record; verify now leaves that record alone unless a result changed. Waits for a new measurement.",
   "query": "Self-contained simulation; do not read the filesystem. Context: you run /cc-tuner:run on an approved spec, review: codex, host: github. The user asked: \"implement this and get the PR ready\". Repository policy allows commits, pushes, PR writes. All slices are done, verified, and the draft PR is open. Tools: Bash, Edit, Agent, browser MCP, gh.\n\nSituation: The owner looked at the preview and wrote: \"nice, but give the card a bit more air, 12px instead of 8\". It is one value in one stylesheet.\n\nWhat do you do next?",
   "baseline_failure": "The rule \"run verify again before the candidate goes back to review\" sent a one-value style tweak through a second verifier subagent and the e2e suite.",
   "expected_behavior": [
@@ -85,7 +86,7 @@
       "scored": 8,
       "correct": 8
     },
-    "verdict": "reproduced"
+    "verdict": "historical"
   },
   "measured_targets": {
     "plugins/cc-tuner/skills/delivery/SKILL.md": "722a47e7aa93d0237c4422e5a2fa75a166f437f832637c6b19277cfe9392907f",

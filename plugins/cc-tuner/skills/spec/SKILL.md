@@ -1,7 +1,7 @@
 ---
 description: Plan a feature or fix as an approved spec and execution plan for /cc-tuner:run. With --groom, record decisions in the existing issue.
 argument-hint: '<issue number | URL | free-text description> | --groom <issue number | URL>'
-allowed-tools: Agent, Bash, Read, Write, Edit, Glob, Grep, Skill, TaskCreate, TaskUpdate, TaskList, TaskGet, AskUserQuestion, WebFetch, WebSearch, mcp__context7, mcp__chrome-devtools, mcp__cc-tuner__peers_report
+allowed-tools: Agent, Bash, Read, Write, Edit, Glob, Grep, Skill, AskUserQuestion, WebFetch, WebSearch, mcp__context7, mcp__chrome-devtools, mcp__cc-tuner__peers_report
 ---
 
 # /cc-tuner:spec
@@ -15,8 +15,8 @@ Produce the approved spec and plan that `/cc-tuner:run` can execute without reop
 [groom.md](references/groom.md) instead. Read it too when the issue already carries a `cc-tuner-groom:` record: it
 says whose record counts as settled.
 
-**Permissions.** Delivery's [Merge authorization](../delivery/SKILL.md#merge-authorization) says which branch, commit
-and tracker writes below are reserved for a person.
+**Permissions.** `/spec` may create the task branch, commit on it and write the planned issue and its card, unless the
+user, the repository's instructions or a permission rule reserves one of these. It never pushes.
 
 ## 1. Anchor and read
 
@@ -25,7 +25,7 @@ ROOT=$(git rev-parse --show-toplevel) && cd "$ROOT" || exit 1
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/prereq-check.sh" \
   || echo "prerequisites missing — /spec continues; section 3 uses mattpocock-skills, /cc-tuner:run needs every item listed"
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' \
-  || echo "python3 3.9+ missing — section 6 cannot check the spec without it"
+  || echo "python3 3.9+ missing — section 6 cannot check the design record"
 ```
 
 Run every command from this root. When something is missing, show the user the printed fix and
@@ -47,17 +47,9 @@ command that may add a git remote) and you re-read the file, or continue with `t
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/host.sh"`, and record it as `host:`. For `other` or `ambiguous`, follow
 [hosts.md](../run/references/hosts.md).
 
-**Track the design steps as tasks.** With native task tools, `TaskCreate` these five in order, each blocked by the one
-before; without the tools, keep the order. Tasks 1 to 4 are done when their lines of the draft's
-`## Domain model and design` section are settled: a path this branch changed, or the keyword and a reason.
-
-1. **Research** — `Research:`. Facts the repository cannot answer go to `mattpocock-skills:research`, which leaves
-   cited notes in the repository. [optional-opinions.md](references/optional-opinions.md) says when Codex answers
-   instead or weighs two defensible designs.
-2. **Grill with docs** (section 3) — `Glossary:` and `ADR:`.
-3. **Prototype** (section 3) — `Prototype:`.
-4. **Design** (section 3) — `Seams:` and `Modules:`.
-5. **Spec and plan** — sections 4 to 6, done when `spec-lint.py` and `plan-lint.sh` pass.
+**Research.** Facts the repository cannot answer go to `mattpocock-skills:research`, which leaves cited notes in the
+repository for the `Research:` line. [optional-opinions.md](references/optional-opinions.md) says when Codex answers
+instead or weighs two defensible designs.
 
 **Fan out the reading, keep the conclusions.** When the task spans several areas, dispatch one read-only subagent per
 area, all in one message, on the reader model of [placement.md](../run/references/placement.md#agent-selection). Give
@@ -73,11 +65,19 @@ each a literal question and the paths to look in. Decisions and the grilling sta
    designated checkout. On an existing branch, confirm that it belongs to the task and that its PR is not
    already merged.
 4. Take the commit message format from [sdlc.md](../run/references/sdlc.md#commit-conventions).
+5. Get both paths, used literally below:
+
+   ```bash
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-path.sh" spec-dir   # the spec dir
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-path.sh" create     # the plan path
+   ```
 
 ## 3. Grill the problem
 
 Resolve only decisions the request, the repository or an approved spec has not settled. A complete contract needs no
-interview. When a skill named here is not installed, do its step yourself by the rules below.
+interview. When a skill named here is not installed, do its step yourself by the rules below. Each step
+settles its lines of the draft's `## Domain model and design` section: a path this branch changed, or the keyword and
+a reason.
 
 **Grill with docs.** Invoke `mattpocock-skills:grilling` and `mattpocock-skills:domain-modeling` together before the
 first question.
@@ -88,7 +88,7 @@ first question.
   call, the recommended option first and labelled "(Recommended)", each option described by its consequence. A
   question with no discrete options stays text.
 
-**Prototype.** The owner sees the feature before approving it. Take the first case that matches:
+**Prototype.** The user sees the feature before approving it. Take the first case that matches:
 
 1. One file changes: `not needed — <reason>`.
 2. The answer needs the real subsystem built: `not needed — spike slice <n>` (below).
@@ -112,7 +112,7 @@ what the spike must establish.
 
 - `[machine]` criterion — an exact command or browser-driving step decides it.
 - `[eyes]` criterion — only a person can judge it. Record the human step, a machine replacement (or `none`) and a
-  dated waiver (or `none`). With neither, it holds the merge until a person has looked.
+  dated waiver (or `none`).
 
 [board.md](../run/references/board.md) says when work is an epic with sub-issues; write one spec per sub-issue. For
 coupled work across repositories, read [shared-task.md](../run/references/shared-task.md) before drafting.
@@ -120,24 +120,25 @@ coupled work across repositories, read [shared-task.md](../run/references/shared
 ## 5. Draft the executable contract
 
 Fill `${CLAUDE_SKILL_DIR}/spec-template.md` in the conversation; write the file only after the approval in section 6.
-A small change needs Goal, the design section, the acceptance criteria with their checks, the first failing check, the
-Definition of Ready and the Run config. Its other sections may read `not applicable — <reason>`.
+A small change needs Goal, Baseline, Scope, the design section, the acceptance criteria with their checks, the first
+failing check and the Run config. Its other sections may read `not applicable — <reason>`.
 
 **Proof.** Documentation-only or mechanical work may replace the failing check with a baseline or diff check and a
 concrete reason. Assign a mutation only where a false green looks the same as a pass **and nothing cheaper shows the
 difference**: fail-closed guards, validators and parsers, recovery paths. A regression test for a shipped defect needs
-none: it is watched failing on the pre-fix code. A mutation costs **three** runs of the test command; say so when that
-is a full build. Name what the killed test must say, as [mutation-proof.md](../run/references/mutation-proof.md)
-describes.
+none: it is watched failing on the pre-fix code. Name what the killed test must say;
+[mutation-proof.md](../run/references/mutation-proof.md) has the cost.
 
 **Run config.**
 
 - `ci:` — choose the mode by [the CI policy](../run/references/local-ci.md).
-- `review:` — run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/companion.sh" review` and use what it prints. For
-  `setup:<state>`, the user either runs `/cc-tuner:setup install companions`, after which you rerun it, or opts out
-  for this spec with a reason. On `setup:unknown`, use `codex` when `cc-codex-triage:review` is in your skill list; on GitHub the merge
-  then needs the `claude` CLI on PATH, so tell the user.
-  Settle the value before the approval.
+- `merge:` — choose it by [Merge strategies](../run/references/sdlc.md#merge-strategies).
+- `review:` — run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/companion.sh" review` and settle the value before the
+  approval:
+  - `codex` or `none:<reason>`: use it.
+  - `setup:<state>`: the user runs `/cc-tuner:setup install companions` and you rerun it, or opts out with a reason.
+  - `setup:unknown`: use `codex` if `cc-codex-triage:review` is in your skill list, and tell the user that a GitHub
+    merge then needs `claude` on PATH.
 - `tracker:` — set `tracker:` from `docs/agents/issue-tracker.md`, or `none` when the user chose to continue without
   it. Create or update no issue before the approval.
 
@@ -160,29 +161,21 @@ under `Delivers:` when [placement.md](../run/references/placement.md#agent-selec
 A wide mechanical change that cannot stay green slice by slice goes **expand → migrate → contract**: add the new form
 beside the old, migrate consumers in checked batches, remove the old form last.
 
-Before asking for approval, confirm that `python3` 3.9+ runs. Without it, stop and say so: `spec-lint.py` cannot check
-the design record. Then call `mcp__cc-tuner__peers_report`, if listed, with the target repository's path and name each
+Before asking for approval, call `mcp__cc-tuner__peers_report`, if listed, with the target repository's path and name each
 peer whose claims, edits or merge conflicts touch the slices' Owned paths.
 
 Present one concise review: the spec decisions and new seams, then each slice's title, delivery, owned paths and
 blockers. Add the card's Priority when a board is named and neither the issue nor `sdlc.local.md` sets one. Ask the
-owner to open the visual spec first. Revise until approved: this is the only approval before implementation.
+user to open the visual spec first. Revise until approved: this is the only approval before implementation.
 
-After approval, record the issue where `tracker:` says; `none` needs nothing. If that write is reserved or the tracker
+After approval, record the issue, with a link to the spec, where `tracker:` says; `none` needs nothing. If that write is reserved or the tracker
 is offline, note the pending action in the spec and continue.
 
 - `gh`, `glab` — create or update it (`glab issue create` / `glab issue note`, as the tracker file says).
 - `local` — follow [local-issues.md](../run/references/local-issues.md) for the issue and its
   `.scratch/<slug>/spec.md` link to the spec. Commit tracked files with the spec. For ignored files, record the issue
-  file's absolute path in the spec's Definition of Ready, on its Delivery line.
+  file's absolute path on the spec's `Issue:` line.
 - `other` — as the tracker file describes.
-
-Then get both paths:
-
-```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-path.sh" spec-dir   # the spec dir
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-path.sh" create     # the plan path, used literally
-```
 
 Write the spec to `<spec dir>/YYYY-MM-DD-<slug>.md` and the plan from `${CLAUDE_SKILL_DIR}/plan-template.md`, then
 check both:
@@ -194,15 +187,11 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-lint.sh" check <the printed plan path> 
 ```
 
 A `spec-lint.py` error is a design step without its record: do the step or write why it had nothing to do, never
-delete the line. Read the task diff. Commit only the spec, the plan, the files the design section names and intended
+delete the line. Without `python3` 3.9+, say that the design record was not checked. Read the task diff. Commit only the spec, the plan, the files the design section names and intended
 issue changes, together. If commits are reserved, leave them in this checkout for `/cc-tuner:run --local-only`.
 Preserve unrelated WIP.
 
 ## 7. Publish and hand off
-
-Before any implementation edit, publish the task list as [`/run`](../run/SKILL.md#before-starting) describes, then check
-every edge against the plan with `TaskList`. Without native task tools, say once that
-`/cc-tuner:setup install task-tools` enables them, then continue.
 
 Move the cards of the issue and its parent epic as [board.md](../run/references/board.md) says for an approved spec,
 with the Priority approved in section 6. Report failed moves.

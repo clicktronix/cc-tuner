@@ -35,8 +35,7 @@ Any command failure leaves preparation incomplete: do not dispatch or reuse part
 ## Sharding
 
 `shard-diff.sh` owns partition arithmetic. It prints SIZE, MODE and, in sharded mode, numbered SHARD
-records with comma-separated paths; renames list both endpoints. Shard thresholds are not token
-guarantees.
+records with comma-separated paths; renames list both endpoints.
 
 The script checks the filtered packets' budgets and exact combined coverage. Git errors, a tab or
 newline in a filename (a comma too, when sharded), oversized atomic changes, unsatisfied caps or
@@ -44,8 +43,7 @@ changed coverage refuse with empty stdout. Do not treat refusal as single mode. 
 `--files`/`--lines` when context permits, or raise `--max` to the number of shards the candidate
 needs: preparing a partition dispatches nothing, and a total past the lens limit below goes to the
 user before any lens starts. Otherwise report incomplete coverage. Never silently skip a lockfile or
-generated artifact. Binary contents and changed submodule revisions require inspection beyond the
-marker/gitlink.
+generated artifact. Inspect binary files and submodule revisions yourself: the packet shows only a marker.
 
 For each accepted SHARD, pass its paths as separately quoted arguments, including both rename
 endpoints. Do not expand the list with unquoted shell substitution:
@@ -109,21 +107,21 @@ Dispatch all lenses together, however small the diff; when the host has fewer sl
 batches. They never cut their own shards or delegate. A timeout, tool failure, unread artifact or missing lens is
 incomplete coverage, never approval: redispatch that lens once, then report it as `not covered`.
 
-## Verdict
+## Result
 
 Validate every candidate finding against live source at the candidate SHA and the agreed scope.
 Where a command decides a P0–P2 claim (a runtime version, a test that should fail, a query plan),
-run it yourself before the verdict; a lens could only name it. Apply the SDLC rule's scope
-contract: an older dependency defect matters when this task
+run it yourself first; a lens could only name it. Apply the scope contract of `.claude/rules/sdlc.md`, else of
+`${CLAUDE_PLUGIN_ROOT}/assets/sdlc/rule.template.md`: an older dependency defect matters when this task
 exposes it or needs its fix for acceptance. Refute unsupported or independent improvements. Deduplicate
 by root cause and remediation, retaining distinct impacts and evidence across shards.
 
 For each finding report priority, full candidate SHA, path:line and concrete behavior, violated
 contract, impact, smallest systemic fix and verifying check. P0 is immediate security/data-loss/outage;
 P1 blocks required behavior or safe delivery; P2 is a material defect; P3 is non-blocking improvement
-with concrete future cost. Blind spots findings are P3 or questions for the orchestrator, never blockers: a
-gap in what was asked for is a decision for the user, not a defect of the candidate; the orchestrator
-carries them to the user with the summary.
+with concrete future cost. Blind spots findings are P3 or questions, never blockers: a
+gap in what was asked for is a decision for the user, not a defect of the candidate; the caller carries them to the
+user with the summary.
 
 Return one of:
 

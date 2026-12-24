@@ -3,7 +3,7 @@
 # SDLC — repository rules
 
 Keep repository-specific decisions in `sdlc.local.md` next to this file. It takes precedence
-and its `docs:` entry locates the project documentation. The plugin's skills own task procedures.
+and its `docs:` entry locates the project documentation. The skills of cc-tuner and codex-tuner own task procedures.
 
 ## Never
 

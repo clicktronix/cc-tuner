@@ -1,28 +1,23 @@
 # Delivery host and route
 
-For a delivery run, use the same check in each participating checkout at startup and before publishing.
-An explicitly local-only run needs only its local base and plan.
-`host.sh` reports the host, detection method, remote and login hostname. The preflight uses
-`host.sh --delivery` to resolve the effective fetch and push URLs. It checks that the remote points to
-one repository for both operations, then checks the spec's host, route block and CLI login:
+Run this preflight in each participating checkout, at startup and before publishing. A local-only run needs none.
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/route.sh" preflight <spec-host>
 ```
 
-A missing `host:` means `github`. A nonzero result blocks delivery. Report it
-once and continue local implementation and verification with the known base. Recheck before any
-dependent host operation. Resolve an unknown base first if it affects what should be built.
+It checks that the remote fetches from and pushes to one repository, then the spec's host, the route block and the CLI
+login. A missing `host:` means `github`. A nonzero result blocks delivery, not local work: report it once, continue
+implementation and verification with the known base, and recheck before any dependent host operation. Resolve an
+unknown base first if it affects what should be built.
 
 The final line of a successful preflight is tab-separated: `destination <remote> <hostname> <project>`.
 Use those fields as `DELIVERY_REMOTE`, `DELIVERY_HOST` and `DELIVERY_PROJECT` for the current checkout.
 Use `"$DELIVERY_REMOTE"` explicitly in Git fetch and push commands, and push only the candidate
-branch. When the remote has multiple push URLs or one that points to a different repository, select
-a remote whose fetch and push URLs reach the same project. Different protocols or a resolved SSH alias work when they identify the same
-forge repository.
+branch. If the remote has several push URLs, or fetches and pushes to different repositories, select another. A
+different protocol or an SSH alias is fine.
 
-For GitHub, pass `--repo "$DELIVERY_HOST/$DELIVERY_PROJECT"` to every `gh pr` command during delivery,
-including PR creation, verdict and verification comments, ready and post-merge confirmation. Use
+For GitHub, pass `--repo "$DELIVERY_HOST/$DELIVERY_PROJECT"` to every `gh pr` command during delivery, and use
 the PR number from that repository. For REST calls, pass `--hostname "$DELIVERY_HOST"` and use explicit
 `repos/$DELIVERY_PROJECT/…` paths for repo endpoints. Keep the selected remote in
 `CC_TUNER_REMOTE` for `merge.sh` and when handing over a checked merge command.
@@ -41,19 +36,18 @@ the PR number from that repository. For REST calls, pass `--hostname "$DELIVERY_
 - `github`: after `none-needed` and a successful login, follow [delivery](../../delivery/SKILL.md#the-route).
 - `gitlab`: follow [route-gitlab.md](route-gitlab.md). `local`: follow [route-local.md](route-local.md).
   Read the plugin's copy, never the repository's. Wherever [delivery](../../delivery/SKILL.md#the-route) names a
-  GitHub command, do the route's step instead, under [the shared gate](#records-and-gate-outside-github).
+  GitHub command, do the route's step instead, under [the shared gate](#records-and-gate-outside-github). The
+  repository's block names `/cc-tuner:run`; it covers `/cc-tuner:delivery` started on its own too.
 - `other`: the route is the block's body as committed on the target: `git fetch <remote> <target>`
   with the remote host.sh printed, then `git show FETCH_HEAD:.claude/rules/sdlc.local.md`. Stop
   when the candidate's copy differs, since a candidate never edits its own gate, and when a step
   reads "not described".
 
-`--check-only` means running every route step up to the merge and handing over the merge command.
-`--auto` is allowed on every host.
-
 ## Publish a verdict on GitHub
 
-Each round has its own receipt, `$ROUND_FILE`, in the run's scratch directory. Name it after the claim token `begin`
-printed, or a fresh UUID for your own judgement. For a recorded Codex approval, in the candidate worktree:
+Each round has its own receipt, `$ROUND_FILE`, in the [records directory](../SKILL.md#verifying-the-feature). Name it
+after the claim token `begin` printed, or a fresh UUID for your own judgement. For a recorded Codex approval, in the
+candidate worktree:
 
 ```bash
 COMPANION=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/companion.sh" root cc-codex-triage@cc-codex-triage) &&
@@ -91,14 +85,12 @@ cc-tuner-accepted: <head sha> <who>: <what>
 - A verdict belongs to the SHA it judged. When the head moved, review the difference; never relabel a
   `REQUEST_CHANGES` as `APPROVE`.
 
-**The gate,** in this order:
+**The gate.** Before the merge, in this order:
 
 1. **Verify.** The verified SHA is the head or an ancestor of it whose evidence still covers the head, as
-   [verify](../../verify/SKILL.md#3-choose-the-proof-per-behaviour) defines; otherwise verify the head. Print every
-   `NOT PROVED` line in the merge report.
-2. **Verdict.** Under `review: none:<reason>`, fix or refute the advisory findings, judge the resulting SHA, then
-   publish. Under `review: codex`, publish each round's verdict before fixing what it found. Its approval is only this one-line
-   marker, with `head` equal to the candidate and to the worktree's `git rev-parse HEAD`:
+   [verify](../../verify/SKILL.md#3-choose-the-proof-per-behaviour) defines; otherwise verify the head.
+2. **Verdict.** The head has an `APPROVE` or an accepted record. Under `review: codex` the approval is only this
+   one-line marker, with `head` equal to the candidate and to the worktree's `git rev-parse HEAD`:
 
    ```bash
    bash "$COMPANION/scripts/review-state.sh" check <thread>   # in the candidate worktree; COMPANION as above
@@ -106,13 +98,14 @@ cc-tuner-accepted: <head sha> <who>: <what>
    ```
 
    `spec_path` is the rest of the line and may contain spaces.
-3. **DoD.** Record each item with its evidence where the route keeps records, not in a commit.
+3. **DoD,** where the route keeps records. Step 5 of [delivery's route](../../delivery/SKILL.md#the-route) says which
+   criteria hold the merge.
 4. **CI,** in the mode [local-ci.md](local-ci.md) defines. `ci: none:<reason>` needs a truthful `cc-tuner-local-ci` record
    on the head.
-5. **Target.** The candidate contains the target tip. When it does not, follow delivery's
+5. **Target.** The candidate contains the target tip. When it does not, follow
    [Synchronize the target](../../delivery/SKILL.md#synchronize-the-target) and restart from Verify.
 6. **Merge.** Right before it, re-read the head, the target tip and the decision record; when one changed, restart
-   from the step that covers it. When delivery's [Merge authorization](../../delivery/SKILL.md#merge-authorization)
+   from the step that covers it. When [Allowed writes](../../delivery/SKILL.md#allowed-writes)
    does not cover the merge, hand over this whole step, the re-read included, never the merge line alone. Delivery
    stays pending until the merge is observed. `--check-only` stops before this step.
 

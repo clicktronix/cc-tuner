@@ -1,6 +1,6 @@
 ---
 name: slice-unit
-description: One implementation slice of a committed cc-tuner plan, or one fix batch of review findings, worked in the worktree the brief names. Dispatched by /cc-tuner:run, one unit per slice or batch; capped at 300 turns so a slice that does not fit returns as partial instead of running on.
+description: One implementation slice of a committed cc-tuner plan, or one fix batch of review findings, worked in the worktree the brief names. Dispatched by /cc-tuner:run or /cc-tuner:delivery, one unit per slice or batch; capped at 300 turns so a slice that does not fit returns as partial instead of running on.
 model: sonnet
 effort: high
 maxTurns: 300

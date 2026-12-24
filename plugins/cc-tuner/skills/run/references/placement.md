@@ -1,6 +1,6 @@
 # Where the work happens
 
-`/cc-tuner:run` owns the plan, integration, acceptance, aggregate review and delivery decisions.
+The orchestrator owns the plan, integration, acceptance, aggregate review and delivery decisions.
 A unit receives one bounded implementation job and returns evidence; it does not own a PR or issue.
 
 ## Contents
@@ -24,9 +24,6 @@ Dispatch everything that is independent. Machine load limits heavy checks, not t
 something another unit holds, such as the one local database, writes its code now and checks when that is free.
 Candidate acceptance and delivery remain sequential.
 
-Read-only reviewers may fan out; the review skill defines them and the orchestrator aggregates. State their count,
-model and effort first.
-
 ## Heavy checks
 
 A check is **heavy** when it is:
@@ -41,7 +38,7 @@ Who runs what:
 
 - **A unit** runs the focused checks of its slice and the tests of what imports or calls the code it changed,
   through `heavy.sh` when those take minutes. A build or container start runs from a unit only when it is the
-  deciding check: once, and stopped before the unit returns.
+  deciding check, and is stopped before the unit returns.
 - **The orchestrator** runs the full suite, at the cadence `/run`'s Test cadence names.
 - **`verify`** runs the e2e suite.
 - Browser MCP sessions and dev servers belong to the orchestrator and `verify`.
@@ -61,8 +58,8 @@ The weight is how many of the machine's slots the check holds:
 A heavy.sh call inside another one runs in its slots; the outer call's weight governs. Capacity is
 shared by every session on the machine and waiters start in arrival order, so the call may wait.
 Start it as a Bash call with `run_in_background: true`, do other work meanwhile, and read the output
-when it exits; the exit code is the command's own. `--log` keeps the whole output in a file (use the
-run's scratch directory) and prints only its end: read the file for a failure instead of running it again.
+when it exits; the exit code is the command's own. `--log` keeps the whole output in a file (use a
+scratch directory) and prints only its end: read the file for a failure instead of running it again.
 
 A check may also wait while the system reports memory pressure. Past the limit of either wait it starts anyway.
 Report every `heavy.sh:` line that says `without a slot`, `started under memory pressure` or
@@ -84,8 +81,7 @@ Shared-task readiness is checked across the whole candidate set.
 
 Use `cc-tuner:slice-unit` for implementation, a fix batch included. Its definition supplies sonnet,
 `effort: high` and the turn cap; the ladder below says when to override the model. If the host does not list it, do the slice
-yourself and say so; do not substitute an uncapped worker. Use Explore for location search, not exhaustive
-auditing, and a suitable general-purpose reader for other bounded questions. Review lenses use their
+yourself and say so; do not substitute an uncapped agent. Review lenses use their
 own restricted definition; `deep-review` owns their model and effort.
 
 A brief configures neither model nor effort: pass them as the dispatch's `model` and `effort`
@@ -118,8 +114,7 @@ parameters, else the agent definition's, else the session's. The ladder:
 
 The orchestrator keeps the session's model and effort for its own decisions.
 
-Track handles and completions. Multiple spawns can be in flight even when sent in separate messages.
-When the host refuses another agent, start it as soon as one returns.
+Track handles and completions. When the host refuses another agent, start it as soon as one returns.
 
 ## Worktree isolation
 
