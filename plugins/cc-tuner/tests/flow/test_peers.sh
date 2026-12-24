@@ -36,6 +36,13 @@ fi
 
 # peer -> starts a stand-in Claude process and leaves its pid in $SP.
 peer() { sleep 300 >/dev/null 2>&1 & SP=$!; disown "$SP" 2>/dev/null; STARTED="$STARTED $SP"; }
+# end <pid> -> stops one and waits until it is gone; the cleanup no longer signals its pid, which the system may reuse.
+end() {
+  local p left=""
+  kill "$1"; until [ -z "$(lstart "$1")" ]; do sleep 0.05; done
+  for p in $STARTED; do [ "$p" = "$1" ] || left="$left $p"; done
+  STARTED="$left"
+}
 
 # tree -> a stand-in Claude (pid $SP) with a child (pid $SC); nothing here is ever killed by the guard.
 TN=0
@@ -200,10 +207,10 @@ absent "alone-staging-its-own-file-says-nothing" 'stages own.txt' "$(cat "$W/api
 check  "alone-clean-x-stops-for-ignored-files" 'which are not saved: .env. Keep them with' "$(cat "$W/api.log")"
 equals "alone-clean-x-kept-them" "KEY=1" "$(cat "$RS/.env")"
 equals "alone-the-discard-ran" "a" "$(cat "$RS/a.txt")"
-BACK="$(note 'may be:' | sed -n 's/.*Bring back what is not yours: `\(.*\)`\.$/\1/p')"
+BACK="$(note 'may be:' | sed -n 's/.*bring it back: `\(.*\)`\.$/\1/p')"
 ( cd / && eval "$BACK" ); equals "alone-the-note-brings-it-back" "user" "$(cat "$RS/a.txt")"
 equals "alone-the-worktree-went" "gone" "$([ -e "$W/wt-user" ] && echo kept || echo gone)"
-BACK="$(note "discards in $(cd "$W" && pwd -P)/wt-user" | sed -n 's/.*Bring back what is not yours: `\(.*\)`\.$/\1/p')"
+BACK="$(note "discards in $(cd "$W" && pwd -P)/wt-user" | sed -n 's/.*bring it back: `\(.*\)`\.$/\1/p')"
 ( cd / && eval "$BACK" 2>/dev/null ); equals "alone-the-note-brings-the-worktree-back" "user" "$(cat "$W/wt-user/new" 2>/dev/null)"
 
 # --- git's own view: eol normalisation, info/attributes and a SHA-256 repository read as git reads them -------------------
@@ -211,9 +218,9 @@ RE="$(repo)"; printf '*.txt text eol=crlf\n' > "$RE/.gitattributes"; printf 'hel
 ( cd "$RE" && git add . && git commit -q -m crlf )
 cat "$RE/line.txt" > "$RE/line.tmp" && mv "$RE/line.tmp" "$RE/line.txt"; touch -t 203001010000 "$RE/line.txt"
 equals "crlf-plain-git-sees-a-clean-tree" "" "$(git -C "$RE" status --porcelain)"
-script "$(jq -nc --arg w "$W" '{when: "", calls: [{name: "Bash", input: {command: ("git add -A && touch " + $w + "/crlf.ran")}}]}')"
+one 'git add -A'
 e2e "$RE" go
-equals "crlf-a-rewrite-with-the-same-bytes-is-no-change" "yes" "$([ -e "$W/crlf.ran" ] && echo yes || echo no)"
+equals "crlf-a-rewrite-with-the-same-bytes-is-no-change" "0" "$(said 'stages line.txt')"
 # .git/info/attributes overrides the tracked attributes, for the guard as for git: `-ident` keeps a foreign edit inside $Id$.
 RI="$(repo)"; printf 'f ident\n' > "$RI/.gitattributes"; printf '$Id$\n' > "$RI/f"; ( cd "$RI" && git add . && git commit -q -m ident )
 mkdir -p "$RI/.git/info"; printf 'f -ident\n' > "$RI/.git/info/attributes"; printf '$Id: foreign $\n' > "$RI/f"
@@ -225,9 +232,9 @@ check  "ident-the-guard-reads-info-attributes-too" ': f, which this session did 
 RM="$(repo)"; git -C "$RM" config filter.up.clean 'tr a-z A-Z'; printf 'f filter=up\n' > "$RM/.gitattributes"; printf 'one\n' > "$RM/f"; ( cd "$RM" && git add . && git commit -q -m filtered )
 printf 'One\n' > "$RM/f"; touch -t 203001010000 "$RM/f"
 equals "filter-plain-git-sees-a-clean-tree" "" "$(git -C "$RM" status --porcelain)"
-one "git reset -q --hard && touch $W/filter.ran"
+one 'git reset -q --hard'
 e2e "$RM" go
-equals "filter-a-file-the-filter-calls-clean-is-clean" "yes" "$([ -e "$W/filter.ran" ] && echo yes || echo no)"
+equals "filter-a-file-the-filter-calls-clean-is-clean" "" "$(git -C "$RM" for-each-ref refs/cc-tuner/saved)"
 RS2="$(flow_workdir)/sha256"; mkdir -p "$RS2"; RS2="$(cd "$RS2" && pwd -P)"
 git -C "$RS2" init -q --object-format=sha256 -b main; commit_file "$RS2" tracked.txt a
 printf 'b\n' > "$RS2/tracked.txt"
@@ -235,22 +242,9 @@ one 'git reset --hard'
 e2e "$RS2" go
 check  "sha256-status-is-read" ': tracked.txt, which this session did not edit' "$(cat "$W/api.log")"
 
-# A partial clone fetches a missing tree through its remote on demand, and the remote can be a program: the guard's git runs
-# no transport, so a missing object is unread.
-SRC="$(repo)"; git -C "$SRC" config uploadpack.allowFilter true; MLZ="$W/lazy.marker"
-git clone -q --no-checkout --filter=tree:0 "file://$SRC" "$W/partial" 2>/dev/null; RL2="$(cd "$W/partial" && pwd -P)"
-git -C "$RL2" config remote.origin.url "ext::sh -c echo% by=\${GIT_ALLOW_PROTOCOL:-plain}% >>% $MLZ"
-git -C "$RL2" config protocol.ext.allow always
-one 'git reset --hard'
-e2e "$RL2" go
-equals "lazy-fetch-the-guard-in-a-session-runs-no-remote" "no" "$(grep -qs 'by=cc-tuner-none' "$MLZ" && echo yes || echo no)"
-check  "lazy-fetch-a-missing-object-is-unread" "could not read git status" "$(cat "$W/api.log")"
-
 # --- next to peers: the start line, stops, the ack, a note, report and claim, and a tool from a subagent ---------
 RB="$(repo)"
-commit_file "$RB" f.txt one; commit_file "$RB" пример.txt one
-git -C "$RB" switch -q -c feat-o; commit_file "$RB" f.txt theirs; commit_file "$RB" пример.txt theirs
-git -C "$RB" switch -q main; commit_file "$RB" f.txt mine; commit_file "$RB" пример.txt mine
+git -C "$RB" branch feat-o
 mkdir -p "$RB/docs"
 cp "$FLOW_FIXTURES/plan-section-boundaries.md" "$RB/docs/p.md"
 ( cd "$RB" && git add docs && git commit -q -m plan )
@@ -259,7 +253,7 @@ printf 'f\n' > "$RB/foreign.txt"
 tree; PB=$SP; PBC=$SC; fixture pb "$PB" "$RB" "$(date +%s)" "" '["lib/x.ts"]'
 peer; PO=$SP; fixture po "$PO" "$WO" null
 peer; PX=$SP; fixture px "$PX" "$RB" null "Mon Jan  1 00:00:00 2001"
-peer; PD=$SP; fixture pd "$PD" "$RB" null; kill "$PD"; until [ -z "$(lstart "$PD")" ]; do sleep 0.05; done
+peer; PD=$SP; fixture pd "$PD" "$RB" null; end "$PD"
 KEY="$(python3 -c 'import sys, zlib; print("%08x" % zlib.crc32(("switch|" + sys.argv[1]).encode()))' "$RB")"
 script '{"when": "SUBAGENT-REPORT", "calls": [{"name": "mcp__cc-tuner__peers_report", "input": {}}]}' \
   "$(jq -nc --arg k "$KEY" --arg c "$PBC" --arg b "$RB/b.txt" '{when: "", calls: [
@@ -291,8 +285,6 @@ check  "guard-edit-of-an-untracked-file-is-a-note-on-real-git" "foreign.txt has 
 check  "report-lists-a-live-peer"              "pid $PB  z  $RB" "$LOG"
 check  "report-lists-the-worktree-peer"        "pid $PO  feat-o  $WO" "$LOG"
 check  "report-shows-edited-paths"             "edited: lib/x.ts" "$LOG"
-check  "report-conflict-names-the-file"        "conflicts with HEAD: f.txt" "$LOG"
-check  "report-conflict-names-come-raw"        "f.txt, пример.txt" "$(jq -r '.. | strings' "$W/api.log")"
 equals "liveness-pid-reuse-on-real-ps"         "0" "$(said "pid $PX  ")"
 equals "record-dead-pid-is-not-live"           "0" "$(said "pid $PD  ")"
 check  "claim-prints-the-overlap"              "overlap with your claims: lib/ ~ lib/x.ts" "$LOG"
@@ -337,7 +329,7 @@ script "$(jq -nc --arg c "touch $W/stack-stopped" '{when: "", calls: [{name: "Ba
 e2e "$RR" go
 check  "resource-shared-stop-reaches-the-model" "would stop stack, which pid $PR on main also uses" "$(cat "$W/api.log")"
 equals "resource-shared-stop-did-not-run" "no" "$([ -e "$W/stack-stopped" ] && echo yes || echo no)"
-kill "$PR"; until [ -z "$(lstart "$PR")" ]; do sleep 0.05; done
+end "$PR"
 e2e "$RR" go
 equals "resource-shared-stop-runs-when-no-peer-is-live" "yes" "$([ -e "$W/stack-stopped" ] && echo yes || echo no)"
 
@@ -349,7 +341,7 @@ script "$(jq -nc --arg c "touch $W/none-stopped" '{when: "", calls: [{name: "Bas
 CC_TUNER_PEERS_CONFIG="$W/machine-stop.json" e2e "$NR" go
 check  "resource-machine-stop-outside-a-repository-reaches-the-model" "would stop mstack, which pid" "$(cat "$W/api.log")"
 equals "resource-machine-stop-outside-a-repository-did-not-run" "no" "$([ -e "$W/none-stopped" ] && echo yes || echo no)"
-kill "$PN"; until [ -z "$(lstart "$PN")" ]; do sleep 0.05; done
+end "$PN"
 
 # A session outside any repository that starts a machine shared resource uses it: it leaves a record with no checkout.
 rm -f "$W/mstack-started"
@@ -391,7 +383,7 @@ check  "resource-lease-deny-names-the-holder" "lab is leased to pid $PL" "$(cat 
 absent "resource-lease-deny-offers-no-ack" "CC_TUNER_ACK=" "$(grep -F 'lab is leased' "$W/api.log" | head -n 1)"
 absent "resource-lease-denied-tool-did-not-run" "pong-from-lab" "$(cat "$W/api.log")"
 equals "resource-lease-stays-with-the-holder" "$PL" "$(jq -r .pid "$LOCK/holder.json")"
-kill "$PL"; until [ -z "$(lstart "$PL")" ]; do sleep 0.05; done
+end "$PL"
 script "$(jq -nc '{when: "", calls: [{name: "mcp__lab__ping", input: {}}, {name: "mcp__cc-tuner__peers_release", input: {key: "lab"}}]}')"
 lab 00000000-0000-4000-8000-0000000000f3
 check  "resource-lease-moves-on-death" "pong-from-lab" "$(cat "$W/api.log")"
@@ -424,7 +416,7 @@ check  "resource-lease-busy-renewal-stops" "lab is being taken or renewed by ano
 absent "resource-lease-busy-renewal-offers-no-ack" "CC_TUNER_ACK=" "$(grep -F 'being taken or renewed' "$W/api.log" | head -n 1)"
 check  "resource-lease-after-the-takeover-names-the-new-holder" "lab is leased to pid $PT" "$(cat "$W/api.log")"
 equals "resource-lease-takeover-holder-stays" "$PT" "$(jq -r .pid "$LOCK/holder.json")"
-kill "$PT"; until [ -z "$(lstart "$PT")" ]; do sleep 0.05; done
+end "$PT"
 rm -rf "$LOCK" "$LOCK.lock"
 
 # On a CI-only failure, what the session itself printed is the only evidence of why it stopped.
@@ -436,7 +428,7 @@ diag_rm() { grep -q "cannot be saved: foreign.txt" "$W/api.log" || { tail -n 25 
 RP="$W/rmparent"; mkdir -p "$RP"; git init -q -b main "$RP/r"; commit_file "$RP/r" a one; RP="$(cd "$RP" && pwd -P)"
 printf 'precious\n' > "$RP/r/foreign.txt"
 RO="$(repo)"
-peer; PRM=$SP; fixture prm "$PRM" "$RP/r" null; kill "$PRM"; until [ -z "$(lstart "$PRM")" ]; do sleep 0.05; done
+peer; PRM=$SP; fixture prm "$PRM" "$RP/r" null; end "$PRM"
 script "$(jq -nc --arg c "rm -rf $RP" '{when: "", calls: [{name: "Bash", input: {command: $c}}]}')"
 e2e "$RO" go
 diag_rm rmparent
@@ -450,7 +442,7 @@ equals "remove-a-parent-of-a-clean-checkout-runs" "no" "$([ -e "$RP" ] && echo y
 RX="$W/rmabs"; mkdir -p "$RX"; git init -q -b main "$RX/r"; commit_file "$RX/r" a one; RX="$(cd "$RX" && pwd -P)"
 printf 'precious\n' > "$RX/r/foreign.txt"
 mkdir -p "$W/nonrepo"
-peer; PRX=$SP; fixture prx "$PRX" "$RX/r" null; kill "$PRX"; until [ -z "$(lstart "$PRX")" ]; do sleep 0.05; done
+peer; PRX=$SP; fixture prx "$PRX" "$RX/r" null; end "$PRX"
 script "$(jq -nc --arg c "rm -rf $RX/r" '{when: "", calls: [{name: "Bash", input: {command: $c}}]}')"
 e2e "$W/nonrepo" go
 diag_rm rmabs

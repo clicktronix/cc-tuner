@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { Peers, UNKNOWN, lockName, ownedOpen, type Event, type Rec, type Step, type World } from './peers'
 
 // A machine in memory: files, git checkouts, a process table, and the answers of the few commands the guard
-// runs (`ps`, `git status`, `git rev-parse`, merge-tree, `pgrep`, `lsof`). Every session is a real Peers over
+// runs (`ps`, `git status`, `git rev-parse`, `pgrep`, `lsof`). Every session is a real Peers over
 // it with its own Claude pid, so records are written by the code that writes them in a session. Real git,
 // `ps` and the engine's `$.fs` are driven end to end by tests/flow/test_peers.sh.
 const DIR = '/peers'
@@ -20,7 +20,6 @@ class Machine {
   untracked = new Set<string>()
   // The linked worktrees `git worktree list --porcelain` names in a checkout, after the checkout itself.
   linked = new Map<string, string[]>()
-  merges = new Map<string, string>()
   ports = new Map<number, number>()
   stopped: string[] = []
   dirTimes = new Map<string, number>()
@@ -211,13 +210,7 @@ class Machine {
       else if (a[1].includes('rm -rf')) this.drop(lock)
       return { stdout: '' }
     }
-    if (cmd === 'git' && a[2] === 'merge-tree') {
-      const out = this.merges.get(a.slice(-2).join('-'))
-      const tree = 'a'.repeat(40)
-      // '!error' stands for git failing with exit 1 and no tree, as an object-format mismatch does.
-      if (out === '!error') return { exitCode: 1, stdout: '' }
-      return out === undefined ? { exitCode: 0, stdout: `${tree}\0` } : { exitCode: 1, stdout: `${tree}\0${out.split(',').map(n => `${n}\0`).join('')}\0CONFLICT\0` }
-    }
+    if (cmd === 'git' && a[2] === 'for-each-ref') return { stdout: '' }
     if (cmd === '/bin/sh' && a[1]?.includes('mkdir -p')) { this.mkdir(a[3]!); return { stdout: '' } }
     if (cmd === '/bin/sh' && a[1]?.includes('rm -f')) {
       for (const n of a.slice(4)) this.files.delete(`${a[3]}/${n}`)
@@ -366,26 +359,26 @@ test('the module moves the expectation only when HEAD changed during its own swi
   expect(m.rec('e1').checkouts['/w/r']!.expected).toBe('x')
 })
 
-test('the module reads the operators: a commit after ; does not follow a switch that may not have run', async ($, on) => {
+test('the module reads the operators: a push after ; does not follow a switch that may not have run', async ($, on) => {
   const { m } = machine()
   m.repo('/w/r')
   const ran = engine(on, m, m.spawn())
   await $.tool.call({ tool: 'Bash', command: 'git status' })
   m.head('/w/r', 'b')
-  const { deny } = await $.tool.call({ tool: 'Bash', command: 'false && git switch c; git commit --allow-empty -m wrong' })
-  expect(deny, 'guard-semicolon-commit-after-a-skipped-switch-is-stopped').toContain('would run on b')
+  const { deny } = await $.tool.call({ tool: 'Bash', command: 'false && git switch c; git push origin HEAD' })
+  expect(deny, 'guard-semicolon-push-after-a-skipped-switch-is-stopped').toContain('would run on b')
   expect(ran).toEqual(['git status'])
 })
 
-test('the module keeps substitution boundaries: a switch inside $( ) does not excuse a commit outside it', async ($, on) => {
+test('the module keeps substitution boundaries: a switch inside $( ) does not excuse a push outside it', async ($, on) => {
   const { m } = machine()
   m.repo('/w/r')
   const ran = engine(on, m, m.spawn())
   await $.tool.call({ tool: 'Bash', command: 'git status' })
   m.head('/w/r', 'b')
-  const bad = 'true && echo "$(git switch nonexistent 2>/dev/null)" && git commit --allow-empty -m wrong'
-  expect((await $.tool.call({ tool: 'Bash', command: bad })).deny, 'guard-switch-in-a-substitution-does-not-excuse-an-outer-commit').toContain('would run on b')
-  expect((await $.tool.call({ tool: 'Bash', command: 'echo `git switch c` && git commit --allow-empty -m wrong' })).deny, 'the same for a backquote').toContain('would run on b')
+  const bad = 'true && echo "$(git switch nonexistent 2>/dev/null)" && git push origin HEAD'
+  expect((await $.tool.call({ tool: 'Bash', command: bad })).deny, 'guard-switch-in-a-substitution-does-not-excuse-an-outer-push').toContain('would run on b')
+  expect((await $.tool.call({ tool: 'Bash', command: 'echo `git switch c` && git push origin HEAD' })).deny, 'the same for a backquote').toContain('would run on b')
   for (const command of ['git switch c && echo "$(date)" && git commit --allow-empty -m ok', 'echo "$(git switch c && git commit --allow-empty -m ok)"']) {
     expect((await $.tool.call({ tool: 'Bash', command })).deny, command).toBeUndefined()
   }
@@ -1191,22 +1184,15 @@ test('product map: the machine file puts checkouts and worktrees under listed pa
   expect((await sy.start(y)).line).toBe('')
 })
 
-test('report: claims, edited paths, and merge-tree conflicts of same-repository branches only, cached per SHA pair', async () => {
+test('report: claims and edited paths of each live peer, and nothing is merged to find them', async () => {
   const { m, ra, rb, wa, wb, sr, sa, sw, sb } = products()
   for (const [s, top] of [[sr, ra], [sa, wa], [sw, wb], [sb, rb]] as const) await s.touch(top)
   m.edit('sa', r => { r.claims = { 'plan.md': { repo: r.checkouts[wa]!.repo, paths: ['docs/', 'lib/x.ts'] } } })
   await sa.edited(wa, `${wa}/lib/x.ts`)
-  m.merges.set(`sha-${ra}-sha-${wa}`, 'f.txt')
-  m.shas.set(rb, `sha-${ra}`)
   const out = await sr.report(ra)
   expect(out).toContain('claims: docs/, lib/x.ts')
   expect(out).toContain('edited: lib/x.ts')
-  expect(out).toContain('conflicts with HEAD: f.txt')
-  expect(out.split('\n').filter(l => l.includes('conflicts with HEAD')).length).toBe(1)
-  expect(m.ran.filter(a => a.includes('merge-tree')).map(a => a.at(-1))).toEqual([`sha-${wa}`, `sha-${wb}`])
-  expect(m.files.has(`${DIR}/merge/v3/sha-${ra}-sha-${wa}`), 'report-caches-per-sha-pair').toBe(true)
-  m.put(`${DIR}/merge/v3/sha-${ra}-sha-${wa}`, '["cached.txt"]')
-  expect(await sr.report(ra)).toContain('conflicts with HEAD: cached.txt')
+  expect(m.ran.some(a => a.includes('merge-tree')), 'a merge can run a driver the repository configures').toBe(false)
 })
 
 test('claim publishes the open Owned paths and prints their overlap', async () => {
@@ -1283,13 +1269,13 @@ test('guard: a known read-only form is no writer; any other form, a redirection 
   const g = session('g1')
   await g.bash(rg, 'git status')
   for (const form of ['git status', 'git log --oneline', 'git diff', 'git show HEAD', 'ls -la', 'cat x', 'grep -r a .', 'rg a', 'find . -name x', 'head -5', 'wc -l a', 'sort a', 'uniq -c', 'sed -n 1,5p a', 'echo hi', 'git rev-parse HEAD', 'git ls-files', 'git branch --show-current', 'gh pr view 1',
-    'git fetch', 'git branch -a', 'git branch -d x', 'git worktree list', 'git remote -v', 'git stash list', 'git merge-base main HEAD', 'git grep x', 'git tag', 'test -f a', '[ -f a ]', 'which rg', 'date', 'stat a', 'diff a b', 'node --version', 'sed -n /a/p a', 'awk 1 a', '[[ -f a ]]', 'set -euo pipefail', 'export X=1', 'exit 0', ':', 'false', 'wait', 'read l', 'realpath a', 'lsof -i', 'shasum a', 'sed s/a/b/ a', 'gh api repos/x', 'for f in a b', 'done']) {
+    'git fetch', 'git branch -a', 'git branch -d x', 'git worktree list', 'git remote -v', 'git stash list', 'git merge-base main HEAD', 'git grep x', 'git tag', 'test -f a', '[ -f a ]', 'which rg', 'date', 'stat a', 'diff a b', 'node --version', 'sed -n /a/p a', 'awk 1 a', '[[ -f a ]]', 'set -euo pipefail', 'export X=1', 'exit 0', ':', 'false', 'wait', 'read l', 'realpath a', 'lsof -i', 'shasum a', 'sed s/a/b/ a', 'gh api repos/x', 'git', 'for f in a b', 'done']) {
     m.edit('g1', r => { r.checkouts[rg]!.writer = null })
     await g.bash(rg, form)
     expect(writerOf(m, 'g1', rg), form).toBeNull()
   }
   for (const steps of [['npm test'], ['git commit -m m'], ['find . -delete'], ['find . -exec rm {} ;'], ['rg --pre cmd a'], ['git diff --output=f'],
-    ['git'], ['git --git-dir=x log'], ['sed -i s/a/b/ f'], ['sed -n 1p -i f'], ['sort a -o a'], ['uniq a b'], ['sed -n /a/w/f -i'], ['sed -i.bak s/a/b/ a'], ['sed -Ei s/a/b/ a'], ['sed --in-place s/a/b/ a'], ['sed s/a/b/w out a'], ['settle'], ['awk {print>"f"} a'], ['git branch -m y'], ['git worktree add w'], ['git stash'], ['git stash pop'], ['git tagx'], ['gh pr merge 1'], ['headless x'], [writes('cat x')], ['git status', then('npm test')]] as (string | Partial<Step>)[][]) {
+    ['git --git-dir=x log'], ['sed -i s/a/b/ f'], ['sed -n 1p -i f'], ['sort a -o a'], ['uniq a b'], ['sed -n /a/w/f -i'], ['sed -i.bak s/a/b/ a'], ['sed -Ei s/a/b/ a'], ['sed --in-place s/a/b/ a'], ['sed s/a/b/w out a'], ['settle'], ['awk {print>"f"} a'], ['git branch -m y'], ['git worktree add w'], ['git stash'], ['git stash pop'], ['git tagx'], ['gh pr merge 1'], ['headless x'], [writes('cat x')], ['git status', then('npm test')]] as (string | Partial<Step>)[][]) {
     m.edit('g1', r => { r.checkouts[rg]!.writer = null })
     await g.bash(rg, ...steps)
     expect(typeof writerOf(m, 'g1', rg), JSON.stringify(steps)).toBe('number')
@@ -1466,7 +1452,7 @@ test('guard: a commit after gh pr checkout joined by && is on the branch it move
   m.end(peer.pid)
   m.head(r, 'b')
   expect((await decide(r, 'gh pr checkout 5', then('git commit --allow-empty -m m'))).decision, 'excused-by-the-checkout').toBe('allow')
-  expect((await decide(r, 'gh pr checkout 5', then('git commit --allow-empty -m m', ';'))).decision).toBe('stop')
+  expect((await decide(r, 'gh pr checkout 5', then('git push origin HEAD', ';'))).decision).toBe('stop')
 })
 
 test('guard: a stopped call marks no writer; an allowed writer call does', async () => {
@@ -1561,8 +1547,8 @@ test('guard: a destructive command that recurses into submodules stops, since th
   expect((await decide(r, 'git status')).decision, 'config-a-read-passes').toBe('allow')
 })
 
-test('inspection: output the engine cut off is no answer: status, a tree and merge-tree read as unread, and nothing incomplete is cached', async () => {
-  const { m, r, peer, me, ready, decide } = world()
+test('inspection: output the engine cut off is no answer: status and a tree read as unread', async () => {
+  const { m, r, peer, ready, decide } = world()
   await ready
   m.dirty(r, ' M f')
   m.end(peer.pid)
@@ -1574,14 +1560,6 @@ test('inspection: output the engine cut off is no answer: status, a tree and mer
   m.truncate.add('git ls-tree')
   expect((await decide(r, 'git reset --hard src')).reason, 'an-unread-tree-may-hold-any-untracked-file').toContain('u.txt')
   m.truncate.delete('git ls-tree')
-  const peer2 = m.spawn(), wt = m.worktree(r, '/w/wt', 'feat')
-  await new Session(m, peer2, 'p2').touch(wt)
-  m.shas.set(wt, 'sha-other')
-  m.truncate.add('git merge-tree')
-  expect(await me.report(r), 'truncated-merge-tree-is-not-computed').toContain('conflicts with HEAD: not computed')
-  m.truncate.delete('git merge-tree')
-  m.merges.set(`sha-${r}-sha-other`, 'f.txt')
-  expect(await me.report(r), 'a-cut-off-merge-tree-was-not-cached').toContain('conflicts with HEAD: f.txt')
 })
 
 test('inspection: a process list cut off still finds the session, so the guard keeps protecting', async () => {
@@ -1595,18 +1573,6 @@ test('inspection: a process list cut off still finds the session, so the guard k
   const v = await fresh.bash(r, 'git reset --hard')
   expect(v.decision, 'truncated-ps-still-protects').toBe('note')
   expect(m.saved).toEqual([['f']])
-})
-
-test('inspection: a merge-tree that failed with exit 1 and no tree is no result, and is not cached', async () => {
-  const { m, r, peer, me, ready } = world()
-  await ready
-  m.end(peer.pid)
-  const peer2 = m.spawn(), wt = m.worktree(r, '/w/wt', 'feat')
-  await new Session(m, peer2, 'p2').touch(wt)
-  m.shas.set(wt, 'sha-other')
-  m.merges.set(`sha-${r}-sha-other`, '!error')
-  expect(await me.report(r), 'merge-tree-error-is-not-computed').toContain('conflicts with HEAD: not computed')
-  expect([...m.files.keys()].some(f => f.includes('/merge/')), 'merge-tree-error-is-not-cached').toBe(false)
 })
 
 test('inspection: a process list that cannot be read lets the call run, and what it discards is saved', async () => {
@@ -1757,54 +1723,57 @@ test('guard: commit, push and PR run on the branch this session expects, whoever
   m.end(peer.pid)
   for (const c of ['git commit -m m', 'git push origin main', 'gh pr create --fill', 'gh pr merge 5', 'gh pr merge --squash']) expect((await decide(r, c)).decision, c).toBe('allow')
   m.head(r, 'x')
-  for (const c of ['git commit -m m', 'git push origin x', 'gh pr create --fill', 'gh pr merge 5', 'gh pr merge --squash']) expect((await decide(r, c)).decision, c).toBe('stop')
-  const { reason } = await decide(r, 'git commit -m m')
+  for (const c of ['git push origin x', 'gh pr create --fill', 'gh pr merge 5', 'gh pr merge --squash']) expect((await decide(r, c)).decision, c).toBe('stop')
+  const { reason } = await decide(r, 'git push origin x')
   expect(reason).toContain('on x')
   expect(reason).toContain('this session was last on main')
   expect(reason, 'drift-never-sends-the-work-back-to-the-old-branch').not.toContain('git switch')
   expect(reason, 'drift-says-when-the-ack-is-right').toContain('If the work belongs on x, rerun it prefixed CC_TUNER_ACK=')
   const driftKey = /CC_TUNER_ACK=([0-9a-f]{8})/.exec(reason!)![1]!
-  for (const c of ['git push origin x', 'gh pr create --fill']) expect((await decide(r, c)).reason, `drift-one-key-per-checkout: ${c}`).toContain(driftKey)
-  expect((await decide(other(), at(r, 'git commit -m m'))).decision).toBe('stop')
+  for (const c of ['gh pr create --fill']) expect((await decide(r, c)).reason, `drift-one-key-per-checkout: ${c}`).toContain(driftKey)
+  expect((await decide(other(), at(r, 'git push origin x'))).decision).toBe('stop')
   expect((await decide(r, 'git status')).decision).toBe('allow')
   expect((await decide(r, 'git switch main', then('git commit -m m'))).decision).toBe('allow')
   m.head(r, 'main')
   expect((await decide(r, 'git switch -c z', then('git commit -m m'))).decision).toBe('allow')
   m.head(r, undefined)
-  const detached = await decide(r, 'git commit -m m')
-  expect(detached.decision, 'guard-detached-head-commit-stops-too').toBe('stop')
+  const detached = await decide(r, 'git push origin HEAD')
+  expect(detached.decision, 'guard-detached-head-stops-too').toBe('stop')
   // The ack says the work belongs where HEAD is: that becomes the branch this session expects, so it is asked once.
   const k = /CC_TUNER_ACK=([0-9a-f]{8})/.exec(detached.reason!)![1]!
-  expect((await acked(r, k, 'git commit -m m')).decision, 'drift-ack-goes-on').toBe('allow')
+  expect((await acked(r, k, 'git push origin HEAD')).decision, 'drift-ack-goes-on').toBe('allow')
   expect(m.rec('me').checkouts[r]!.expected, 'drift-ack-moves-the-expected-branch').toBe('')
   m.advance(31 * 60)
   for (const c of ['git commit -m m', 'git push origin HEAD', 'gh pr create --fill']) expect((await decide(r, c)).decision, `drift-is-asked-once: ${c}`).toBe('allow')
   m.head(r, 'y')
   expect((await decide(r, 'git push --force-with-lease origin y')).decision, 'from a detached HEAD (a rebase that ended) there is no branch to compare with').toBe('allow')
   m.head(r, 'w')
-  expect((await decide(r, 'git commit -m m')).decision, 'drift-a-later-move-asks-again').toBe('stop')
+  expect((await decide(r, 'git push origin w')).decision, 'drift-a-later-move-asks-again').toBe('stop')
+  const commit = await decide(r, 'git commit -m m')
+  expect([commit.decision, commit.reason], 'a commit runs, and says once where').toEqual(['note', 'cc-tuner: `git commit -m m` runs on w in /w/r; this session was last on y.'])
+  for (const c of ['git commit -m m', 'git push origin w']) expect((await decide(r, c)).decision, c).toBe('allow')
 })
 
-test('guard: a planned switch excuses a later commit only when it runs only if the switch succeeded', async () => {
+test('guard: a planned switch excuses a later push only when it runs only if the switch succeeded', async () => {
   const { m, r, peer, ready, decide } = world()
   await ready
   m.end(peer.pid)
   m.head(r, 'b')
-  const commit = (op: string) => then('git commit --allow-empty -m wrong', op)
-  expect((await decide(r, 'false', then('git switch c'), commit(';'))).decision, 'guard-skipped-switch-does-not-excuse-a-commit-after-semicolon').toBe('stop')
-  expect((await decide(r, 'false', then('git switch c'), commit('&&'))).decision, 'guard-and-commit-after-a-skipped-switch-never-runs-unexcused').toBe('allow')
-  expect((await decide(r, 'git switch c', commit(';'))).decision, 'guard-commit-after-a-semicolon-is-checked').toBe('stop')
-  expect((await decide(r, 'git switch c', commit('||'))).decision).toBe('stop')
-  expect((await decide(r, 'git switch c', commit('|'))).decision).toBe('stop')
-  expect((await decide(r, 'git switch c', commit('&&'))).decision, 'guard-and-commit-after-a-switch-is-excused').toBe('allow')
-  expect((await decide(r, 'git switch c', then('npm test'), commit('&&'))).decision, 'an unbroken chain of && reaches the commit').toBe('allow')
-  expect((await decide(r, 'git switch c', then('npm test'), commit(';'))).decision, 'a chain broken by ; does not').toBe('stop')
-  expect((await decide(r, 'git switch c', then('npm test', ';'), commit('&&'))).decision, 'a chain broken before the commit does not').toBe('stop')
-  const { reason } = await decide(r, 'git switch c', commit(';'))
+  const push = (op: string) => then('git push origin HEAD', op)
+  expect((await decide(r, 'false', then('git switch c'), push(';'))).decision, 'guard-skipped-switch-does-not-excuse-a-push-after-semicolon').toBe('stop')
+  expect((await decide(r, 'false', then('git switch c'), push('&&'))).decision, 'guard-and-push-after-a-skipped-switch-never-runs-unexcused').toBe('allow')
+  expect((await decide(r, 'git switch c', push(';'))).decision, 'guard-push-after-a-semicolon-is-checked').toBe('stop')
+  expect((await decide(r, 'git switch c', push('||'))).decision).toBe('stop')
+  expect((await decide(r, 'git switch c', push('|'))).decision).toBe('stop')
+  expect((await decide(r, 'git switch c', push('&&'))).decision, 'guard-and-push-after-a-switch-is-excused').toBe('allow')
+  expect((await decide(r, 'git switch c', then('npm test'), push('&&'))).decision, 'an unbroken chain of && reaches the push').toBe('allow')
+  expect((await decide(r, 'git switch c', then('npm test'), push(';'))).decision, 'a chain broken by ; does not').toBe('stop')
+  expect((await decide(r, 'git switch c', then('npm test', ';'), push('&&'))).decision, 'a chain broken before the push does not').toBe('stop')
+  const { reason } = await decide(r, 'git switch c', push(';'))
   expect(reason, 'the reason names the branch HEAD holds and the one this session was on').toContain('on b in /w/r; this session was last on main')
 })
 
-test('guard: a first read-only git call in another checkout records it, so a later commit there is checked against the branch it saw', async () => {
+test('guard: a first read-only git call in another checkout records it, so a later push there is checked against the branch it saw', async () => {
   const { m, r, peer, ready, decide, other } = world()
   await ready
   m.end(peer.pid)
@@ -1812,7 +1781,7 @@ test('guard: a first read-only git call in another checkout records it, so a lat
   await decide(r, at(o, 'git status'))
   expect(m.rec('me').checkouts[o], 'guard-read-only-git-records-the-checkout-without-a-writer').toMatchObject({ expected: 'main', writer: null })
   m.head(o, 'b')
-  expect((await decide(r, at(o, 'git commit --allow-empty -m m'))).decision, 'guard-commit-after-a-read-only-first-touch-sees-the-drift').toBe('stop')
+  expect((await decide(r, at(o, 'git push origin b'))).decision, 'guard-push-after-a-read-only-first-touch-sees-the-drift').toBe('stop')
   const lone = other(1)
   await decide(r, at(lone, 'ls'))
   expect(m.rec('me').checkouts[lone], 'a command that is not git records nothing').toBeUndefined()
@@ -1875,7 +1844,7 @@ test('guard: a recursive removal of a parent inspects every known checkout under
   for (const c of ['rm -rf /p/t', 'rm -r /p/t/', 'rm -rf /p']) {
     const v = await decide(r, c)
     expect(v.decision, `remove-parent-tombstone-${c}`).toBe('stop')
-    expect(v.reason, `remove-parent-names-the-file-${c}`).toContain('deletes the repository of /p/t/r, so what is not committed there cannot be saved: foreign.txt')
+    expect(v.reason, `remove-parent-names-the-file-${c}`).toContain('deletes the repository of /p/t/r with what only it holds, which cannot be saved: uncommitted files (foreign.txt)')
   }
   expect((await decide(r, 'rm -rf /p/t/r')).decision, 'remove-the-root-itself-still-stops').toBe('stop')
   m.status.set('/p/t/r', [])
@@ -2664,7 +2633,7 @@ test('guard: every git call runs with the config that could run a command off', 
   await mine.touch(other)
   m.shas.set(other, 'sha-other')
   await mine.report(r)
-  const git = m.ran.filter(a => a[0] === 'git' || a.some(x => x.includes('merge-tree')))
+  const git = m.ran.filter(a => a[0] === 'git')
   expect(git.length).toBeGreaterThan(1)
   for (const argv of git) expect(argv.join(' '), 'guard-git-runs-with-fsmonitor-off').toMatch(/core\.fsmonitor=false.*core\.untrackedCache=false/)
 })
@@ -2917,8 +2886,9 @@ test('the module needs a place for records: no HOME and no CC_TUNER_PEERS_DIR le
   const ran = engine(on, m, m.spawn())
   peersDir = undefined
   const { context } = await $.tool.call({ tool: 'Bash', command: 'npm test' })
-  expect(ran).toEqual(['npm test'])
   expect(context?.join(' '), 'record-no-home-no-records').toContain('the peers guard is inactive')
+  expect((await $.tool.call({ tool: 'Bash', command: 'npm test' })).context, 'said once').toBeUndefined()
+  for (const command of ['git reset --hard', 'rm f']) for (const time of ['first', 'second']) expect((await $.tool.call({ tool: 'Bash', command })).context?.join(' '), `${command} ${time}`).toContain('nothing this command discards was saved first')
   expect([...m.files.keys()].filter(p => p.endsWith('.json'))).toEqual([])
 })
 
@@ -3056,9 +3026,9 @@ test('guard: a rebase in progress is not drift', async () => {
   await ready
   m.end(peer.pid)
   m.head(r, undefined)
-  expect((await decide(r, 'git commit -m m')).decision).toBe('stop')
+  expect((await decide(r, 'git push origin main')).decision).toBe('stop')
   m.mkdir(`${r}/.git/rebase-merge`)
-  expect((await decide(r, 'git commit -m m')).decision, 'guard-rebase-in-progress-skips-drift').toBe('allow')
+  expect((await decide(r, 'git push origin main')).decision, 'guard-rebase-in-progress-skips-drift').toBe('allow')
   m.drop(`${r}/.git/rebase-merge`)
   m.mkdir(`${r}/.git/rebase-apply`)
   expect((await decide(r, 'git push origin main')).decision).toBe('allow')
@@ -3079,7 +3049,7 @@ test('guard: the reasons name the safe way first, and the choice is the agent\'s
   expect(owned).toContain('Your call, not the user')
   m.end(peer.pid)
   m.head(r, 'x')
-  const drift = (await decide(r, 'git commit -m m')).reason!
+  const drift = (await decide(r, 'git push origin x')).reason!
   expect(drift, 'guard-drift-names-both-branches').toContain('would run on x in /w/r; this session was last on main')
   expect(drift, 'guard-drift-offers-no-way-back-to-the-wrong-branch').not.toContain('git switch')
 })
@@ -3192,7 +3162,7 @@ test('the module lets a commit run when the process list cannot be read, says so
   expect(ran.length).toBe(4)
 })
 
-test('a guard that failed is left alone for the calls that follow', async ($, on) => {
+test('a guard that failed is left alone for the calls that follow, but for a step that discards', async ($, on) => {
   const { m } = machine()
   m.repo('/w/r')
   let asked = 0
@@ -3201,11 +3171,12 @@ test('a guard that failed is left alone for the calls that follow', async ($, on
   await $.tool.call({ tool: 'Bash', command: 'npm test' })
   const after = asked
   expect(after).toBeGreaterThan(0)
-  for (const command of ['git add -A', 'git reset --hard']) expect((await $.tool.call({ tool: 'Bash', command })).deny, command).toBeUndefined()
+  for (const command of ['git add -A', 'git status']) expect((await $.tool.call({ tool: 'Bash', command })).deny, command).toBeUndefined()
   await $.tool.call({ tool: 'Read', file_path: '/w/r/f' })
   await $.tool.call({ tool: 'Edit', file_path: '/w/r/f', old_string: 'a', new_string: 'b' })
   expect(asked, 'guard-failure-is-not-repeated-on-every-call').toBe(after)
-  expect(ran).toEqual(['npm test', 'git add -A', 'git reset --hard'])
+  expect((await $.tool.call({ tool: 'Bash', command: 'git reset --hard' })).deny, 'it is tried again').toContain('could not read git status')
+  expect(ran).toEqual(['npm test', 'git add -A', 'git status'])
 })
 
 test('guard: next to a peer that writes in the checkout, removing a directory that holds a file it edited stops', async () => {
@@ -3337,14 +3308,14 @@ test('guard: git checkout of a tree and paths without -- discards those paths, a
   for (const c of ['git checkout HEAD other.ts', 'git checkout main --', 'git checkout -b x main']) expect(await said(c), c).toBeUndefined()
 })
 
-test('guard: a checkout of a tree and paths does not excuse the next commit from the branch check; one that ends in -- is a switch', async () => {
+test('guard: a checkout of a tree and paths does not excuse the next push from the branch check; one that ends in -- is a switch', async () => {
   const { m, r, peer, ready, decide } = world()
   await ready
   m.refs.add('HEAD')
   expect((await decide(r, 'git checkout main --')).reason, 'a switch next to a writer').toContain('switching branches')
   m.end(peer.pid)
   m.head(r, 'x')
-  expect((await decide(r, 'git checkout HEAD a.ts', then('git commit -m m'))).reason).toContain('would run on x')
+  expect((await decide(r, 'git checkout HEAD a.ts', then('git push origin x'))).reason).toContain('would run on x')
 })
 
 test('guard: the directory of git -C and env -C is read as that of a cd: expanded, or one nobody can tell', async ($, on) => {

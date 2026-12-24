@@ -41,12 +41,12 @@ const test = (name, f) => cases.push([name, f])
 const lstart = ms => { const d = new Date(ms).toUTCString().split(/[ ,]+/); return d[0] + ' ' + d[2] + ' ' + d[1].replace(/^0/, ' ') + ' ' + d[4] + ' ' + d[3] }
 let machines = 0
 class Machine {
-  constructor() { this.dir = ROOT + '/m' + ++machines; this.live = new Map(); this.pid = 1000; this.off = 0; this.slow = false; this.noPs = false; this.ran = []; fs.mkdirSync(this.dir) }
+  constructor() { this.dir = ROOT + '/m' + ++machines; this.live = new Map(); this.pid = 1000; this.off = 0; this.slow = false; this.noPs = false; this.full = false; this.ran = []; fs.mkdirSync(this.dir) }
   world(pid) {
     return {
       dir: async () => this.dir + '/peers', config: async () => this.dir + '/resources.json', home: async () => env.HOME,
       read: async p => fs.readFileSync(p, 'utf8'),
-      write: async (p, t) => put(p, t),
+      write: async (p, t) => { if (this.full) throw new Error('no space left'); put(p, t) },
       list: async d => fs.readdirSync(d, { withFileTypes: true }).map(e => { const s = fs.lstatSync(d + '/' + e.name); return { name: e.name, kind: e.isDirectory() ? 'dir' : 'file', size: s.size, mtimeMs: s.mtimeMs, isLink: e.isSymbolicLink() } }),
       stat: async p => { try { const s = fs.statSync(p); return { kind: s.isDirectory() ? 'dir' : 'file', realPath: fs.realpathSync(p), mtimeMs: s.mtimeMs, size: s.size } } catch { return undefined } },
       now: () => Date.now() + this.off,
@@ -104,7 +104,7 @@ class Session {
 const keyOf = v => /CC_TUNER_ACK=([0-9a-f]{8})/.exec(v.reason ?? '')?.[1]
 const refsOf = top => must(top, "git for-each-ref --sort=refname --format='%(refname)' refs/cc-tuner/saved").split('\n').filter(Boolean)
 const refOf = v => /refs\/cc-tuner\/saved\/[0-9a-f-]+/.exec(v.reason ?? '')?.[0]
-const backOf = v => /[Bb]ring back what is not yours: `([^]+)`\.$/.exec(v.reason ?? '')?.[1]
+const backOf = v => /bring it back: `([^]+)`\.$/.exec(v.reason ?? '')?.[1]
 
 // Every file of a checkout as the disk has it: kind, mode and bytes. And what a save must leave as it was.
 function disk(top, dir = top, out = {}) {
@@ -152,7 +152,7 @@ function busy(m, name) {
   return top
 }
 for (const [command, some] of [['git reset --hard'], ['git checkout -f'], ['git switch --discard-changes main'], ['git checkout -- .'], ['git restore .'], ['git restore --staged --worktree .'], ['git checkout HEAD .'], ['git clean -fd'],
-  ["git clean -ffd 'sp ace'"], ["rm -rf -- '[id]'"], ['git checkout -- swap dir/x'], ['git restore --source=HEAD -W -S swap dir'], ['rm -rf src sp*'], ['rm -rf -- * .gitignore'], ['git rm -rqf .'], ["git checkout -- '[id]/page.tsx'"], ['git add -A && git reset --hard'], ['git add . && git rm -rqf .'],
+  ["git clean -ffd 'sp ace'"], ["rm -rf -- '[id]'"], ['git checkout -- swap dir/x'], ['git restore --source=HEAD -W -S swap dir'], ['rm -rf src sp*'], ['rm -f a.txt src/c.txt "it\'s [id]/"*'], ['rm -rf -- * .gitignore'], ['git rm -rqf .'], ["git checkout -- '[id]/page.tsx'"], ['git add -A && git reset --hard'], ['git add . && git rm -rqf .'],
   ['git restore --staged . && git restore .'], ['git reset -q && git checkout .'], ['git reset -q; git checkout -- .; git clean -fd'], ['git add -A && git restore --staged . && git clean -fd'],
   ['git reset --hard $NOWHERE'], ['cd src\nfor f in 1 2; do\n  git checkout -- .\ndone\ngit clean -fd ..'], ['git reset -q --hard && git clean -qfd']]) {
   test('saved: ' + command, async () => {
@@ -339,8 +339,8 @@ test('saved: silent when all of it is this session\'s own edits, a note when one
   await s.edit('a.txt', 'mine over it\n')
   put(top + '/a.txt', 'user\n'); must(top, 'git commit -qam user')
   await s.bash('git status')
-  const w = await s.bash('sed -i.bak s/a/b/ src/c.txt; git checkout -- src; rm -f src/*.bak')
-  is('what a command made is not known to be its own', w.decision === 'allow' || w.decision === 'note', true)
+  await s.bash('echo made > src/c.txt')
+  is('what a command made is not known to be its own', (await s.bash('git checkout -- src')).decision, 'note')
 })
 
 test('saved: an edit over a change of the user or of another session does not make it silent', async () => {
@@ -381,6 +381,56 @@ test('saved: an untracked file the destination holds, or one in its way', async 
   is('they are saved, the bystander is not named', [v.decision, v.reason.includes('bystander'), sh(top, 'git ls-tree -r --name-only ' + refOf(v)).out.trimEnd().split('\n').sort()], ['note', false, [' lead', 'a', 'd/f', 'e', 'u.txt']])
   must(top, 'git reset -q --hard main')
   restored('collisions', top, refOf(v), was)
+  for (const c of ['git checkout -f other', 'git switch -f other', 'git switch -f -c nb other', 'git checkout -f -b nb other', 'git switch -f -', 'git checkout -f -', 'git switch -q -c x && git switch -f @{-2}', 'git checkout - -- u.txt']) {
+    const n = new Machine()
+    const r = n.repo({ a: 'a\n' })
+    must(r, 'git switch -qc other && echo t > u.txt && git add . && git commit -qm o && git switch -q main')
+    put(r + '/u.txt', 'user\n')
+    const w = await n.session('me', r).bash(c)
+    is(c, [w.decision, text(r + '/u.txt'), must(r, 'git show ' + refOf(w) + ':u.txt')], ['note', 't\n', 'user'])
+  }
+})
+
+test('saved: an untracked file that a step of the call itself brings into the destination', async () => {
+  for (const c of ['git fetch -q && git reset --hard origin/main', 'git fetch -q origin; git checkout -f origin/main', 'git remote update >/dev/null && git reset --hard @{u}', 'git fetch -q origin main && git reset --hard FETCH_HEAD', 'cd "$PWD" && git fetch -q && git reset --hard origin/main']) {
+    const m = new Machine()
+    const up = m.repo({ a: 'a\n' }, 'up')
+    must(m.dir, 'git clone -q up r')
+    must(up, 'echo t > n.txt && git add . && git commit -qm n')
+    const top = m.dir + '/r'
+    put(top + '/n.txt', 'user\n')
+    const s = m.session('me', top)
+    const v = await s.bash(c)
+    is(c, [v.decision, text(top + '/n.txt'), must(top, 'git show ' + refOf(v) + ':n.txt')], ['note', 't\n', 'user'])
+    put(top + '/other', 'user\n')
+    is('HEAD and what is before it stay where they are', [(await s.judge('git fetch -q && git reset --hard')).decision, (await s.judge('git fetch -q && git reset --hard HEAD~1')).decision], ['allow', 'allow'])
+  }
+})
+
+test('saved: what an abort or a skip throws away', async () => {
+  const start = { merge: 'git merge -q x', rebase: 'git rebase -q x', 'cherry-pick': 'git cherry-pick x', revert: 'git revert --no-edit HEAD~1', am: 'git format-patch -q -1 x --stdout > ../p && git am -q -3 ../p' }
+  for (const c of ['git merge --abort', 'git rebase --abort', 'git rebase --skip', 'git cherry-pick --abort', 'git cherry-pick --skip', 'git revert --abort', 'git am --abort', 'git am --skip']) {
+    const m = new Machine()
+    const top = m.repo({ 'a.txt': 'a\n', 'b.txt': 'b\n' })
+    must(top, 'git switch -qc x && echo x > a.txt && git commit -qam x && git switch -q main && echo m > a.txt && git commit -qam m && echo n > a.txt && git commit -qam n')
+    must(top, '! { ' + start[c.split(' ')[1]] + '; } >/dev/null 2>&1')
+    put(top + '/a.txt', 'resolved\n'); must(top, 'git add a.txt'); put(top + '/b.txt', 'user\n')
+    const v = await m.session('me', top).bash(c)
+    is(c, [v.decision, must(top, 'git show ' + refOf(v) + ':a.txt'), must(top, 'git show ' + refOf(v) + ':b.txt')], ['note', 'resolved', 'user'])
+  }
+})
+
+test('the guard runs no program of the repository to fetch a missing object', async () => {
+  const m = new Machine()
+  const src = m.repo()
+  must(src, 'git config uploadpack.allowFilter true')
+  must(m.dir, 'git clone -q --no-checkout --filter=tree:0 file://' + src + ' partial 2>/dev/null')
+  const top = m.dir + '/partial'
+  must(top, 'git config remote.origin.url "ext::sh -c echo% ran% >>% ' + m.dir + '/ran" && git config protocol.ext.allow always')
+  has('unread', (await m.session('me', top).judge('git reset --hard')).reason, 'could not read git status')
+  is('the guard', text(m.dir + '/ran'), undefined)
+  sh(top, 'git status')
+  is('git itself does', text(m.dir + '/ran')?.includes('ran'), true)
 })
 
 test('saved: an untracked file under a path taken from another commit', async () => {
@@ -471,7 +521,11 @@ test('saved: at most 50 refs stay, and never one of the save that is made', asyn
   m.off = 1700000100_000 - Date.now()
   put(top + '/a.txt', 'user\n')
   const v = await s.judge('git reset --hard')
-  is('50 of them', [refsOf(top).filter(r => /saved\/\d/.test(r)).length, refsOf(top).includes(refOf(v)), refsOf(top).includes('refs/cc-tuner/saved/mine')], [50, true, true])
+  is('those of a day stay, however many', refsOf(top).filter(r => /saved\/\d/.test(r)).length, 61)
+  m.off += 2 * 24 * 3600_000
+  put(top + '/a.txt', 'later\n')
+  const w = await s.judge('git reset --hard')
+  is('50 of them', [refsOf(top).filter(r => /saved\/\d/.test(r)).length, refsOf(top).includes(refOf(w)), refsOf(top).includes('refs/cc-tuner/saved/mine')], [50, true, true])
   must(top, 'git checkout -- .; for i in $(seq 1 60); do echo $i > a.txt; git stash -q; done')
   m.off += 1000
   await s.judge('git stash clear')
@@ -575,7 +629,9 @@ test('stop: a main checkout with changes whose .git goes too, unless this sessio
     const s = m.session('me', top)
     await s.start()
     const c = command.replace('/ABS', m.dir)
-    is(c + ' clean', (await s.judge(c, m.dir + cwd)).decision, 'allow')
+    has(c + ' clean', (await s.judge(c, m.dir + cwd)).reason, 'which cannot be saved: commits on no remote.')
+    must(top, 'git update-ref refs/remotes/origin/main HEAD')
+    is(c + ' pushed', (await s.judge(c, m.dir + cwd)).decision, 'allow')
     put(top + '/a.txt', 'user\n')
     const v = await s.bash(c, m.dir + cwd)
     is(c, [v.decision, text(top + '/a.txt')], ['stop', 'user\n'])
@@ -597,6 +653,78 @@ test('stop: a main checkout with changes whose .git goes too, unless this sessio
   must(top, 'git init -q vendor/x && echo user > vendor/x/f')
   const t = n.session('me', top)
   is('the user\'s own repository inside', [(await t.judge('git clean -ffd')).decision, (await t.judge('rm -rf vendor')).decision, (await t.judge('git clean -fd')).decision], ['stop', 'stop', 'allow'])
+})
+
+test('stop: a repository that goes with a commit or a stash only it has, its .git too', async () => {
+  const m = new Machine()
+  const up = m.repo({ a: 'a\n' }, 'up')
+  must(m.dir, 'git clone -q up r')
+  const top = m.dir + '/r'
+  const s = m.session('me', up)
+  is('a clean clone', [(await s.judge('rm -rf ../r')).decision, (await s.judge('rm -rf ../r/.git')).decision], ['allow', 'allow'])
+  must(top, 'git switch -qc feat && git commit -q --allow-empty -m mine && git switch -q main')
+  for (const c of ['rm -rf ../r', 'rm -rf ../r/.git']) has(c, (await s.bash(c)).reason, 'commits on no remote', 'CC_TUNER_ACK=')
+  must(top, 'git branch -qD feat && echo user > a && git stash -q')
+  for (const c of ['rm -rf ../r', 'rm -rf ../r/.git']) has(c, (await s.bash(c)).reason, 'saved: stash entries.')
+  must(top, 'git stash drop -q'); put(top + '/a', 'user\n')
+  has('.git under a change', (await s.bash('rm -rf ../r/.git')).reason, 'uncommitted files (a)')
+  is('a file in .git', (await s.judge('rm -f ../r/.git/index.lock')).decision, 'allow')
+  is('acked', [(await s.acked('rm -rf ../r')).decision, fs.existsSync(top)], ['allow', false])
+})
+
+test('stop: ignored files a removal takes, unless another worktree has the same bytes', async () => {
+  const m = new Machine()
+  const top = m.repo({ 'a.txt': 'a\n', 'app/x': 'x\n', '.gitignore': '.env\nprivate\nnode_modules\n.worktrees\n' })
+  must(top, 'git worktree add -q ../w -b w && git worktree add -q ../v -b v && git worktree add -q .worktrees/n -b n')
+  const [w, v] = [m.dir + '/w', m.dir + '/v']
+  put(w + '/.env', 'K=1\n'); put(w + '/app/.env', 'K=2\n'); put(w + '/private/d/k', 'k'); put(w + '/node_modules/x', 'x')
+  const s = m.session('me', top)
+  for (const c of ['git worktree remove ../w', 'git worktree remove --force ../w', 'rm -rf ../w', 'rm -rf ../w/app', 'rm ../w/.env', 'rm -rf ../w/private', 'rm -rf ../w/private/d', 'cd "$D" && git worktree remove ../w', 'cd "$D" && rm -rf ../w']) {
+    const x = await s.judge(c)
+    if (c.startsWith('cd')) has(c, x.reason, 'would take ignored files of ' + w)
+    else { is(c, x.decision, 'stop'); has(c, x.reason, 'ignored files', 'CC_TUNER_ACK=') }
+  }
+  for (const c of ['rm -rf ../w/node_modules', 'rm -rf ../w/node_modules/x', 'rm ../w/private', 'rm -f ../w/private/none', 'git worktree remove .worktrees/n', 'rm -rf .worktrees/n', 'rm -rf .worktrees']) is(c, (await s.judge(c)).decision, 'allow')
+  put(top + '/.worktrees/n/a.txt', 'user\n')
+  has('a worktree in an ignored directory is judged as one', (await s.judge('rm -rf .worktrees')).reason, 'worktree add -f --detach')
+  put(v + '/.env', 'K=1\n'); put(v + '/app/.env', 'K=2\n'); put(v + '/private/d/k', 'k')
+  for (const c of ['git worktree remove ../w', 'rm -rf ../w', 'rm -rf ../w/app', 'rm ../w/.env', 'rm -rf ../w/private/d']) is(c + ' with a copy', (await s.judge(c)).decision, 'allow')
+  for (const c of ['rm -rf ../w ../v', 'git worktree remove ../w && git worktree remove ../v', 'rm ../w/.env ../v/.env', 'cd "$D" && rm -rf ../w ../v']) has(c, (await s.judge(c)).reason, 'ignored files')
+  put(v + '/.env', 'K=9\n')
+  is('other bytes', (await s.judge('rm -rf ../w')).decision, 'stop')
+  fs.rmSync(v + '/.env'); fs.symlinkSync(w + '/.env', v + '/.env')
+  is('a link to it is no copy', (await s.judge('rm -rf ../w')).decision, 'stop')
+  fs.rmSync(top + '/.env', { force: true }); fs.rmSync(v + '/.env'); put(v + '/.env', 'K=1\n')
+  fs.rmSync(w + '/.env'); fs.symlinkSync(v + '/.env', w + '/.env')
+  is('a link is, to the file it leads to', (await s.bash('git worktree remove ../w')).decision + fs.existsSync(w), 'allowfalse')
+})
+
+test('stop: a decision stands when the session\'s record cannot be written', async () => {
+  const m = new Machine()
+  const top = m.repo({ 'a.txt': 'a\n', '.gitignore': '.env\n' })
+  put(top + '/.env', 'K'); put(top + '/a.txt', 'user\n')
+  const s = m.session('me', top)
+  m.full = true
+  is('ignored files', [(await s.bash('git clean -fdx')).decision, text(top + '/.env')], ['stop', 'K'])
+  const v = await s.bash('git reset --hard')
+  is('a save', [v.decision, must(top, 'git show ' + refOf(v) + ':a.txt')], ['note', 'user'])
+  has('it says so', v.inactive, 'no space left')
+})
+
+test('clean without -d takes nothing from a directory with no tracked file in it', async () => {
+  const m = new Machine()
+  const top = m.repo({ a: 'a\n', 'src/b': 'b\n', '.gitignore': '*.key\n' })
+  put(top + '/new/a.txt', 'user\n'); put(top + '/new/deep/b', 'user\n'); put(top + '/new/k.key', 'k')
+  const s = m.session('me', top)
+  for (const c of ['git clean -f', 'git clean -fx']) is(c, [(await s.bash(c)).decision, refsOf(top), text(top + '/new/a.txt')], ['allow', [], 'user\n'])
+  put(top + '/src/n', 'user\n')
+  const v = await s.bash('git clean -f')
+  is('beside a tracked file', [v.decision, text(top + '/src/n'), v.reason.includes('new/')], ['note', undefined, false])
+  const was = disk(top)
+  const w = await s.bash('git clean -f', top + '/new')
+  restored('from in it', top, refOf(w), was)
+  const x = await s.bash('git add new/a.txt && git clean -f')
+  if (text(top + '/new/deep/b') === undefined) is('after an add', must(top, 'git show ' + refOf(x) + ':new/deep/b'), 'user')
 })
 
 test('stop: a repository made just before the session is not the session\'s', async () => {
@@ -697,6 +825,18 @@ test('staging and committing never stop, and name what another session edited or
 })
 
 // --- 5. a directory nobody can read -----------------------------------------------------------------------------------
+test('an unread directory: a linked worktree no session was in is saved too', async () => {
+  const m = new Machine()
+  const top = m.repo()
+  must(top, 'git worktree add -q ../w -b w')
+  put(m.dir + '/w/a.txt', 'user\n')
+  for (const c of ['cd "$D" && git reset --hard', 'cd "$D" && git merge --abort', 'cd "$D" && rm a.txt', 'git -C "$D" checkout -- .']) {
+    const v = await m.session('me', top).judge(c)
+    is(c, [v.decision, must(top, 'git show ' + refOf(v) + ':a.txt')], ['note', 'user'])
+    m.live.clear()
+  }
+})
+
 test('an unread directory: every checkout it may mean is saved, and only what cannot be saved in the cwd\'s stops', async () => {
   for (const c of ['cd "$D" && git reset --hard', 'git -C "$D" checkout -- .', 'cd "$D" && git clean -fd', 'cd "$D" && git add -A && git clean -fd', 'cd "$D" && rm -rf src', 'cd /nonexistent; git reset --hard', 'cd "$D" && git checkout -f main', 'cd "$D" && git checkout .', 'cd "$D" && git checkout a.txt', 'cd "$D" && git checkout src', 'cd "$D" && git worktree remove --force ../w; cd "$D" && git checkout -- a.txt']) {
     const m = new Machine()

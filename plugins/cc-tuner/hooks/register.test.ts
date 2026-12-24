@@ -397,6 +397,9 @@ interface Step { words: string[]; dir: string; op: string; writes: boolean; assu
 const show = (s: Step) => `${s.dir || '.'} ${s.op || '-'} ${s.words.join(' ')}${s.writes ? ' >' : ''}`
 
 const COMMANDS = [
+  ['echo $((i+1)) x$(((i+1)*2))', ['. - echo $() x$()']],
+  ['echo $(( $(git status) + 1 ))', ['. - git status', '. - echo $()']],
+  ['echo $((cd sub; ls) | wc -l)', ['sub ; ls', '. | wc -l', '. - echo $()']],
   ['npm test', ['. - npm test']],
   ['FOO=1 npm test', ['. - npm test']],
   ['bash "/p/scripts/heavy.sh" --weight 2 --label x -- npm test', ['. - npm test']],

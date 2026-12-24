@@ -1,6 +1,6 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
 import { HEAVY_LIST, closeDenial, heavyDenial, heavySteps, planOf, progressOf, runConfig, sliceOf, specOf } from './barriers'
-import { ADDED, GLOB, Peers, UNKNOWN, join, world, type Event, type Verdict } from './peers'
+import { ADDED, GLOB, Peers, UNKNOWN, discards, join, world, type Event, type Verdict } from './peers'
 
 // Claude Code stops a session's background tasks when the process exits, but
 // a /clear ends the conversation and leaves them running under the next one.
@@ -307,9 +307,25 @@ function commands(text: string, base = '', first = '', top = 0, home = '', loose
     return out
   }
 
+  // Where the `))` that closes a `$((` stands, or -1 when it is a $( with a subshell in it.
+  function arithmetic(from: number): number {
+    let depth = 0
+    for (let k = from; k < text.length; k++) {
+      if (text[k] === '(') depth++
+      else if (text[k] === ')' && depth-- === 0) return text[k + 1] === ')' ? k : -1
+    }
+    return -1
+  }
+
   // At $( or a backquote: scans the body as commands and moves past it, keeping them unless literal.
   function substitution(): boolean {
     const kept = found.length
+    const close = text.startsWith('$((', i) ? arithmetic(i + 3) : -1
+    if (close !== -1) {
+      for (i += 3; i < close;) if (!substitution()) i++
+      i = close + 2
+      return true
+    }
     if (text.startsWith('$(', i)) {
       const [outerDir, outerArmed, outerLoose, outerOp, outerScope] = [dir, armed, loose, op, scope]
       i += 2
@@ -578,7 +594,8 @@ const noted = <T extends { deny?: string; context?: readonly string[] }>(ran: T,
 // A guard that fails never stops the call, but it says so: in the debug log, and once a session in the call's
 // own result, so the agent knows nothing is watching its steps. The guard says the same of a checkout or a process
 // list it could not read (`inactive` on its verdict). After a failure the guard is left alone for a minute, so the
-// calls that follow go on at once instead of failing the same way.
+// calls that follow go on at once instead of failing the same way. A step that discards is tried all the same, and each one that
+// runs unsaved is told.
 const told = new Set<string | undefined>()
 const REST = 60_000
 let down = 0
@@ -589,16 +606,18 @@ function inactive(sid: string | undefined, why: string, tell: boolean, after?: s
   told.add(sid)
   return after === undefined ? `cc-tuner: the peers guard is inactive (${why})` : `${after} The peers guard is inactive (${why}).`
 }
-async function fault($: EngineInterface, err: unknown, tell: boolean): Promise<Verdict | undefined> {
+async function fault($: EngineInterface, err: unknown, tell: boolean, unsaved = false): Promise<Verdict | undefined> {
   const why = err instanceof Error ? err.message : String(err)
   down = Date.now() + REST
   await Promise.resolve().then(() => $.ui.log(`cc-tuner: peers guard failed: ${why}`, { to: 'debug' })).catch(() => undefined)
+  if (unsaved) return { decision: 'note', reason: `cc-tuner: the peers guard is inactive (${why}), so nothing this command discards was saved first` }
   const said = inactive(await $.session.id().catch(() => undefined), why, tell)
   return said === undefined ? undefined : { decision: 'note', reason: said }
 }
 
 async function guard($: EngineInterface, event: Partial<Event> & Pick<Event, 'phase'>): Promise<(Verdict & { line?: string }) | undefined> {
-  if (resting()) return undefined
+  const losing = event.phase === 'before' && event.steps?.some(s => discards(s.words) || s.words[1] === 'checkout') === true
+  if (resting() && !losing) return undefined
   try {
     const t = Date.now()
     const session_id = await $.session.id()
@@ -606,10 +625,11 @@ async function guard($: EngineInterface, event: Partial<Event> & Pick<Event, 'ph
     await Promise.resolve()
       .then(() => $.ui.log(`cc-tuner: peers decided ${verdict.decision} in ${Date.now() - t} ms`, { to: 'debug' }))
       .catch(() => undefined)
+    down = 0
     const said = verdict.inactive === undefined || verdict.decision === 'stop' ? undefined : inactive(session_id, verdict.inactive, event.phase === 'before', verdict.reason)
     return said === undefined ? verdict : { ...verdict, decision: 'note', reason: said }
   } catch (err) {
-    return fault($, err, event.phase === 'before')
+    return fault($, err, event.phase === 'before', losing)
   }
 }
 
@@ -687,8 +707,8 @@ async function closeBarrier($: EngineInterface, taskId: string, subject: string 
 }
 
 const TOOLS = [
-  { name: 'peers_report', description: 'Lists the live Claude sessions of a repository and its product: branch, claims, edited paths, and merge conflicts with HEAD.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'A directory in the repository; the cwd by default.' } } } },
-  { name: 'peers_claim', description: 'Publishes the open Owned paths of a plan as this session\'s claim and adds the plan to the run record, which keeps the heavy-command and slice-close barriers on until peers_release {run: true}; then reports peers and their overlap with it.', inputSchema: { type: 'object', properties: { plan: { type: 'string', description: 'The plan file, relative to the cwd.' } }, required: ['plan'] } },
+  { name: 'peers_report', description: 'Lists the live Claude sessions of a repository and its product: branch, claims and edited paths.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'A directory in the repository; the cwd by default.' } } } },
+  { name: 'peers_claim', description: 'Publishes the open Owned paths of a plan as this session\'s claim and adds the plan to the run record, which keeps the heavy-command and slice-close barriers on until peers_release {run: true}; then reports peers and their overlap with it.', inputSchema: { type: 'object', properties: { plan: { type: 'string', description: 'The plan file, absolute or relative to the cwd.' } }, required: ['plan'] } },
   { name: 'peers_release', description: 'Releases a resource lease this session holds (key), or with run: true ends the run record that keeps the heavy-command and slice-close barriers on.', inputSchema: { type: 'object', properties: { key: { type: 'string', description: 'The resource lease to release.' }, run: { type: 'boolean', description: 'End this session\'s run record instead.' } } } },
 ]
 
@@ -746,7 +766,8 @@ export const register: Register = on => {
     if (heavy !== undefined) return { deny: heavy }
     // The command can move the shell: its directories are read from the cwd it started in, before and after.
     const cwd = await $.session.cwd().catch(() => undefined)
-    const before = faulted ?? await guard($, { phase: 'before', tool: 'Bash', cwd, steps: parsed, acks: acks(e.command) })
+    const decided = await guard($, { phase: 'before', tool: 'Bash', cwd, steps: parsed, acks: acks(e.command) })
+    const before = decided?.reason === undefined && faulted !== undefined ? { ...decided, ...faulted } : decided
     if (before?.decision === 'stop') return { deny: before.reason ?? 'cc-tuner: stopped' }
     const ran = await next(command === e.command ? e : { ...e, command })
     await guard($, { phase: 'after', tool: 'Bash', cwd, steps: parsed, seen: before?.seen, ok: ran.deny === undefined })
