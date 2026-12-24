@@ -74,6 +74,7 @@ USAGE
 RUN_DIR=""       # this run's logs and bytecode caches
 BACKUP=""        # the original, outside the working tree
 BACKUP_LIVE=""   # set while the working file may differ from the original
+MUTANT=""        # the mutant's hash: anything else in the file at restore time was saved during the run
 TEST_PID=""
 
 # Every exit after the backup exists goes through restore.
@@ -198,12 +199,20 @@ restore_failed() {
   exit 2
 }
 restore() {
-  local tmp
+  local tmp now kept
   [ -n "$BACKUP_LIVE" ] || return 0
   if [ ! -f "$BACKUP" ]; then
     printf 'mutate: RESTORE IMPOSSIBLE for %s — the original at %s is gone (a test or mutation command deleted it). The mutant is still in the file; recover it from git or your editor.\n' \
       "$FILE" "$BACKUP" >&2
     exit 2
+  fi
+  if [ -n "$MUTANT" ] && [ -f "$FILE" ] && [ ! -L "$FILE" ]; then
+    now="$(sha_of "$FILE")"
+    if [ "$now" != "$MUTANT" ] && [ "$now" != "$BEFORE" ]; then
+      kept="$(mktemp "$BACKUP.edited.XXXXXX" 2>/dev/null)" && cp "$FILE" "$kept" 2>/dev/null \
+        || restore_failed "NOT RESTORED (the file changed during the run and no copy of it can be kept)"
+      printf 'mutate: %s changed while the mutant was in it; that version is kept at %s\n' "$FILE" "$kept" >&2
+    fi
   fi
   tmp="$(mktemp "$TARGET_DIR/.mutate.restore.XXXXXX" 2>/dev/null)" \
     || restore_failed "RESTORE FAILED (cannot stage a copy)"
@@ -233,10 +242,17 @@ fi
 BEFORE="$(sha_of "$FILE")"; BEFORE_MODE="$(mode_of "$FILE")"
 # Published whole or not at all: a copy cut short by a kill is never at the backup's name, and ln fails
 # when the name exists, so of two runs on one file only one owns the original. The leftover check above
-# runs before the baseline and cannot tell.
+# runs before the baseline and cannot tell. mv -n covers a filesystem without hard links.
 STAGE="$BACKUP.$$.stage"
 cp "$FILE" "$STAGE" 2>/dev/null && [ "$(sha_of "$STAGE")" = "$BEFORE" ] || { rm -f "$STAGE"; die "cannot copy $FILE to $STAGE"; }
-ln "$STAGE" "$BACKUP" 2>/dev/null || { rm -f "$STAGE"; die "an earlier mutation of $FILE did not restore, or is still running: $BACKUP exists"; }
+if ! ln "$STAGE" "$BACKUP" 2>/dev/null; then
+  [ -e "$BACKUP" ] || mv -n "$STAGE" "$BACKUP" 2>/dev/null
+  if [ -e "$STAGE" ]; then
+    rm -f "$STAGE"
+    [ -e "$BACKUP" ] && die "an earlier mutation of $FILE did not restore, or is still running: $BACKUP exists"
+    die "cannot create $BACKUP"
+  fi
+fi
 rm -f "$STAGE"
 BACKUP_LIVE=1
 
@@ -258,6 +274,7 @@ if [ "$(sha_of "$FILE")" = "$BEFORE" ]; then
 fi
 
 # 3. The mutant must parse.
+MUTANT="$(sha_of "$FILE")"
 logs mutant
 if ! MUTATE_FILE="$FILE" sh -c "$SYNTAX_CMD" >"$RUN_DIR/syntax.log" 2>&1; then
   restore
