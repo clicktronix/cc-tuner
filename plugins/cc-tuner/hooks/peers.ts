@@ -354,11 +354,11 @@ export function discards(w: readonly string[]): boolean {
   switch (sub) {
     // Without --worktree, --staged only takes files out of the index. No branch has a name that starts with a dot, or a glob in it.
     case 'restore': return !has(source(a).rest, '--staged', 'S') || has(source(a).rest, '--worktree', 'W')
-    case 'checkout': return (a.includes('--') && a[a.length - 1] !== '--') || has(a, '--force', 'f') || (!has(a, '--orphan', 'bB') && (operands(a).length > 1 || a.includes(ADDED) || operands(a).some(x => /^\.|^:|[*?[]/.test(x))))
+    case 'checkout': return a.some(x => x.startsWith('--pathspec-from-file')) || (a.includes('--') && a[a.length - 1] !== '--') || has(a, '--force', 'f') || (!has(a, '--orphan', 'bB') && (operands(a).length > 1 || a.includes(ADDED) || operands(a).some(x => /^\.|^:|[*?[]/.test(x))))
     case 'switch': return has(a, '--force', 'f') || a.includes('--discard-changes')
     case 'reset': return a.includes('--hard') || a.includes('--merge')
     case 'clean': return !has(excludes(a).rest, '--dry-run', 'n')
-    case 'stash': return ['push', 'save', 'drop', 'clear', 'pop'].includes(stashOp(a))
+    case 'stash': return ['drop', 'clear', 'pop'].includes(stashOp(a)) || (['push', 'save'].includes(stashOp(a)) && has(a, '--all', 'a'))
     case 'rm': return has(a, '--force', 'f') && !a.includes('--cached')
     case 'worktree': return a[0] === 'remove'
     default: return ABORTABLE.has(sub) && (a.includes('--abort') || a.includes('--skip'))
@@ -1412,6 +1412,8 @@ class Guard {
   private judged = new Set<string>()
   // Whether more than one step of the call moves the stash, a loop included: which entry each of them means cannot be told.
   private many = false
+  // Whether the call stashes the files itself: a drop then loses them too.
+  private pushes = false
   // Why the directory of the step in hand is not known, while it is judged in each checkout it may mean: only the cwd's stops then.
   private lost: string | undefined
   // Why nothing could be checked in a checkout, when a step that keeps every file ran there unchecked.
@@ -1426,6 +1428,7 @@ class Guard {
       if (ev.tool === 'Bash') {
         let prev: string[] = []
         this.many = plan.filter(p => p.st.words?.[0] === 'for' || (p.st.words?.[1] === 'stash' && !['list', 'show'].includes(stashOp(p.st.words.slice(2))))).length > 1
+        this.pushes = plan.some(p => p.st.words?.[1] === 'stash' && ['push', 'save'].includes(stashOp(p.st.words.slice(2))))
         for (const p of plan) {
           const { st, at } = p
           this.moved = this.chains.get(st.scope ?? 0) ?? new Set()
@@ -1558,7 +1561,10 @@ class Guard {
     const file = await this.restores(w, top, d ?? top)
     const loses = file || discards(w)
     if (['switch', 'checkout', 'restore', 'reset'].includes(sub) && loses) await this.recursing(at, label, a)
-    if (loses && !['stash', 'clean', 'worktree'].includes(sub)) await this.save(at, label)
+    if (loses && !['stash', 'clean', 'worktree'].includes(sub)) {
+      const named = sub === 'restore' ? operands(source(a).rest) : sub === 'rm' || (sub === 'checkout' && !has(a, '--force', 'f')) ? operands(a.includes('--') ? a.slice(a.indexOf('--')) : a) : []
+      await this.save(at, label, { stake: listed ? undefined : await this.plain(top, d, named) })
+    }
     if (sub === 'switch' || sub === 'checkout') {
       // A checkout that names paths, after `--` or past a tree, moves no branch. `git checkout main --` names none.
       const ops = operands(a)
@@ -1570,7 +1576,7 @@ class Guard {
     } else if (rewrites(sub, a)) {
       await this.switch(at, `\`${label}\``)
     } else if (sub === 'stash') {
-      await this.stash(at, label, a)
+      await this.stash(at, label, a, d)
     } else if (sub === 'clean' && loses) {
       await this.clean(at, label, a, d)
     } else if (sub === 'commit') {
@@ -1683,23 +1689,36 @@ class Guard {
 
   // A step that may lose uncommitted files. Which of them a git command reaches is not worked out: every changed and untracked file
   // of the checkout is saved, once no step of the call stopped (`keep`). A removal names its own.
-  private async save(at: Where, label: string, given?: readonly Entry[], whole = false, takes = given !== undefined) {
+  // Next to a live writer only the `stake`, where the command names plain paths, can stop it.
+  private async save(at: Where, label: string, { given, whole = false, takes = given !== undefined, stake }: { given?: readonly Entry[]; whole?: boolean; takes?: boolean; stake?: string[] } = {}) {
     const top = at[0]
     const files = (given ?? await this.listed(at))?.filter(([x, , f]) => x !== '!' && !f.endsWith('/'))
     if (files === undefined) return this.unread(top, label)
     // What an earlier pop brought back goes too.
     if (given === undefined || files.length > 0) for (const s of this.stashes.values()) s.loud = true
     if (files.length === 0) return
-    for (const [r, co] of whole || this.lost !== undefined ? [] : (await this.around(at)).busy) {
-      const hit = files.map(([, , f]) => f).filter(f => co.paths.includes(f))
-      if (hit.length > 0) this.stop('discard', key(top, hit), `${who(r, co)} works in ${top} and edited ${listing(hit)}, which \`${label}\` may take.`)
-    }
+    if (!whole) await this.beside(at, label, files, stake)
     const l = this.losses.get(top) ?? { at, labels: new Set<string>(), files: new Map<string, Entry>(), whole: false, takes: false, lost: this.lost }
     l.labels.add(label)
     l.whole ||= whole
     l.takes ||= takes
     for (const e of files) l.files.set(`${absent(e)}${e[2]}`, e)
     this.losses.set(top, l)
+  }
+
+  // Stops for the files a live writer in the checkout edited, all of them without a `stake`.
+  private async beside(at: Where, label: string, files: readonly Entry[], stake?: readonly string[]) {
+    for (const [r, co] of this.lost !== undefined ? [] : (await this.around(at)).busy) {
+      const hit = files.map(([, , f]) => f).filter(f => co.paths.includes(f) && (stake === undefined || stake.some(s => covers(s, f))))
+      if (hit.length > 0) this.stop('discard', key(at[0], hit), `${who(r, co)} works in ${at[0]} and edited ${listing(hit)}, which \`${label}\` may take.`)
+    }
+  }
+
+  // The paths a command names, below the top; undefined when it names none, or one that is a pattern or the shell's to expand.
+  private async plain(top: string, d: string | undefined, named: readonly string[]): Promise<string[] | undefined> {
+    if (d === undefined || named.length === 0 || named.some(x => GLOB.test(x) || unresolved(x) || expands(x))) return undefined
+    const base = await this.p.real(d)
+    return named.map(x => relpath(join(base, x), top))
   }
 
   // The files among these this session did not edit with Edit or Write, or that hold someone else's change too.
@@ -1736,7 +1755,7 @@ class Guard {
   // A clean. What it takes of the ignored files, and of repositories inside, is what git says.
   private async clean(at: Where, label: string, a: readonly string[], d: string | undefined) {
     const [{ rest }, top] = [excludes(a), at[0]]
-    await this.save(at, label, undefined, false, true)
+    await this.save(at, label, { takes: true })
     const [only, twice] = [has(rest, '-X', 'X'), flags(rest).join('').replace(/--force/g, 'f').replace(/[^f]/g, '').length > 1]
     if (!only && !twice && !has(rest, '-x', 'x')) return
     const found = (await this.listed(at, true))?.filter(([x, , f]) => (x === '!' && !REBUILT.test(f)) || (x === '?' && twice && f.endsWith('/')))
@@ -1759,10 +1778,12 @@ class Guard {
     if (own !== undefined && own[0] !== top) await this.takes(own, label, [own[0]])
   }
 
-  private async stash(at: Where, label: string, a: readonly string[]) {
+  private async stash(at: Where, label: string, a: readonly string[], d: string | undefined) {
     const op = stashOp(a)
     if (op === 'push' || op === 'save') {
-      await this.save(at, label)
+      // The files are safe in the entry, but gone from under a peer that works on them.
+      const files = (await this.listed(at))?.filter(([x]) => x !== '?' || has(a, '--include-untracked', 'u') || has(a, '--all', 'a')) ?? []
+      await this.beside(at, label, files, op === 'push' && !a.some(x => x.startsWith('--pathspec-from-file')) ? await this.plain(at[0], d, operands(a[0] === 'push' ? message(a.slice(1)).rest : [])) : undefined)
       if (!has(a, '--all', 'a')) return
       const ignored = (await this.listed(at, true))?.filter(([x, , f]) => x === '!' && !REBUILT.test(f)).map(([, , f]) => f) ?? []
       if (ignored.length > 0) this.ignored(at[0], label, ignored, 'Use `-u`, which leaves them.')
@@ -1773,6 +1794,7 @@ class Guard {
       const n = op === 'clear' || this.many ? undefined : /^(?:stash@\{)?(\d+)\}?$/.exec(operands(a.slice(1))[0] ?? '0')?.[1]
       const s = this.stashes.get(at[1]) ?? { at, label, entries: new Set<string>(), loud: false, lost: this.lost }
       if (op !== 'pop') s.loud = true
+      if (op !== 'pop' && this.pushes) await this.save(at, label)
       for (const x of n === undefined ? list : list.slice(Number(n), Number(n) + 1)) s.entries.add(x)
       this.stashes.set(at[1], s)
     }
@@ -1890,7 +1912,7 @@ class Guard {
   private async lift(at: Where, label: string, found: Taken | undefined, whole: boolean) {
     if (found === undefined) return this.unread(at[0], label)
     if (found.precious.length > 0) this.ignored(at[0], label, found.precious)
-    await this.save(at, label, found.files, whole)
+    await this.save(at, label, { given: found.files, whole })
   }
 
   // The linked worktrees of a repository that are there.

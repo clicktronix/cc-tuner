@@ -561,14 +561,14 @@ test('stop: next to a live writer, for the files its record names, and with the 
     const v = await s.bash(c)
     is(c, [v.decision, refsOf(top), text(top + '/src/b.txt')], ['stop', [], 'peer\n'])
     has(c, v.reason, 'pid ' + peer.pid, 'CC_TUNER_ACK=')
-    is(c + ' acked', [(await s.acked(c)).decision, refsOf(top).length], ['note', 1])
+    is(c + ' acked', [(await s.acked(c)).decision, refsOf(top).length], c.startsWith('git stash') ? ['allow', 0] : ['note', 1])
   }
   const m = new Machine()
   const top = m.repo()
   const [s, peer] = [m.session('me', top), m.session('peer', top)]
   await peer.edit('src/b.txt', 'peer\n')
   await s.edit('a.txt', 'mine\n')
-  is('one stop for every command', (await s.judge('CC_TUNER_ACK=' + keyOf(await s.judge('git checkout -- a.txt')) + ' git restore .')).decision, 'note')
+  is('one stop for every command', (await s.judge('CC_TUNER_ACK=' + keyOf(await s.judge('git reset --hard')) + ' git restore .')).decision, 'note')
   is('rm names its own', (await s.judge('rm a.txt')).decision, 'allow')
   m.off = 3 * 3600_000
   is('a writer of three hours ago', (await s.judge('git reset --hard')).decision, 'note')
@@ -786,17 +786,32 @@ test('stop: a repository made just before the session is not the session\'s', as
 })
 
 // --- 3. stashes ---------------------------------------------------------------------------------------------------------
-test('stash: a push is saved, silently when all of it is this session\'s', async () => {
+test('stash: a push loses nothing, so it is neither saved nor named', async () => {
   const m = new Machine()
   const top = m.repo()
-  const s = m.session('me', top)
-  await s.start()
-  await s.edit('src/b.txt', 'mine\n')
-  is('its own', (await s.bash('git stash push src/b.txt')).decision, 'allow')
-  put(top + '/a.txt', 'user\n')
-  const v = await s.bash('git stash')
-  is('the user\'s', [v.decision, must(top, 'git show ' + refOf(v) + ':a.txt'), text(top + '/a.txt')], ['note', 'user', 'a\n'])
-  has('the note', v.reason, ': a.txt; ')
+  put(top + '/a.txt', 'user\n'); put(top + '/n', 'user\n')
+  const [s, peer] = [m.session('me', top), m.session('peer', top)]
+  for (const c of ['git stash', 'git stash push -u -m x', 'git stash save x', 'git stash -a', 'cd "$D" && git stash']) is(c, [(await s.judge(c)).decision === 'stop' || refsOf(top).length > 0, (await s.judge(c)).reason?.includes('saved before') ?? false], [false, false])
+  await peer.edit('src/b.txt', 'peer\n')
+  is('from under a live writer', [(await s.judge('git stash')).decision, (await s.judge('git stash push -- a.txt')).decision], ['stop', 'allow'])
+  m.live.delete(peer.pid)
+  is('it ran', [(await m.session('two', top).bash('git stash')).decision, text(top + '/a.txt'), refsOf(top)], ['allow', 'a\n', []])
+})
+
+test('stop: next to a live writer plain paths put only themselves at stake', async () => {
+  const m = new Machine()
+  const top = m.repo({ 'a.txt': 'a\n', 'src/b.txt': 'b\n', 'src/c.txt': 'c\n' })
+  const [s, peer] = [m.session('me', top), m.session('peer', top)]
+  await peer.edit('src/b.txt', 'peer\n')
+  put(top + '/a.txt', 'user\n'); put(top + '/src/c.txt', 'user\n')
+  for (const c of ['git checkout -- a.txt src/c.txt', 'git restore a.txt', 'git restore -s HEAD src/c.txt', 'git rm -f a.txt', 'git checkout HEAD -- a.txt', 'git checkout HEAD a.txt', 'git checkout a.txt', 'cd src && git restore c.txt']) {
+    const v = await s.judge(c)
+    is(c, v.decision === 'stop', false)
+  }
+  is('the save is the whole checkout', must(top, 'git show ' + refsOf(top)[0] + ':src/b.txt'), 'peer')
+  for (const c of ['git checkout -- a.txt src/b.txt', 'git restore src', 'git restore .', 'git rm -rf src', 'git checkout HEAD -- src', 'cd src && git restore .', 'git restore "*.txt"', 'git checkout -- ":(top)a.txt"', 'git restore {a,b}.txt', 'git restore "$F"', 'git checkout --pathspec-from-file=l', 'git reset --hard', 'git clean -fd && git restore src/b.txt']) {
+    is(c, (await s.judge(c)).decision, 'stop')
+  }
 })
 
 test('stash: dropped and cleared entries are saved and apply again, untracked files too', async () => {

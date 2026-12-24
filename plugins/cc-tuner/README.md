@@ -201,7 +201,7 @@ notes (the call runs) or stops, naming what is at stake, the safe way and the ac
 
 **Uncommitted work is saved first.** Git does not record who changed a file, and the guard does not work out which files a
 command reaches. Before a git command that can discard (`reset --hard` or `--merge`, a `checkout`, `switch` or `restore` that
-overwrites files, `clean`, `stash`, `git rm -f`, `--abort` and `--skip`, `worktree remove`, `gh pr checkout --force`) every
+overwrites files, `clean`, `git rm -f`, `--abort` and `--skip`, `worktree remove`, `gh pr checkout --force`) every
 changed and untracked file of the checkout goes into a commit under `refs/cc-tuner/saved/`, shaped like a stash entry. `rm`
 saves what it names. The index, the worktree, HEAD, reflogs and the stash list stay as they are, and the command runs. A note
 names the files this session did not change with Edit or Write, once an hour for the same state:
@@ -219,7 +219,8 @@ named in the last day, the newest 50 it named, and the newest 10 it did not (`-o
 Stops:
 
 - Next to a peer that wrote in the same checkout in the last two hours: a branch switch, `rebase`, `merge`, `pull`,
-  `reset --keep`, and a discard while a file that peer edited is changed there.
+  `reset --keep`, and a discard or a stash of a changed file that peer edited. A git command that names plain paths puts only
+  those at stake; one without paths, or with a pattern, every changed file.
 - What cannot be saved: ignored files that `clean -x`, `clean -X` or `stash -a` takes, a file over the limit that `clean` or
   `rm` may take, a save that failed. Ignored names that an install, a build or a tool brings back do not count, such as
   `node_modules`, `vendor`, `dist`, `*.log` or a cache. `rm` and `worktree remove` stop only for ignored settings (`.env*`,

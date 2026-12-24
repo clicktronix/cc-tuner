@@ -1464,7 +1464,7 @@ test('guard: a stopped call marks no writer; an allowed writer call does', async
   expect(typeof writerOf(m, 'me', r)).toBe('number')
 })
 
-const DISCARDING = ['git reset --hard', 'git reset --hard HEAD~1', 'git stash', 'git stash push', 'git stash -u', 'git restore .flow-seed', 'git restore .', 'git checkout -- .flow-seed', 'git checkout .', 'git clean -fd', 'rm -rf sub']
+const DISCARDING = ['git reset --hard', 'git reset --hard HEAD~1', 'git restore .flow-seed', 'git restore .', 'git checkout -- .flow-seed', 'git checkout .', 'git clean -fd', 'rm -rf sub']
 
 test('guard: a session that writes only from a directory nobody can read is a writer in the checkout of its cwd', async () => {
   const { m, session } = machine()
@@ -1494,7 +1494,7 @@ test('guard: a discard is saved with a note, however it is wrapped, and a step t
   expect((await decide(r, at('../x', 'git status'), step('echo', '', '-'), then('git reset --hard', ';'))).decision, 'behind wrappers').toBe('note')
   expect((await decide(r, 'git status', then('git reset --hard'))).decision, 'in a compound').toBe('note')
   m.saved.length = 0
-  for (const c of ['git clean -n', 'git clean -nd', 'git stash list', 'git status', 'git add g.txt', 'git add -A', 'git commit -am m', 'git stash show']) {
+  for (const c of ['git clean -n', 'git clean -nd', 'git stash', 'git stash push -u', 'git stash list', 'git status', 'git add g.txt', 'git add -A', 'git commit -am m', 'git stash show']) {
     expect((await decide(r, c)).decision, c).toBe('allow')
   }
   expect((await decide(other(1), 'git reset --hard')).decision, 'a clean checkout').toBe('allow')
@@ -2680,7 +2680,7 @@ test('guard: in a directory nobody can tell, what a step would lose is saved in 
   const [peer, me] = [session('peer'), session('me')]
   await peer.touch(r)
   await me.touch(r)
-  const DISCARDS = ['git reset --hard', 'git clean -fd', 'git checkout -- f', 'git checkout -f x', 'git checkout HEAD f', 'git restore f', 'git stash -u', 'git switch --discard-changes x', 'gh pr checkout 5 --force', 'rm -rf src']
+  const DISCARDS = ['git reset --hard', 'git clean -fd', 'git checkout -- f', 'git checkout -f x', 'git checkout HEAD f', 'git restore f', 'git switch --discard-changes x', 'gh pr checkout 5 --force', 'rm -rf src']
   expect((await me.bash(r, at(UNKNOWN, DISCARDS[0]!))).reason, 'said once an hour').toContain('could not read the directory of')
   for (const c of DISCARDS) expect((await me.bash(r, at(UNKNOWN, c))).decision, `nothing to lose: ${c}`).toBe('allow')
   m.dirty(r, ' M f', '?? src/new')
@@ -2825,7 +2825,7 @@ test('guard: a git status that did not run is not a clean tree', async () => {
   await ready
   await peer.edited(r, `${r}/theirs.txt`)
   m.failing.set('git status', 1)
-  for (const c of ['git reset --hard', 'git clean -fd', 'git restore .', 'git stash']) {
+  for (const c of ['git reset --hard', 'git clean -fd', 'git restore .']) {
     const v = await decide(r, c)
     expect(v.decision, `guard-unreadable-status-stops: ${c}`).toBe('stop')
     expect(v.reason).toContain('could not read git status')
