@@ -30,12 +30,9 @@ MAGENTA=$'\033[0;35m'
 DIM=$'\033[2m'
 RESET=$'\033[0m'
 
-# Private per-user dir (700) so a shared /tmp on Linux can't leak one user's
-# usage response to another. Scoped by uid AND a hash of the effective Claude
-# config dir, so one user running multiple accounts (different CLAUDE_CONFIG_DIR)
-# doesn't reuse another account's cached usage.
-_cfg_id=$(printf '%s' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" | cksum | cut -d' ' -f1)
-CACHE_DIR="${TMPDIR:-/tmp}/cc-tuner-statusline-$(id -u 2>/dev/null || echo 0)-${_cfg_id}"
+# Under the config directory: nobody else can create it first, and each account (its own
+# CLAUDE_CONFIG_DIR) has its own cached usage.
+CACHE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/cc-tuner/statusline"
 mkdir -p "$CACHE_DIR" 2>/dev/null && chmod 700 "$CACHE_DIR" 2>/dev/null
 # Claude Code cancels a render a newer one replaces, which can leave a temp file behind.
 find "$CACHE_DIR" -type f \( -name 'git-*' -o -name 'usage_cache.tmp.*' \) -mmin +60 -delete 2>/dev/null
