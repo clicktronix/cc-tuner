@@ -45,7 +45,7 @@
 # 10). Under warn it waits only while another heavy check runs: a laptop in daily use reports warn for
 # hours, and with nothing of ours to finish the wait frees no memory. The wait is bounded by CC_TUNER_HEAVY_MEM_WAIT; after it the command starts anyway, with the
 # line "heavy.sh: started under memory pressure after <n>s", and a deficit mark in the slot directory
-# lets checks in the next 600 s start without waiting; each of them still says
+# lets checks in the next 600 s that would have waited start at once; each of them still says
 # "heavy.sh: started under memory pressure (...)", so every report carries the caveat. A signal that cannot
 # be read starts the command and says "pressure not measured".
 #
@@ -83,11 +83,11 @@ usage: heavy.sh [--weight <w>] [--slots <n>] [--label <text>] [--log <file>] -- 
 
   --weight <w>   slots this check holds (default 1; an e2e suite asks for 2)
   --slots <n>    capacity for this call instead of CC_TUNER_HEAVY_SLOTS or RAM / 8 GB
-  --label <text> what `status` and a waiting caller show for this check (default: the command)
+  --label <text> what `status` and a waiting caller show for this check (default: the program's name)
   --log <file>   write the command's whole output to <file>; print its end and the path
   status         capacity, memory pressure, who holds each slot and who is queued
 
-The command's output and exit code pass through. heavy.sh's own lines go to stderr and start with
+The command's exit code passes through, and so does its output unless --log takes it. heavy.sh's own lines go to stderr and start with
 "heavy.sh:". Exit 64: heavy.sh did not start the command (bad arguments or environment, or its
 caller exited while it was queued). Exit 127: the command could not be executed.
 
@@ -129,7 +129,8 @@ positive_int() { # positive_int <name> <value>
 }
 [ -z "$SLOTS" ] || { positive_int slots "$SLOTS"; SLOTS=$((10#$SLOTS)); }
 positive_int weight "$WEIGHT"; WEIGHT=$((10#$WEIGHT))
-[ -n "$LABEL" ] || LABEL="$*"
+# The program's name only: every session reads the label, and arguments can carry secrets.
+[ -n "$LABEL" ] || { LABEL="${1:-}"; LABEL="${LABEL##*/}"; }
 # The wrapper becomes the command, so every way of starting it below keeps the log.
 if [ -n "$LOG" ]; then
   # Opened, not emptied: the last run's output stays readable while this one waits for its slot.
@@ -336,7 +337,8 @@ def holders():
         group = [l[6:] for l in lines if l.startswith("group=")]
         if group:
             live = group_members(group[-1])
-            who += "; running now: %s" % (" ".join(map(str, live)) if live else "none")
+            who += ("; running now: %s" % " ".join(map(str, live)) if live
+                    else "; nothing left in its group: %s is held by a detached process (lsof names it)" % lock_path(i))
         out.append("  slot-%d: %s" % (i, who))
     return out
 
