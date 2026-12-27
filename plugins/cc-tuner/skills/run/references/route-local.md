@@ -33,9 +33,9 @@ under `review: none` a new session judges again. Notes live in this clone only; 
    user changes the spec to `merge: ff`, or squashes the branch and reruns steps 2 to 6. After the re-read and under
    delivery's **Allowed writes**, find the worktree that has the target checked out
    (`git worktree list --porcelain`):
-   - a clean worktree has it: run `git merge --ff-only <candidate>` there;
+   - a clean worktree has it: run `git merge --ff-only --no-overwrite-ignore <candidate>` there;
    - no worktree has it: run `git update-ref refs/heads/<target> <candidate> <old target tip>` with the tip step 6
      checked. When Git refuses because the target moved, restart from step 6;
-   - a dirty worktree has it: leave it alone and hand over `git -C <that worktree> merge --ff-only <candidate>`.
+   - a dirty worktree has it: leave it alone and hand over `git -C <that worktree> merge --ff-only --no-overwrite-ignore <candidate>`.
 8. **After the merge.** Confirm that `git rev-parse refs/heads/<target>` equals the candidate, then clean up through
    [sdlc.md](sdlc.md#after-the-merge). Delete the task branch or worktree only while its tip is still the merged head.

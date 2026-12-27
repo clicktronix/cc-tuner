@@ -324,7 +324,7 @@ need "route-local-ancestor-lookup"         "git log --notes=cc-tuner --format='%
 need "route-local-target-ref"              'refs/heads/<target>' "$ROUTE_LOCAL"
 need "route-local-ancestry"                'git merge-base --is-ancestor <target tip> <candidate>' "$ROUTE_LOCAL"
 need "route-local-verify-ancestry"         'git merge-base --is-ancestor <verified sha> <candidate>' "$ROUTE_LOCAL"
-need "route-local-ff-only"                 'git merge --ff-only <candidate>' "$ROUTE_LOCAL"
+need "route-local-ff-only"                 'git merge --ff-only --no-overwrite-ignore <candidate>' "$ROUTE_LOCAL"
 need "route-local-update-ref-cas"          'git update-ref refs/heads/<target> <candidate> <old target tip>' "$ROUTE_LOCAL"
 need "local-ci-record-from-a-file"         'gh pr comment <pr> --body-file "$REC"' "$ROOT/plugins/cc-tuner/skills/run/references/local-ci.md"
 if grep -qF -- '--body "cc-tuner-local-ci' "$ROOT/plugins/cc-tuner/skills/run/references/local-ci.md"; then
