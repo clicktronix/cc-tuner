@@ -154,7 +154,7 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
      the rule files `${CLAUDE_PLUGIN_ROOT}/assets/agent-rules/instruction.md` leads to its standards. Dispatch its
      Standards and Spec subagents with placement's model and effort for ordinary review. Give both
      `git diff <base>...<candidate>` with literal SHAs and
-     [deep-review's priorities](../deep-review/SKILL.md#verdict). Ask for concise findings, however many there are.
+     [deep-review's priorities](../deep-review/SKILL.md#result). Ask for concise findings, however many there are.
 
    When you suspect a risk no reviewer would look for, test it yourself or add a reviewer briefed on that risk
    alone. If fixes newly meet a deep-review trigger, escalate once. Validate each finding by the scope contract in

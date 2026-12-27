@@ -57,7 +57,8 @@ DoD evidence, or in the report without a spec.
 
 ### The instrument
 
-Choose the instrument for the claim:
+Choose the instrument for the claim. Use a disposable environment for repeated writes, process termination and injected
+failures.
 
 | what changed | what would show it working |
 |---|---|
@@ -69,8 +70,8 @@ Choose the instrument for the claim:
 | a migration, backfill or one-off script over existing data | also its duration and locks at production size: row count, triggers per row, `lock_timeout`; timing on a small copy is `NOT PROVED` |
 | a background job or queue consumer | enqueue a real item and observe the effect, not the log line |
 | a pure function or a calculation | the exact inputs that used to be wrong, and the output now |
-| a check that blocks CI or a build | its CI command on isolated fixtures: clean input passes, a violation and a checker error each block, on both sides of any threshold; for a build guard, read the artefact too |
-| crash recovery | terminate an isolated worker at the failure point and read the stored state from a fresh process; a caught exception is a different path |
+| a check that blocks CI or a build | its CI command on isolated fixtures: clean input passes; a violation and a checker error each block; both sides of any threshold are tested; for a build guard, read the artefact too |
+| crash recovery | terminate a worker at the failure point and read the stored state from a fresh process; a caught exception is a different path |
 | an intermittent failure | failures out of the same number of tries, before and after |
 | a CLI | run it with the arguments a user would, and read stdout and the exit code |
 | documentation, formatting or a mechanical edit | the agreed baseline/diff, links, lint or generated artifact check that directly decides the criterion |
@@ -79,7 +80,7 @@ Three changes whose usual check passes on broken code:
 
 - **A screen.** Check console errors and failed requests, and that a save survives a reload. Reach, operate and leave
   changed controls by keyboard, with the focus visible. If duplicates matter, submit again while the first save is
-  pending, in an isolated test, and count the records.
+  pending and count the records.
 - **A retryable write.** Send concurrent duplicates. Separately, drop the response after success and let the real
   client retry. Require one effect per operation. With idempotency keys, a retry reuses its key, and a distinct
   operation with identical inputs gets its own key and effect.

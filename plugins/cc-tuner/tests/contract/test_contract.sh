@@ -63,7 +63,7 @@ need "spec-template-offers-a-visual"      'Prototype: prototype/<name> | visual:
 need "verify-record-tags-the-instrument"  '[browser|api|test|cli] <what was run>' "$VERIFY"
 need "verify-checks-the-serving-build"    'its build and its data belong to the candidate' "$VERIFY"
 need "verify-checks-what-ran"             'the intended cases ran' "$VERIFY"
-need "delivery-gives-reviewers-the-scale" '[deep-review'"'"'s priorities](../deep-review/SKILL.md#verdict)' "$DELIVERY"
+need "delivery-gives-reviewers-the-scale" '[deep-review'"'"'s priorities](../deep-review/SKILL.md#result)' "$DELIVERY"
 need "verify-record-keeps-not-proved"     'NOT PROVED: <what is missing' "$VERIFY"
 # Both admitted reasons leave a line a reader can check.
 need "placement-opus-reason-line"         'Opus-reason: <the failed check and its output | the case above>' "$PLACEMENT"
