@@ -41,15 +41,17 @@ glab api "projects/$GITLAB_PROJECT_ID/merge_requests/<iid>/notes?sort=asc&order_
   | jq -s --arg me "$ME" 'add | map(select(.system == false and .author.username == $me))'
 ```
 
-1. **Open.** Push the branch to `"$DELIVERY_REMOTE"` and reuse its matching MR, or open a draft:
+1. **Open.** For an existing MR, check its identity below before any write. Otherwise push the branch
+   to `"$DELIVERY_REMOTE"` and look up the MR before creating a draft:
 
    ```bash
    glab mr create --draft --yes --target-branch <target> --source-branch <branch> --title "$(cat <title file>)" --description "$(cat <description file>)" --repo "$GITLAB_REPO"
    ```
 
-   Read the MR and require `target_branch` equal to `<target>`, `source_branch` equal to `<branch>` and
-   `source_project_id` equal to `target_project_id`. Anything else, a fork MR included, is not this route: stop and
-   hand over. The candidate is the MR's `sha`, equal to `git rev-parse HEAD` in a clean working tree.
+   Pin the project, IID, source branch and target from the initial request. Require `state=opened`,
+   `source_project_id` equal to `target_project_id` and both equal to the selected project ID.
+   Match `source_branch` to `<branch>` and `target_branch` to `<target>`. Hand off a fork or mismatch. After any authorized
+   push, confirm the MR's `sha` equals the verified `git rev-parse HEAD` in a clean working tree.
 2. **Verify.** Publish the record and require `git merge-base --is-ancestor <verified sha> <head>`.
 3. **Review and verdict,** as the shared gate says.
 4. **DoD.** Publish it as an MR note.
@@ -66,16 +68,24 @@ glab api "projects/$GITLAB_PROJECT_ID/merge_requests/<iid>/notes?sort=asc&order_
    - it has status `success`. Any other status, or no pipeline, is unproven CI.
 
    Under `ci: none:<reason>` the head must have no pipeline at all.
-7. **Target and strategy.** Run `git fetch "$DELIVERY_REMOTE" <target>`, take `TIP=$(git rev-parse FETCH_HEAD)` and
-   require `git merge-base --is-ancestor "$TIP" <head>`.
+7. **Target and strategy.** Set `TARGET` to the pinned target branch. Require exactly one match from
+   `git ls-remote --exit-code --refs "$DELIVERY_REMOTE" "refs/heads/$TARGET"`.
+   Use its first column as `TIP` and require `git merge-base --is-ancestor "$TIP" <head>`.
+   On missing history or a moved tip, synchronize and repeat the shared gate.
 
-   Set the strategy explicitly, since glab sends `squash` only when it is true:
-   - read `squash_option` from `glab api "projects/$GITLAB_PROJECT_ID" --hostname "$DELIVERY_HOST"`; `always` with
-     `merge: merge`, or `never` with `merge: squash`, goes to the user;
-   - run `glab api --method PUT "projects/$GITLAB_PROJECT_ID/merge_requests/<iid>" --hostname "$DELIVERY_HOST" -F squash=<true for squash, false for merge>`;
-   - read the MR again: a `squash` other than the value sent is a stop, under `--check-only` too.
-8. **Merge, pinned.** Re-read the MR's `squash`, approvals, reviewers and pipeline with the shared gate's list. Under
-   delivery's **Allowed writes**, run this, with `--squash` for `merge: squash`:
+   Read `squash_option` from `glab api "projects/$GITLAB_PROJECT_ID" --hostname "$DELIVERY_HOST"`.
+   Ask the user if project policy conflicts with the strategy. Since glab sends `squash` only when true,
+   check the MR setting for both strategies. If it needs changing and the write is authorized, recheck
+   the MR identity from step 1 and the verified SHA, then run
+   `glab api --method PUT "projects/$GITLAB_PROJECT_ID/merge_requests/<iid>" --hostname "$DELIVERY_HOST" -F squash=<true for squash, false for merge>`.
+
+   Before reporting readiness, and again immediately before merge, repeat step 1's identity checks.
+   Require the original `target_branch`, the verified head SHA, the same target tip, a non-draft MR and
+   the agreed `squash`. Recheck the latest decision, approvals, reviewers and pipeline. Stop on any mismatch.
+   A retargeted MR needs a new review against its new base. `--sha` pins only the head.
+   `--check-only` ends here.
+
+8. **Merge, pinned.** Under delivery's **Allowed writes**, run this, with `--squash` for `merge: squash`:
 
    ```bash
    glab mr merge <iid> --sha <head> --auto-merge=false --yes --repo "$GITLAB_REPO"

@@ -6,6 +6,10 @@ Run this preflight in each participating checkout, at startup and before publish
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/route.sh" preflight <spec-host>
 ```
 
+For an existing request without a spec, use `preflight --no-spec <detected-host>` every time.
+Only a missing GitLab or local block can use the bundled route (status `bundled`). Keep setup
+unchanged. A missing `other` route needs a human handoff. Setup advice below applies to planned work.
+
 It checks that the remote fetches from and pushes to one repository, then the spec's host, the route block and the CLI
 login. A missing `host:` means `github`. A nonzero result blocks delivery, not local work: report it once, continue
 implementation and verification with the known base, and recheck before any dependent host operation. Resolve an
@@ -104,7 +108,7 @@ cc-tuner-accepted: <head sha> <who>: <what>
    on the head.
 5. **Target.** The candidate contains the target tip. When it does not, follow
    [Synchronize the target](../../delivery/SKILL.md#synchronize-the-target) and restart from Verify.
-6. **Merge.** Right before it, re-read the head, the target tip and the decision record; when one changed, restart
+6. **Merge.** Right before it, re-read the head, the target branch and tip, and the decision record; when one changed, restart
    from the step that covers it. When [Allowed writes](../../delivery/SKILL.md#allowed-writes)
    does not cover the merge, hand over this whole step, the re-read included, never the merge line alone. Delivery
    stays pending until the merge is observed. `--check-only` stops before this step.
