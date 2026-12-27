@@ -86,5 +86,3 @@ Run the steps in order.
       differs only in formatting stays untouched. Report an explicit keep decision separately.
 - [ ] Re-running the node reports "up to date" and writes nothing to `$DEST` (it may still create
       a missing `$LOCAL`).
-- [ ] A failed read/mkdir/write reports ERROR and exits non-zero — no success message is ever
-      printed for an operation that did not happen.

@@ -85,7 +85,7 @@ exit code matches:
 
    Exit 3 is a malformed existing block (step 2) or a symlinked `sdlc.local.md`; stderr says which. Exit 2 is a
    refusal such as an empty description (nothing written), exit 1 an operational failure. Report the word it
-   printed, never a success it did not print. Remove the description file afterwards.
+   printed. Remove the description file afterwards.
 6. **Say that the block must be committed.** `/run` works in task worktrees, which have only committed
    files: the block is committed together with `sdlc.local.md`, or delivery waits on a missing block.
    Setup leaves the commit to the user.
@@ -97,6 +97,4 @@ exit code matches:
 - [ ] `git diff -- "$LOCAL"` shows the block, and on an older file the rewritten header comment, and nothing
       else.
 - [ ] Re-running the node says "up to date" (`gitlab`, `local`) and `route.sh write` prints `unchanged`.
-- [ ] A failed write reports the script's error and a non-zero exit; success is never printed for an
-      operation that did not happen.
 - [ ] `bash "$PLUGIN/scripts/setup/doctor.sh" quick` now says `delivery route (<host>)` with `ok`, not `WARN`.

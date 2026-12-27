@@ -61,6 +61,9 @@ need "spec-template-offers-a-visual"      'Prototype: prototype/<name> | visual:
 # merge.sh reads these tags (tests/flow/test_merge.sh); the producer has to keep writing them, and the
 # publisher has to post what the producer wrote rather than a record of its own.
 need "verify-record-tags-the-instrument"  '[browser|api|test|cli] <what was run>' "$VERIFY"
+need "verify-checks-the-serving-build"    'its build and its data belong to the candidate' "$VERIFY"
+need "verify-checks-what-ran"             'the intended cases ran' "$VERIFY"
+need "delivery-gives-reviewers-the-scale" '[deep-review'"'"'s priorities](../deep-review/SKILL.md#verdict)' "$DELIVERY"
 need "verify-record-keeps-not-proved"     'NOT PROVED: <what is missing' "$VERIFY"
 # Both admitted reasons leave a line a reader can check.
 need "placement-opus-reason-line"         'Opus-reason: <the failed check and its output | the case above>' "$PLACEMENT"
@@ -459,7 +462,7 @@ else
 fi
 LOCAL_ISSUES="$ROOT/plugins/cc-tuner/skills/run/references/local-issues.md"
 need "local-issues-resolve-persistent-checkout" "git worktree list --porcelain | sed -n '1s/^worktree //p'" "$LOCAL_ISSUES"
-need "task-flow-local-writes-use-shared-location" '[Local issue files](#local-issue-files)' "$TASK_FLOW"
+need "task-flow-local-writes-use-shared-location" '[local-issues.md](local-issues.md) before removing any worktree' "$TASK_FLOW"
 if grep -qF '[local-issues.md](../run/references/local-issues.md)' "$SPEC" \
    && grep -qF '[local-issues.md](../../run/references/local-issues.md)' "$GROOM"; then
   echo "PASS spec-and-groom-share-local-issue-location"

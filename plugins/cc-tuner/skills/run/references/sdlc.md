@@ -5,11 +5,6 @@ The invariants (prohibitions, branch and commit format, PR linking) live in the 
 procedures that do not need to sit in every session's context. Repo deltas — board name, labels,
 cached field IDs — go in `.claude/rules/sdlc.local.md`; check it first.
 
-## Boards and epics
-
-Before any GitHub Projects command, card move, or decision about epics and sub-issues, read
-[board.md](board.md). It owns the recipes and the Card lifecycle.
-
 ## Recording independent future work
 
 `.claude/rules/sdlc.md` defines what must be fixed in the current task and what remains an open
@@ -24,17 +19,12 @@ Include the observed problem, the intended result and its source review. Follow
 [board.md](board.md) when a board is configured; otherwise create or update the issue
 without project commands. Create it through the tracker `docs/agents/issue-tracker.md` names when it
 is not GitHub: `glab issue create`, a new issue file resolved through
-[Local issue files](#local-issue-files), or what it describes.
-
-## Local issue files
-
-Before any `tracker: local` read or write, follow [local-issues.md](local-issues.md).
-It owns location, persistence and closing for primary issues, groom comments and future work.
+[local-issues.md](local-issues.md), or what it describes.
 
 ## After the merge
 
 Finishing is the merge plus a clean machine. Preserve local tracker files through
-[Local issue files](#local-issue-files) before removing any worktree. For a remote delivery use the remote, host and project from the
+[local-issues.md](local-issues.md) before removing any worktree. For a remote delivery use the remote, host and project from the
 [delivery preflight](hosts.md) throughout cleanup. Switch only a checkout that is on the merged branch; leave any other
 where it is, and there only fetch and remove what this delivery created:
 

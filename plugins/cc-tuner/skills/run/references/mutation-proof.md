@@ -14,11 +14,9 @@ The syntax command is required except for `.sh`, `.bash`, `.py` and `.json` file
 takes minutes goes through `heavy.sh` as a whole: `heavy.sh … -- mutate.sh …`. Do not put `heavy.sh --log`
 inside it: that keeps only the last lines of the output, which `--expect` and the mutant log need.
 
-The helper owns verdicts, exit codes and restoration; its help describes the refusals. The
-orchestrator must read the mutant log, not just `KILLED`. GREEN → RED → GREEN rules out an environment
-that stayed broken, but cannot exclude a failure confined to the mutant run. A `ConnectionError`
-instead of the intended assertion is not proof the guard worked. `--expect` is a filter, not proof
-of cause: a traceback can echo the expected text from an assertion that never executed.
+The helper owns verdicts, exit codes and restoration; its help describes the refusals. Read the mutant log, not just
+`KILLED`: the intended assertion must have failed, since a `ConnectionError` also goes red and a traceback can echo the
+`--expect` text.
 
 Run the assigned proof once for the guard. Repeat only if the guard or its test changes, not merely
 because another commit moved HEAD. Copy the helper's output into the run log without rewriting its

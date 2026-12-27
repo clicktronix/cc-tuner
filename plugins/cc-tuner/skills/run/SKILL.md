@@ -139,6 +139,8 @@ Read [placement.md](references/placement.md) before dispatching a unit or invoki
   `full_test_cadence`: `per-candidate` (the default) once on the assembled candidate before the first review round;
   `per-batch` also after each integrated batch of slices. From the first round on, delivery's
   [Checks between rounds](../delivery/SKILL.md#checks-between-rounds) owns it.
+- **A speed-up:** find the bottleneck first, and record each attempt's measurements and decision. Drop your own isolated
+  optimisation if it breaks behaviour or shows no measurable gain. Keep independent fixes.
 - **Heavy checks** go through the machine's slots, as [placement.md](references/placement.md#heavy-checks) says.
 - **Earlier results:** [verify](../verify/SKILL.md#3-choose-the-proof-per-behaviour) says when one still counts.
 
