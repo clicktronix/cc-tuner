@@ -96,6 +96,8 @@ PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json state,headRefOid,baseR
 case "$(printf '%s' "$PRJSON" | jq -r '.state // ""')" in
   MERGED) die "$PR is already merged: nothing to merge. Do not integrate or review again; finish delivery from the merged state" ;;
   CLOSED) die "$PR is already closed without a merge. Ask the user before reopening it" ;;
+  OPEN) ;;
+  *) die "cannot confirm that $PR is open" ;;
 esac
 
 HEAD_SHA="$(printf '%s' "$PRJSON" | jq -r '.headRefOid // empty')"
@@ -187,13 +189,6 @@ fi
 
 ME="$("$GH" api user --hostname "$FORGE_HOST" --jq .login 2>"$GH_ERR")" || die "cannot identify the authenticated GitHub account $(gh_said)"
 
-# Every cc-tuner record on the pull request counts only when the authenticated account wrote it: on
-# a public repository anyone can comment, and a marker from someone else is not this run's evidence.
-TRUSTED="$(printf '%s' "$PRJSON" | jq -c --arg me "$ME" '
-  { reviews:  [ .reviews[]?  | select((.author.login // "") == $me) ],
-    comments: [ .comments[]? | select((.author.login // "") == $me) ] }')" \
-  || die "cannot read the records on $PR"
-
 # A person who asked for changes is asked again, whatever the records say: the latest review of each
 # account that approves, requests changes or is dismissed is that account's standing. The user's own counts too:
 # cc-tuner itself only comments. A stranger's does not, as above.
@@ -206,33 +201,45 @@ refuse_objections() { # refuse_objections <pr-json>
   [ -z "$who" ] \
     || die "$who requested changes on $PR. Answer the review and ask for another one, or have the user dismiss it on GitHub"
 }
-refuse_objections "$PRJSON"
+check_reviews() {
+  local DECISION
+  # Every cc-tuner record on the pull request counts only when the authenticated account wrote it: on
+  # a public repository anyone can comment, and a marker from someone else is not this run's evidence.
+  TRUSTED="$(printf '%s' "$1" | jq -ce --arg me "$ME" '
+    select((.reviews | type) == "array" and (.comments | type) == "array") |
+    { reviews:  [ .reviews[]?  | select((.author.login // "") == $me) ],
+      comments: [ .comments[]? | select((.author.login // "") == $me) ] }')" \
+    || die "cannot read the records on $PR"
 
-# The decision is the latest record about the head, from the review stream or a comment: a verdict,
-# or under --review none a user's decision to merge without an approval (the review cap reached, the
-# remaining findings accepted), recorded as its own line and never as a rewritten verdict:
-#   cc-tuner-accepted: <head sha> <who decided, and what they accepted>
-# Latest wins in both directions: a later REQUEST_CHANGES or dissenting review at the head overrides
-# an earlier approval or decision, and a later decision overrides an earlier REQUEST_CHANGES.
-# A review with an empty body says nothing either way and is skipped: GitHub creates one for every
-# reply in a review thread, and it used to hide the approval posted before it.
-DECISION="$(printf '%s' "$TRUSTED" | jq -r --arg sha "$HEAD_SHA" --arg mode "$REVIEW_MODE" '
-  def first: (. // "") | (split("\n")[0] // "") | sub("[ \t\r]+$"; "");
-  def verdict: test("^cc-tuner-verdict: (APPROVE|REQUEST_CHANGES) " + $sha + "$");
-  def accepted: $mode == "none" and test("^cc-tuner-accepted: " + $sha + " \\S");
-  ( [ .reviews[]  | select((.commit.oid // "") == $sha and ((.body // "") | test("\\S")))
-      | {at: (.submittedAt // ""), line: (.body | first)} ]
-  + [ .comments[] | {at: (.createdAt // ""), line: (.body | first)} | select((.line | verdict) or (.line | accepted)) ] )
-  | sort_by(.at) | last | (.line // "")
-  | if verdict or accepted or . == "" then . else "review: " + . end')"
-case "$DECISION" in
-  "cc-tuner-verdict: APPROVE $HEAD_SHA") ;;
-  "cc-tuner-accepted: $HEAD_SHA "*)
-    printf 'cc-tuner merge: no approval at %s; merging on a decision recorded by %s: %s\n' "$HEAD_SHA" "$ME" "${DECISION#cc-tuner-accepted: $HEAD_SHA }" >&2 ;;
-  "") die "no cc-tuner verdict from $ME on $HEAD_SHA — the candidate has not been reviewed at this commit. Finish the review round, then publish its verdict with finish-review.py (delivery skill); an incomplete round has no verdict to publish" ;;
-  "review: "*) die "no cc-tuner verdict from $ME on $HEAD_SHA — the latest review at this commit is not a verdict: ${DECISION#review: }. Resolve it, then judge the candidate again" ;;
-  *)  die "the latest cc-tuner verdict on $HEAD_SHA is not an approval: $DECISION (a user's decision to merge anyway is --review none:<reason> plus a later PR comment: cc-tuner-accepted: $HEAD_SHA <who, and what they accepted>)" ;;
-esac
+  refuse_objections "$1"
+
+  # The decision is the latest record about the head, from the review stream or a comment: a verdict,
+  # or under --review none a user's decision to merge without an approval (the review cap reached, the
+  # remaining findings accepted), recorded as its own line and never as a rewritten verdict:
+  #   cc-tuner-accepted: <head sha> <who decided, and what they accepted>
+  # Latest wins in both directions: a later REQUEST_CHANGES or dissenting review at the head overrides
+  # an earlier approval or decision, and a later decision overrides an earlier REQUEST_CHANGES.
+  # A review with an empty body says nothing either way and is skipped: GitHub creates one for every
+  # reply in a review thread, and it used to hide the approval posted before it.
+  DECISION="$(printf '%s' "$TRUSTED" | jq -r --arg sha "$HEAD_SHA" --arg mode "$REVIEW_MODE" '
+    def first: (. // "") | (split("\n")[0] // "") | sub("[ \t\r]+$"; "");
+    def verdict: test("^cc-tuner-verdict: (APPROVE|REQUEST_CHANGES) " + $sha + "$");
+    def accepted: $mode == "none" and test("^cc-tuner-accepted: " + $sha + " \\S");
+    ( [ .reviews[]  | select((.commit.oid // "") == $sha and ((.body // "") | test("\\S")))
+        | {at: (.submittedAt // ""), line: (.body | first)} ]
+    + [ .comments[] | {at: (.createdAt // ""), line: (.body | first)} | select((.line | verdict) or (.line | accepted)) ] )
+    | sort_by(.at) | last | (.line // "")
+    | if verdict or accepted or . == "" then . else "review: " + . end')"
+  case "$DECISION" in
+    "cc-tuner-verdict: APPROVE $HEAD_SHA") ;;
+    "cc-tuner-accepted: $HEAD_SHA "*)
+      printf 'cc-tuner merge: no approval at %s; merging on a decision recorded by %s: %s\n' "$HEAD_SHA" "$ME" "${DECISION#cc-tuner-accepted: $HEAD_SHA }" >&2 ;;
+    "") die "no cc-tuner verdict from $ME on $HEAD_SHA — the candidate has not been reviewed at this commit. Finish the review round, then publish its verdict with finish-review.py (delivery skill); an incomplete round has no verdict to publish" ;;
+    "review: "*) die "no cc-tuner verdict from $ME on $HEAD_SHA — the latest review at this commit is not a verdict: ${DECISION#review: }. Resolve it, then judge the candidate again" ;;
+    *)  die "the latest cc-tuner verdict on $HEAD_SHA is not an approval: $DECISION (a user's decision to merge anyway is --review none:<reason> plus a later PR comment: cc-tuner-accepted: $HEAD_SHA <who, and what they accepted>)" ;;
+  esac
+}
+check_reviews "$PRJSON"
 
 # The feature was exercised: verify's record, for a commit the head contains. Fix commits
 # after verification do not force a new record; the evidence-reuse rule in verify decides that.
@@ -306,31 +313,33 @@ fi
 # Movement during the checks above. Only --match-head-commit is atomic, and only for the head.
 CHECKED_TIP="$TARGET_TIP"
 reread() {
-  CURRENT_PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json headRefOid,baseRefName,isDraft,mergeStateStatus,reviewDecision,reviews 2>"$GH_ERR")" \
+  CURRENT_PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json state,headRefOid,baseRefName,isDraft,mergeStateStatus,reviewDecision,reviews,comments 2>"$GH_ERR")" \
     || die "cannot re-read pull request '$PR' after the checks $(gh_said)"
-  jq -e --arg base "$BASE_REF" '.baseRefName == $base and .isDraft == false' <<< "$CURRENT_PRJSON" >/dev/null \
-    || die "PR target changed or the PR became a draft while merge readiness was checked"
+  jq -e --arg base "$BASE_REF" '.state == "OPEN" and .baseRefName == $base and .isDraft == false' <<< "$CURRENT_PRJSON" >/dev/null \
+    || die "PR target changed or the PR is no longer open and ready while merge readiness was checked"
   MERGE_STATE="$(printf '%s' "$CURRENT_PRJSON" | jq -r '.mergeStateStatus // ""')"
 }
 reread
-# GitHub computes mergeability on demand and answers UNKNOWN until it has; only the preflight needs it.
+# GitHub computes mergeability on demand and answers UNKNOWN until it has. Both paths need a definite result.
 tries=0
-while [ -n "$CHECK_ONLY" ] && [ "$MERGE_STATE" = UNKNOWN ] && [ "$tries" -lt 3 ]; do
+while [ "$MERGE_STATE" = UNKNOWN ] && [ "$tries" -lt 3 ]; do
   sleep 1; tries=$((tries + 1)); reread
 done
 read_target_tip
 CURRENT_HEAD="$(printf '%s' "$CURRENT_PRJSON" | jq -r '.headRefOid // empty')"
 [ "$CURRENT_HEAD" = "$HEAD_SHA" ] && [ "$TARGET_TIP" = "$CHECKED_TIP" ] \
   || die "PR head or target changed while merge readiness was checked (head ${HEAD_SHA} -> ${CURRENT_HEAD:-?}, target ${CHECKED_TIP} -> ${TARGET_TIP}); re-run against the current state"
-refuse_objections "$CURRENT_PRJSON"
+case "$MERGE_STATE" in
+  CLEAN|HAS_HOOKS|BEHIND|UNSTABLE|BLOCKED) ;;
+  UNKNOWN) die "GitHub has not computed mergeability for $PR yet; retry in a minute" ;;
+  *) die "cannot merge $PR with mergeStateStatus=${MERGE_STATE:-missing}" ;;
+esac
+check_reviews "$CURRENT_PRJSON"
 
 # GitHub decides the real merge, and a bypass actor may merge what it blocks. The preflight is what
 # other repositories of a shared task rely on, so it reports a block instead of "all check out".
 if [ -n "$CHECK_ONLY" ]; then
-  case "$MERGE_STATE" in
-    UNKNOWN) die "GitHub has not computed mergeability for $PR yet; retry in a minute" ;;
-    BLOCKED) die "GitHub reports $PR as BLOCKED (review decision: $(printf '%s' "$CURRENT_PRJSON" | jq -r '.reviewDecision // "" | if . == "" then "none" else . end')): an approval, a check or another branch rule is not met, so it would refuse this merge. A merge-queue branch can also read BLOCKED" ;;
-  esac
+  [ "$MERGE_STATE" != BLOCKED ] || die "GitHub reports $PR as BLOCKED (review decision: $(printf '%s' "$CURRENT_PRJSON" | jq -r '.reviewDecision // "" | if . == "" then "none" else . end')): an approval, a check or another branch rule is not met, so it would refuse this merge. A merge-queue branch can also read BLOCKED"
 fi
 
 [ -z "$CHECK_ONLY" ] || { printf 'would merge %s (--%s) at %s: review (%s), verdict, verification, CI (--ci %s) and head all check out\n' "$PR" "$STRATEGY" "$HEAD_SHA" "$REVIEW_MODE" "$CI_MODE"; exit 0; }

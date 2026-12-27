@@ -122,7 +122,7 @@ $vlines}" '. + [{author:{login:"agent-bot"}, createdAt:"2026-01-01T00:00:00Z", b
   # baseRefOid is the base GitHub recorded, kept stale on purpose: merge.sh must not read it.
   jq -nc --arg head "${4:-$SHA}" --arg base "$BASE_SHA" --arg state "${MERGE_STATE:-CLEAN}" --arg decision "${REVIEW_DECISION:-}" \
     --arg ref "${BASE_NAME:-main}" --argjson reviews "$2" --argjson comments "$comments" --argjson draft "${DRAFT:-false}" \
-    '{headRefOid: $head, baseRefName: $ref, baseRefOid: $base, isDraft: $draft, mergeStateStatus: $state, reviewDecision: $decision, reviews: $reviews, comments: $comments}' > "$d/pr.json"
+    '{state: "OPEN", headRefOid: $head, baseRefName: $ref, baseRefOid: $base, isDraft: $draft, mergeStateStatus: $state, reviewDecision: $decision, reviews: $reviews, comments: $comments}' > "$d/pr.json"
   printf '%s' "$1" | jq -r '.[]? | (.path // .filename // empty)' > "$d/api-files"
   printf '%s\n' "$3" > "$d/checks.json"
   printf 'agent-bot\n' > "$d/user"
@@ -866,6 +866,30 @@ for state in MERGED CLOSED; do
     check  "$state-rc1 [$mode]"      "rc=1"        "$OUT"
     absent "$state-no-merge [$mode]" "MERGED pr merge" "$OUT"
     absent "$state-no-would-merge [$mode]" "would merge" "$OUT"
+  done
+done
+
+# Decisions from both trusted sources can change during checks and mergeability polling.
+for mode in "" --check-only; do
+  for stream in reviews comments; do
+    D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
+    jq '.mergeStateStatus = "UNKNOWN"' "$D/pr.json" > "$D/pr.json.2"
+    jq --arg stream "$stream" --arg sha "$SHA" '
+      .[$stream] += [{author:{login:"agent-bot"},commit:{oid:$sha},state:"COMMENTED",
+        submittedAt:"2026-02-01T00:00:00Z",createdAt:"2026-02-01T00:00:00Z",
+        body:("cc-tuner-verdict: REQUEST_CHANGES " + $sha)}]' "$D/pr.json" > "$D/pr.json.3"
+    OUT="$(run "$D" $mode 42 squash "$SHA")"
+    check "late-verdict [$stream $mode]" "is not an approval" "$OUT"
+    absent "late-verdict-no-merge [$stream $mode]" "MERGED" "$OUT"
+    absent "late-verdict-no-preflight [$stream $mode]" "would merge" "$OUT"
+  done
+  for change in '.state="CLOSED"' 'del(.state)' '.mergeStateStatus="DIRTY"' 'del(.mergeStateStatus)'; do
+    D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
+    jq "$change" "$D/pr.json" > "$D/pr.json.2"
+    OUT="$(run "$D" $mode 42 squash "$SHA")"
+    check "unready-refused [$change $mode]" "rc=1" "$OUT"
+    absent "unready-no-merge [$change $mode]" "MERGED" "$OUT"
+    absent "unready-no-preflight [$change $mode]" "would merge" "$OUT"
   done
 done
 
