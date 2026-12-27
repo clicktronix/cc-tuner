@@ -272,7 +272,9 @@ test('saved: every untracked file goes with the changes, a repository inside doe
     const top = m.repo()
     must(top, 'git init -q vendor/lib && echo user > vendor/lib/f')
     put(top + '/n', 'user\n')
-    is('a repository inside', (await m.session('me', top).judge('git reset --hard "$REF"')).decision, 'note')
+    const s = m.session('me', top)
+    is('an unrelated repository inside', (await s.judge('git reset --hard HEAD')).decision, 'note')
+    is('unknown destination cannot rule out a collision', (await s.judge('git reset --hard "$REF"')).decision, 'stop')
   }
   for (const c of ['git reset --hard other', 'git add n.txt && git reset --hard', 'git add n.txt && git restore -SW .', 'cd "$D" && git add -A && git reset --hard', 'cd "$D" && git reset --hard other', 'git add . && git checkout -f']) {
     const m = new Machine()
@@ -281,6 +283,24 @@ test('saved: every untracked file goes with the changes, a repository inside doe
     put(top + '/n.txt', 'user\n')
     is(c, must(top, 'git show ' + refOf(await m.session('me', top).judge(c)) + ':n.txt'), 'user')
   }
+})
+
+test('guard: a target that writes into an untracked repository stops before any work is lost', async () => {
+  const m = new Machine()
+  const top = m.repo()
+  must(top, 'git switch -qc collision && mkdir lib && echo incoming > lib/x && git add lib/x && git commit -qm incoming && git switch -q main')
+  must(top, 'git init -q lib && echo tracked > lib/x && git -C lib add x && git -C lib commit -qm original')
+  put(top + '/lib/x', 'local edit')
+  const s = m.session('me', top)
+  is('only the nested repo is listed', must(top, 'git status --porcelain -uall'), '?? lib/')
+  is('no overlap', (await s.judge('git reset --hard HEAD')).decision, 'allow')
+  for (const cmd of ['git reset --hard collision', 'git switch -f collision', 'git checkout -f collision']) {
+    const v = await s.bash(cmd)
+    is(cmd, [v.decision, text(top + '/lib/x')], ['stop', 'local edit'])
+    has('names the nested checkout', v.reason, 'lib')
+  }
+  put(top + '/a.txt', 'another edit')
+  is('alongside a saveable change', (await s.judge('git reset --hard collision')).decision, 'stop')
 })
 
 test('saved: one file of a merge with conflicts at a time', async () => {
@@ -804,6 +824,10 @@ test('left out: said again when another file is, and what git cannot read stops 
     is(cmd, [(await s.judge(cmd)).decision, fs.statSync(top + '/model.bin').size], ['stop', 201 * 1048576])
   }
   is('unrelated tree', (await s.judge('git reset --hard other')).decision, 'note')
+  for (const cmd of ['git switch -f -c fresh', 'git checkout -f -b fresh', 'git switch -f --force-create fresh', 'git switch -f -Ctopic', 'git checkout -f -Bfresh']) {
+    is(cmd + ' defaults to HEAD', (await s.judge(cmd)).decision, 'note')
+    is(cmd + ' with an explicit start point', (await s.judge(cmd + ' collision')).decision, 'stop')
+  }
   has('a file over the limit', (await s.judge('git reset --hard other')).reason, 'Not saved in ' + top + ': model.bin')
   has('and at every call, since any may take it', (await s.judge('git reset --hard other')).reason, 'Not saved in ' + top + ': model.bin')
   put(top + '/tmp/x', 'x')

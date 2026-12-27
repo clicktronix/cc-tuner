@@ -334,6 +334,17 @@ function valued(a: readonly string[], long: string, short: string) {
   }
   return out
 }
+// Branch creation takes a name of its own. Only a separate start point selects a different tree.
+function discardTarget(sub: string, a: readonly string[]) {
+  const beforePaths = a.includes('--') ? a.slice(0, a.indexOf('--')) : a
+  if (sub === 'switch') {
+    const args = a.map(x => x === '--force-create' ? '--create' : x)
+    return operands(valued(args, '--create', '[cC]').rest)[0] ?? 'HEAD'
+  }
+  if (sub === 'checkout') return operands(valued(beforePaths, '--orphan', '[bB]').rest)[0] ?? 'HEAD'
+  if (sub === 'reset') return operands(beforePaths)[0] ?? 'HEAD'
+  return undefined
+}
 const source = (a: readonly string[]) => valued(a, '--source', 's')
 const excludes = (a: readonly string[]) => valued(a, '--exclude', 'e')
 const message = (a: readonly string[]) => valued(a, '--message', 'm')
@@ -464,6 +475,7 @@ export class Peers {
   // limit every tracked change goes in, then the untracked files that fit. When git cannot save them, the ones nobody can read stay
   // out, and if that is not it, all untracked ones. `left` are the others.
   async snapshot(top: string, files: readonly Entry[], label: string, silent: boolean): Promise<{ ref?: string; left: string[]; why: string }> {
+    if (files.length === 0) return { left: [], why: '' }
     const save = async (kept: readonly Entry[], max: number) => {
       const list = (gone: boolean) => kept.filter(e => absent(e) === gone).map(([, , f]) => `${f}\0`).join('')
       const gone = list(true)
@@ -1589,14 +1601,10 @@ class Guard {
     if (['switch', 'checkout', 'restore', 'reset'].includes(sub) && loses) await this.recursing(at, label, a)
     if (loses && !['stash', 'clean', 'worktree'].includes(sub)) {
       const named = sub === 'restore' ? operands(source(a).rest) : sub === 'rm' || (sub === 'checkout' && !has(a, '--force', 'f')) ? operands(a.includes('--') ? a.slice(a.indexOf('--')) : a) : []
-      await this.save(at, label, { stake: listed ? undefined : await this.plain(top, d, named) })
-      // A forced switch or reset can overwrite even untracked files that did not fit in the save.
-      if (sub === 'reset' || sub === 'switch' || (sub === 'checkout' && !file)) {
-        const beforePaths = a.includes('--') ? a.slice(0, a.indexOf('--')) : a
-        const refs = operands(beforePaths)
-        const target = refs[refs.length - 1] ?? 'HEAD'
-        this.losses.get(top)?.targets.add(target)
-      }
+      await this.save(at, label, {
+        stake: listed ? undefined : await this.plain(top, d, named),
+        target: file ? undefined : discardTarget(sub, a)
+      })
     }
     if (sub === 'switch' || sub === 'checkout') {
       // A checkout that names paths, after `--` or past a tree, moves no branch. `git checkout main --` names none.
@@ -1730,15 +1738,19 @@ class Guard {
   // A step that may lose uncommitted files. Which of them a git command reaches is not worked out: every changed and untracked file
   // of the checkout is saved, once no step of the call stopped (`keep`). A removal names its own.
   // Next to a live writer only the `stake`, where the command names plain paths, can stop it; `takes`: what must be saved to go.
-  private async save(at: Where, label: string, { given, whole = false, stake, takes }: { given?: readonly Entry[]; whole?: boolean; stake?: string[]; takes?: string[] } = {}) {
+  private async save(at: Where, label: string, { given, whole = false, stake, takes, target }: {
+    given?: readonly Entry[]; whole?: boolean; stake?: string[]; takes?: string[]; target?: string
+  } = {}) {
     const top = at[0]
-    const files = (given ?? await this.listed(at))?.filter(([x, , f]) => x !== '!' && !f.endsWith('/'))
+    // Git reports an untracked repository as one directory. Keep it for collision checks only.
+    const files = (given ?? await this.listed(at))?.filter(([x, , f]) => x !== '!' && (!f.endsWith('/') || (target !== undefined && x === '?')))
     if (files === undefined) return this.unread(top, label)
     // What an earlier pop brought back goes too.
     if (given === undefined || files.length > 0) for (const s of this.stashes.values()) s.loud = true
     if (files.length === 0) return
     if (!whole) await this.beside(at, label, files, stake)
     const l = this.losses.get(top) ?? { at, labels: new Set<string>(), files: new Map<string, Entry>(), whole: false, takes: new Set<string>(), targets: new Set<string>(), lost: this.lost }
+    if (target !== undefined) l.targets.add(target)
     l.labels.add(label)
     l.whole ||= whole
     for (const f of takes ?? given?.map(([, , f]) => f) ?? []) l.takes.add(f)
@@ -1771,20 +1783,23 @@ class Guard {
   private async keep({ at: [top, common], labels, files, whole, takes, targets }: Loss) {
     const [first] = labels
     const label = `\`${first}\`${labels.size > 1 ? ` and ${labels.size - 1} more` : ''}`
-    const all = [...files.values()]
+    const entries = [...files.values()]
+    const nested = entries.filter(([, , f]) => f.endsWith('/')).map(([, , f]) => f.slice(0, -1))
+    const all = entries.filter(([, , f]) => !f.endsWith('/'))
     const others = await this.others(top, all)
     const saved = await this.p.snapshot(top, all, first!, others.length === 0)
     const names = all.map(([, , f]) => f)
     const { ref, left, why } = saved
     if (ref === undefined && left.length < names.length) return this.stop('unsaved', key(top, names), `what ${label} may take in ${top} could not be saved first: ${why} (${listing(names)}).`, '', false, ASKED)
-    if (left.length > 0 && targets.size > 0) {
+    const unprotected = [...left, ...nested]
+    if (unprotected.length > 0 && targets.size > 0) {
       const fold = await this.p.exists(top + '/.GIT')
       const keyOf = (f: string) => fold ? f.normalize().toLowerCase() : f
       for (const target of targets) {
         // An unreadable or truncated tree cannot establish that the omitted files are safe.
         const paths = await this.p.treePaths(top, target)
         if (paths === undefined) {
-          for (const f of left) takes.add(f)
+          for (const f of unprotected) takes.add(f)
           break
         }
         // Include file/directory replacements in both directions without scanning the tree per file.
@@ -1793,13 +1808,15 @@ class Guard {
         for (const path of incoming) {
           for (let dir = dirname(path); dir !== '.' && !folders.has(dir); dir = dirname(dir)) folders.add(dir)
         }
-        for (const f of left) {
+        for (const f of unprotected) {
           const name = keyOf(f)
           if (folders.has(name)) takes.add(f)
           for (let path = name; path !== '.'; path = dirname(path)) if (incoming.has(path)) takes.add(f)
         }
       }
     }
+    const repos = nested.filter(f => takes.has(f))
+    if (repos.length > 0) this.stop('unsaved', key(top, repos), `${label} may overwrite files in a nested repository (${listing(repos)}) that ${top} cannot save.`, 'Move the nested checkout first.', false, ASKED)
     const lost = left.filter(f => takes.has(f))
     if (lost.length > 0) this.stop('unsaved', key(top, lost), `${label} may take ${listing(lost)} in ${top}, not saved: ${why}.`, 'Move them, or name fewer paths.', false, ASKED)
     const shown = others.filter(f => !left.includes(f))

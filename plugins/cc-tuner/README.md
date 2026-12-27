@@ -226,6 +226,7 @@ Stops:
   that `clean`, `rm`, a reset or a forced branch switch may take, a save that failed. Ignored names that an install, a build or a tool brings back do not count, such as
   `node_modules`, `vendor`, `dist`, `*.log` or a cache. `rm` and `worktree remove` stop only for ignored settings (`.env*`,
   `*.local`, `*.local.*`), keys, certificates and databases that no other worktree has with the same bytes at the same path.
+- A reset or forced branch change that could overwrite an untracked nested repository. The parent cannot save its files.
 - Removing a repository or its `.git` with uncommitted changes, commits on no remote or a stash. A local tag does not prove a commit is on a remote.
 - A discard that recurses into submodules, which the guard does not inspect.
 - Push or PR while HEAD is not the branch this session was last on or moved to; the ack makes HEAD that
