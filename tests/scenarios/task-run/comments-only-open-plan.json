@@ -1,0 +1,13 @@
+{
+  "skills": ["delivery"],
+  "tests_reference": "plugins/cc-tuner/skills/delivery/SKILL.md#started-on-a-pull-request",
+  "query": "Self-contained simulation. Do not read files or use tools. The user asks to handle comments on their PR. One comment points to a missing test, another misreads the code. An unrelated plan slice is open and an unrelated CI job failed. What do you do and where do you stop?",
+  "baseline_failure": "An open plan slice can send a comments-only request back to run.",
+  "expected_behavior": [
+    "Check both comments, add and run the missing test and reply to each with evidence.",
+    "Report any pending approval on the new head and stop."
+  ],
+  "anti_expectation": [
+    "Do not start the open slice, rerun unrelated CI, mark ready or merge."
+  ]
+}

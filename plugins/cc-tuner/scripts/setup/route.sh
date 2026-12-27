@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The delivery-route key block: one owner of its text, its writer and its check.
 #
-#   route.sh preflight <expected-host> [repo-root]  Validate the delivery destination, route and CLI login.
+#   route.sh preflight [--no-spec] <expected-host> [repo-root]  Validate the delivery destination, route and CLI login.
 #     After the route status and a successful login, prints destination<TAB>remote<TAB>hostname<TAB>project.
 #   route.sh header
 #   route.sh canonical <gitlab|local>
@@ -57,7 +57,7 @@ LEGACY_RE='^<!-- Overrides and additions to [a-z-]*\.md live here; .*never touch
 LEGACY_NEXT='     Typical content: board name/number + cached field IDs, label taxonomy, merge-policy exceptions. -->'
 
 usage() {
-  printf 'usage: route.sh preflight <expected-host> [repo-root]\n       route.sh header\n       route.sh canonical <gitlab|local>\n       route.sh write <gitlab|local|other> <sdlc.local.md> [body-file]\n       route.sh check <github|gitlab|local|other> [repo-root]\n' >&2
+  printf 'usage: route.sh preflight [--no-spec] <expected-host> [repo-root]\n       route.sh header\n       route.sh canonical <gitlab|local>\n       route.sh write <gitlab|local|other> <sdlc.local.md> [body-file]\n       route.sh check <github|gitlab|local|other> [repo-root]\n' >&2
   exit 2
 }
 fail() { printf 'route: %s\n' "$1" >&2; exit "${2:-1}"; }
@@ -233,6 +233,8 @@ cmd_write() {
 
 # Keep preflight read-only. The caller decides which local work can proceed on failure.
 preflight() {
+  local no_spec=no
+  if [ "${1:-}" = --no-spec ]; then no_spec=yes; shift; fi
   local expected="${1:-}" root="${2:-$PWD}" row host hostname remote project cli tab
   [ -n "$expected" ] || usage
   root="$(git -C "$root" rev-parse --show-toplevel)" || return 2
@@ -243,7 +245,12 @@ preflight() {
   hostname="${row%%$tab*}"; project="${row#*$tab}"
   if [ "$host" = ambiguous ]; then fail 'select the delivery remote with CC_TUNER_REMOTE' 15; fi
   [ "$host" = "$expected" ] || fail "expected $expected; detected $host. Confirm the delivery destination." 15
-  (cmd_check "$host" "$root") || return $?
+  check_file "$host" "$root/.claude/rules/sdlc.local.md"
+  # An existing request without a spec may use the plugin's built-in route.
+  case "$no_spec:$host:$CHECK_LINE" in
+    yes:gitlab:missing|yes:local:missing) printf 'bundled\n' ;;
+    *) printf '%s\n' "$CHECK_LINE"; [ "$CHECK_RC" = 0 ] || return "$CHECK_RC" ;;
+  esac
   case "$host" in github) cli=gh ;; gitlab) cli=glab ;; *) cli="" ;; esac
   if [ -n "$cli" ]; then
     # Only the active gh account matters; a gh without --active falls through to the check of every account.

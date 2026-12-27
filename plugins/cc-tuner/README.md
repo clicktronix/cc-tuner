@@ -186,8 +186,10 @@ delivery is `merge.sh`. On GitLab and with no remote, `delivery` follows a deliv
 (`skills/run/references/route-<host>.md`), so a candidate cannot edit its own gate; on another host the
 route is the user's own description. The repository keeps only a short key block in
 `.claude/rules/sdlc.local.md`, written by `/cc-tuner:setup install delivery-route` and checked by
-`scripts/setup/route.sh`. A missing or stale route blocks publication while local work continues. A route keeps the gate's order and
-records, but the agent performs its steps, so no script refuses on its behalf.
+`scripts/setup/route.sh`. A missing or stale route blocks publication while local work continues.
+For a request without a spec, `preflight --no-spec` accepts a missing GitLab or local block and uses
+the bundled route. Destination and login checks still apply. The agent performs the route's checks
+and must stop if the MR changes target, even when the commit stays the same.
 
 Where issues live comes from `docs/agents/issue-tracker.md`, which `/setup-matt-pocock-skills` writes; the
 spec's `tracker:` is `gh`, `glab`, `local` (markdown files under `.scratch/`), `other` or `none`. `/spec`

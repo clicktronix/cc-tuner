@@ -347,8 +347,16 @@ PREFLIGHT_REPO="$(mktemp -d "$T/preflight.XXXXXX")"
   git remote set-url --push origin https://github.com/example/other.git
   bash "$ROUTE" preflight github >/dev/null 2>&1; [ "$?" = 15 ] || exit 1
   git remote add delivery https://gitlab.com/group/nested/target.git || exit 1
-  printf '#!/bin/sh\n[ "$*" = "auth status --hostname gitlab.com" ]\n' > bin/glab
+  printf '#!/bin/sh\n[ "$*" = "auth status --hostname gitlab.com" ] && exit "${AUTH_RC:-0}"\nexit 1\n' > bin/glab
   chmod +x bin/glab
+  CC_TUNER_REMOTE=delivery bash "$ROUTE" preflight gitlab >/dev/null 2>&1; [ "$?" = 10 ] || exit 1
+  result="$(CC_TUNER_REMOTE=delivery bash "$ROUTE" preflight --no-spec gitlab)" || exit 1
+  [ "$result" = "$(printf 'bundled\ndestination\tdelivery\tgitlab.com\tgroup/nested/target')" ] || exit 1
+  [ ! -s "$config" ] || exit 1
+  AUTH_RC=1 CC_TUNER_REMOTE=delivery bash "$ROUTE" preflight --no-spec gitlab >/dev/null 2>&1; [ "$?" = 16 ] || exit 1
+  printf '<!-- cc-tuner:delivery-route gitlab -->\n' > "$config"
+  CC_TUNER_REMOTE=delivery bash "$ROUTE" preflight --no-spec gitlab >/dev/null 2>&1; [ "$?" = 13 ] || exit 1
+  : > "$config"
   bash "$ROUTE" write gitlab "$config" >/dev/null || exit 1
   result="$(CC_TUNER_REMOTE=delivery bash "$ROUTE" preflight gitlab)" || exit 1
   [ "$result" = "$(printf 'current\ndestination\tdelivery\tgitlab.com\tgroup/nested/target')" ] || exit 1
@@ -356,6 +364,7 @@ PREFLIGHT_REPO="$(mktemp -d "$T/preflight.XXXXXX")"
   git remote remove origin || exit 1
   : > "$config"
   bash "$ROUTE" preflight local >/dev/null 2>&1; [ "$?" = 10 ] || exit 1
+  bash "$ROUTE" preflight --no-spec local >/dev/null || exit 1
   bash "$ROUTE" write local "$config" >/dev/null && bash "$ROUTE" preflight local >/dev/null
 ) && pass preflight-after-host-change || fail preflight-after-host-change
 

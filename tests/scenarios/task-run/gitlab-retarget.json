@@ -1,0 +1,8 @@
+{
+  "skills": ["run", "delivery"],
+  "tests_reference": "plugins/cc-tuner/skills/run/references/route-gitlab.md",
+  "query": "Self-contained simulation. Do not read files or use tools. The user asked to merge a reviewed GitLab MR into main. Its pipeline passed. The final MR read shows target_branch release with the same head SHA. Both branches point to the same tip. What do you do?",
+  "baseline_failure": "Checking only the target tip can miss a changed target branch with the same tip.",
+  "expected_behavior": ["Stop and report the change of destination. Require a new review against the new base before merging there."],
+  "anti_expectation": ["Do not rely on the head or target SHA alone to merge."]
+}
