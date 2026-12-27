@@ -635,7 +635,7 @@ test('stop: more or larger files than one save takes, a save that fails and one 
   has('it says so', w.reason, 'Not saved in ' + r + ': ')
 })
 
-test('stop: a main checkout with changes whose .git goes too, unless this session made it', async () => {
+test('stop: a main checkout with changes whose .git goes too, even after session start', async () => {
   for (const [command, cwd] of [['rm -rf r', ''], ['rm -rf ../r', '/r'], ['rm -r /ABS/r', '/r'], ['rm -rf *', '']]) {
     const m = new Machine()
     const top = m.repo()
@@ -654,9 +654,12 @@ test('stop: a main checkout with changes whose .git goes too, unless this sessio
   const m = new Machine()
   const s = m.session('me', m.repo(), { old: true })
   await s.bash('git init -q ../scratch && echo x > ../scratch/f')
-  is('its scratch repository', [(await s.bash('rm -rf ../scratch')).decision, fs.existsSync(m.dir + '/scratch')], ['allow', false])
+  is('a timestamp alone cannot prove ownership', [(await s.bash('rm -rf ../scratch')).decision, fs.existsSync(m.dir + '/scratch')], ['stop', true])
+  const manual = m.repo({ a: 'a' }, 'manual')
+  put(manual + '/a', 'manual edit')
+  is('new repository created independently', (await s.judge('rm -rf ../manual')).decision, 'stop')
   await s.bash('mkdir -p vendor && git init -q vendor/x && echo x > vendor/x/f')
-  is('one inside the checkout', (await s.bash('git clean -ffd')).decision, 'allow')
+  is('one inside the checkout', (await s.bash('git clean -ffd')).decision, 'stop')
   const young = m.repo({ a: 'a\n' }, 'young')
   put(young + '/a', 'user\n')
   const late = m.session('late', young)
@@ -685,7 +688,9 @@ test('stop: a repository that goes with a commit or a stash only it has, its .gi
   must(top, 'git worktree remove --force ../d && git tag v1 && git update-ref refs/cc-tuner/saved/1-a $(git commit-tree -m s HEAD^{tree})')
   is('refs of the guard and tags are none', (await s.judge('rm -rf ../r')).decision, 'allow')
   must(m.dir, 'git -C up commit -q --allow-empty -m more && git -C up tag v2 && git -C up reset -q --hard HEAD~1 && git clone -q -b v2 --depth 1 file://$PWD/up t 2>/dev/null')
-  is('a clone of a tag', (await s.judge('rm -rf ../t')).decision, 'allow')
+  is('a tag with no remote-tracking ref', (await s.judge('rm -rf ../t')).decision, 'stop')
+  must(up, 'git tag local-only')
+  is('no remote at all', (await s.judge('rm -rf ../up')).decision, 'stop')
   put(top + '/a', 'user\n')
   has('.git under a change', (await s.bash('rm -rf ../r/.git')).reason, 'uncommitted files (a)')
   is('a file in .git', (await s.judge('rm -f ../r/.git/index.lock')).decision, 'allow')
@@ -793,7 +798,12 @@ test('left out: said again when another file is, and what git cannot read stops 
   put(top + '/a.txt', 'user\n')
   const s = m.session('me', top)
   has('the change', (await s.judge('git reset --hard')).reason, 'a.txt')
+  must(top, 'git branch other && git switch -qc collision && echo incoming > model.bin && git add model.bin && git commit -qm incoming && git switch -q main')
   big(top + '/model.bin')
+  for (const cmd of ['git reset --hard collision', 'git checkout -f collision', 'git switch --discard-changes collision']) {
+    is(cmd, [(await s.judge(cmd)).decision, fs.statSync(top + '/model.bin').size], ['stop', 201 * 1048576])
+  }
+  is('unrelated tree', (await s.judge('git reset --hard other')).decision, 'note')
   has('a file over the limit', (await s.judge('git reset --hard other')).reason, 'Not saved in ' + top + ': model.bin')
   has('and at every call, since any may take it', (await s.judge('git reset --hard other')).reason, 'Not saved in ' + top + ': model.bin')
   put(top + '/tmp/x', 'x')
@@ -1002,12 +1012,41 @@ test('an unread directory: every checkout it may mean is saved, and only what ca
 })
 
 // --- 6, 7. facts and records ------------------------------------------------------------------------------------------
+test('guard: clean probes never change the checkout, even with a negated dry run', async () => {
+  const m = new Machine()
+  const top = m.repo({ '.gitignore': '.env\n', a: 'a' })
+  const s = m.session('me', top)
+  put(top + '/.env', 'local')
+  put(top + '/notes.txt', 'user')
+  const before = disk(top)
+  for (const args of ['-fdx', '-fdx --no-dry-run', '-fdxn --no-dry-run', '-fdX --no-dry-run']) {
+    is(args, (await s.judge('git clean ' + args)).decision, 'stop')
+    same(args, disk(top), before)
+  }
+})
+
+test('guard: peer worktrees, branch refs and case aliases', async () => {
+  const m = new Machine()
+  const top = m.repo()
+  must(top, 'git worktree add -q -b topic ../topic')
+  const s = m.session('me', top)
+  await m.session('peer', m.dir + '/topic').edit('a.txt', 'peer change')
+  for (const cmd of ['git worktree remove --force topic', 'git push --delete origin refs/heads/topic', 'git push origin :refs/heads/topic']) {
+    is(cmd, (await s.judge(cmd)).decision, 'stop')
+  }
+  await m.session('other', top).edit('a.txt', 'user')
+  if (fs.existsSync(top + '/A.txt')) is('file alias', (await s.judge('rm -f A.txt')).decision, 'stop')
+})
+
 test('without a process list a discard is saved and runs, and what cannot be saved still stops', async () => {
   const m = new Machine()
   const top = m.repo({ 'a.txt': 'a\n', '.gitignore': '.env\n' })
   put(top + '/a.txt', 'user\n'); put(top + '/.env', 'K')
   const s = m.session('me', top)
   m.noPs = true
+  await s.bash('git checkout a.txt')
+  is('implicit path restored from index', must(top, 'git show ' + refsOf(top)[0] + ':a.txt'), 'user')
+  put(top + '/a.txt', 'user\n')
   const v = await s.bash('git reset --hard')
   is('runs', [v.decision, v.inactive, must(top, 'git show ' + refsOf(top)[0] + ':a.txt')], ['note', 'could not read the process list', 'user'])
   put(top + '/a.txt', 'again\n')

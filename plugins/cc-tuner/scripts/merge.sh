@@ -143,13 +143,14 @@ fi
 # nothing to do with the target.
 git -C "$MERGE_ROOT" cat-file -e "$SHA^{commit}" 2>/dev/null \
   || die "candidate $SHA is not in this clone, so it cannot be compared with the target. Run this from the task checkout, or fetch it: git fetch -- $REMOTE pull/$PR/head"
-fetch_target_tip() { # sets TARGET_TIP
-  local err
-  err="$(git -C "$MERGE_ROOT" fetch -q -- "$REMOTE" "refs/heads/$BASE_REF" 2>&1)" \
-    || die "cannot fetch $BASE_REF from remote '$REMOTE', so the target cannot be compared with the candidate: $err"
-  TARGET_TIP="$(git -C "$MERGE_ROOT" rev-parse FETCH_HEAD)" || die "cannot read the fetched tip of $BASE_REF"
+read_target_tip() {
+  local tip
+  tip="$(git -C "$MERGE_ROOT" ls-remote --exit-code --refs -- "$REMOTE" "refs/heads/$BASE_REF" 2>"$GH_ERR")" \
+    || die "cannot read $BASE_REF from remote '$REMOTE': $(head -n 1 "$GH_ERR")"
+  TARGET_TIP="$(printf '%s\n' "$tip" | awk -v ref="refs/heads/$BASE_REF" '$2 == ref {print $1}')"
+  [ -n "$TARGET_TIP" ] || die "missing target branch $BASE_REF on '$REMOTE'"
 }
-fetch_target_tip
+read_target_tip
 git -C "$MERGE_ROOT" merge-base --is-ancestor "$TARGET_TIP" "$SHA" 2>/dev/null \
   || die "the target advanced to $TARGET_TIP and candidate $SHA does not include it — integrate the target, re-verify affected evidence, obtain approval for the new candidate, then merge"
 
@@ -305,8 +306,10 @@ fi
 # Movement during the checks above. Only --match-head-commit is atomic, and only for the head.
 CHECKED_TIP="$TARGET_TIP"
 reread() {
-  CURRENT_PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json headRefOid,mergeStateStatus,reviewDecision,reviews 2>"$GH_ERR")" \
+  CURRENT_PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json headRefOid,baseRefName,isDraft,mergeStateStatus,reviewDecision,reviews 2>"$GH_ERR")" \
     || die "cannot re-read pull request '$PR' after the checks $(gh_said)"
+  jq -e --arg base "$BASE_REF" '.baseRefName == $base and .isDraft == false' <<< "$CURRENT_PRJSON" >/dev/null \
+    || die "PR target changed or the PR became a draft while merge readiness was checked"
   MERGE_STATE="$(printf '%s' "$CURRENT_PRJSON" | jq -r '.mergeStateStatus // ""')"
 }
 reread
@@ -315,7 +318,7 @@ tries=0
 while [ -n "$CHECK_ONLY" ] && [ "$MERGE_STATE" = UNKNOWN ] && [ "$tries" -lt 3 ]; do
   sleep 1; tries=$((tries + 1)); reread
 done
-fetch_target_tip
+read_target_tip
 CURRENT_HEAD="$(printf '%s' "$CURRENT_PRJSON" | jq -r '.headRefOid // empty')"
 [ "$CURRENT_HEAD" = "$HEAD_SHA" ] && [ "$TARGET_TIP" = "$CHECKED_TIP" ] \
   || die "PR head or target changed while merge readiness was checked (head ${HEAD_SHA} -> ${CURRENT_HEAD:-?}, target ${CHECKED_TIP} -> ${TARGET_TIP}); re-run against the current state"

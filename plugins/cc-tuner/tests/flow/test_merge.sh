@@ -43,14 +43,14 @@ BASE_SHA="$(git -C "$FIX_REPO" rev-parse main^)"
 ADVANCED="$(git -C "$FIX_REPO" rev-parse advanced)"
 
 # The target is read from the remote, so the fixture has one: a bare copy that both fixture URLs
-# resolve to when git fetches (and only then: host resolution still sees the GitHub URLs).
+# resolve to when git reads remote refs (and only then: host resolution still sees the GitHub URLs).
 FIX_BARE="$(flow_workdir)/target.git"
 git clone -q --bare "$FIX_REPO" "$FIX_BARE"
 REAL_GIT="$(command -v git)"
 mkdir -p "$FLOW_ROOT/bin"
 cat > "$FLOW_ROOT/bin/git" <<'EOF'
 #!/usr/bin/env bash
-if [ "${1:-}" = -C ] && [ "${3:-}" = fetch ]; then
+if [ "${1:-}" = -C ] && [ "${3:-}" = ls-remote ]; then
   exec "$REAL_GIT" -c "url.file://$FIX_BARE.insteadOf=https://github.com/example/origin.git" \
     -c "url.file://$FIX_BARE.insteadOf=https://github.example.invalid/example/selected.git" \
     -c "url.file://${UPSTREAM:-/nonexistent}.insteadOf=https://github.com/example/upstream.git" "$@"
@@ -207,13 +207,16 @@ check "merge-refuses-split-delivery-remote" "fetches and pushes to different rep
 # --- the target moved on while the candidate was under review -------------------------------------
 # --match-head-commit protects the head, not the target. A candidate that does not contain the
 # advanced target would have GitHub merge a tree nobody reviewed, so it is refused by name. The tip
-# is the remote's, fetched now: the pull request still reports the base it was opened on (the
+# is the remote's, read now: the pull request still reports the base it was opened on (the
 # fixture keeps that value stale), and trusting it let this merge through. A target that cannot be
-# fetched is a refusal that carries git's own error, and once the workflow integrates the target and
+# read is a refusal, and once the workflow integrates the target and
 # the new head is approved, the merge proceeds.
 set_target "$ADVANCED"
+# A readiness check must not share FETCH_HEAD with a concurrent fetch.
+printf '%s\n' "$BASE_SHA" > "$FIX_REPO/.git/FETCH_HEAD"
 D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
 OUT="$(run "$D" 42 squash "$SHA")"
+equals "target-read-preserves-foreign-fetch" "$BASE_SHA" "$(cat "$FIX_REPO/.git/FETCH_HEAD")"
 check  "unintegrated-target-refused"        "does not include it"                       "$OUT"
 check  "unintegrated-target-names-the-tip"  "the target advanced to $ADVANCED"          "$OUT"
 check  "unintegrated-target-names-the-fix"  "integrate the target, re-verify"           "$OUT"
@@ -225,11 +228,10 @@ absent "unintegrated-target-check-only-no-would-merge" "would merge"            
 set_target "$SHA"
 D="$(BASE_NAME=no-such-branch world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
 OUT="$(run "$D" 42 squash "$SHA")"
-check  "unfetchable-target-named"          "cannot fetch no-such-branch from remote 'origin'" "$OUT"
-check  "unfetchable-target-carries-gits-error" "couldn't find remote ref refs/heads/no-such-branch" "$OUT"
+check  "unfetchable-target-named"          "cannot read no-such-branch from remote 'origin'" "$OUT"
 check  "unfetchable-target-rc1"            "rc=1"                                      "$OUT"
 absent "unfetchable-target-no-merge"       "MERGED"                                    "$OUT"
-# A tag with the target's name must not hide the advanced branch: the branch is what is fetched.
+# A tag with the target's name must not hide the advanced branch: the branch is what is read.
 "$REAL_GIT" -C "$FIX_BARE" tag main "$BASE_SHA"
 set_target "$ADVANCED"
 D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
@@ -253,7 +255,7 @@ OUT="$(run_without_thread "$D" --unmanaged 42 squash "$SHA")"
 check "out-of-scope-ignores-target-advance" "MERGED pr merge 42 --repo github.com/example/origin --squash --match-head-commit $SHA" "$OUT"
 check "out-of-scope-ignores-target-rc0"     "rc=0"                                                 "$OUT"
 set_target "$SHA"
-# The target moves WHILE merge.sh is consulting CI and the companion: the first fetch saw the
+# The target moves WHILE merge.sh is consulting CI and the companion: the first read saw the
 # reviewed tip, the one before the merge sees the advanced one. Caught in merge and in --check-only.
 set_target "$INTEGRATED"
 for mode in "" --check-only; do
@@ -870,6 +872,12 @@ done
 # The head moves, or a person asks for changes, while the checks run: the read before the merge sees it.
 for mode in "" --check-only; do
   D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
+  jq -c '.baseRefName = "advanced"' "$D/pr.json" > "$D/pr.json.2"
+  OUT="$(run "$D" $mode 42 squash "$SHA")"
+  check "retarget-refused [$mode]" "PR target changed" "$OUT"
+  absent "retarget-no-merge [$mode]" "MERGED" "$OUT"
+  absent "retarget-no-would-merge [$mode]" "would merge" "$OUT"
+  D="$(world "$PLAN_FILES" "$APPROVED" "$GREEN_CI")"
   jq -c --arg h "$OTHER_SHA" '.headRefOid = $h' "$D/pr.json" > "$D/pr.json.2"
   OUT="$(run "$D" $mode 42 squash "$SHA")"
   check  "head-moved-during-check-refused [$mode]" "head $SHA -> $OTHER_SHA" "$OUT"
@@ -894,7 +902,7 @@ check  "missing-candidate-names-a-fetch"  "pull/42/head"          "$OUT"
 absent "missing-candidate-not-target"     "the target advanced"   "$OUT"
 absent "missing-candidate-no-merge"       "MERGED"                "$OUT"
 
-# The target tip is fetched from the remote host.sh names, which is not always called origin.
+# The target tip is read from the remote host.sh names, which is not always called origin.
 UPSTREAM="$(flow_repo)"
 CLONE="$(flow_workdir)/clone"
 git clone -q "file://$UPSTREAM" "$CLONE"
@@ -909,7 +917,7 @@ git clone -q "file://$UPSTREAM" "$CLONE"
 ( cd "$UPSTREAM" && printf 'moved\n' > moved.txt && git add moved.txt && git commit -qm 'target moved' )
 C_SHA="$(git -C "$CLONE" rev-parse task)"
 D="$(world "$PLAN_FILES" "$(review agent-bot "$C_SHA" 2026-01-01T00:00:00Z "cc-tuner-verdict: APPROVE $C_SHA")" "$GREEN_CI" "$C_SHA")"
-# The shim above redirects the fixture URL of the named remote to the local upstream for git's fetch
+# The shim above redirects the fixture URL of the named remote to the local upstream for git's ls-remote
 # alone, so the test exercises that remote without contacting any forge.
 OUT="$(cd "$CLONE" && UPSTREAM="$UPSTREAM" CC_TUNER_GH="$D/gh" CC_TUNER_PLUGIN_LIST_CMD="cat $D/plugins.json" bash "$MERGE" 42 squash "$C_SHA" review-default 2>&1; printf 'rc=%s\n' "$?")"
 check  "target-fetched-from-named-remote" "does not include it"                    "$OUT"
