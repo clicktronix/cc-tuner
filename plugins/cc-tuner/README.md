@@ -223,10 +223,11 @@ Stops:
   `reset --keep`, and a discard or a stash of a changed file that peer edited. A git command that names plain paths puts only
   those at stake; one without paths, or with a pattern, every changed file.
 - What cannot be saved: ignored files that `clean -x`, `clean -X` or `stash -a` takes, an untracked file left out of the save
-  that `clean` or `rm` may take, a save that failed. Ignored names that an install, a build or a tool brings back do not count, such as
+  that `clean`, `rm`, a reset or a forced branch switch may take, a save that failed. Ignored names that an install, a build or a tool brings back do not count, such as
   `node_modules`, `vendor`, `dist`, `*.log` or a cache. `rm` and `worktree remove` stop only for ignored settings (`.env*`,
   `*.local`, `*.local.*`), keys, certificates and databases that no other worktree has with the same bytes at the same path.
-- Removing a repository or its `.git` with uncommitted changes, commits on no remote or a stash, unless this session made it.
+- A reset or forced branch change that could overwrite an untracked nested repository. The parent cannot save its files.
+- Removing a repository or its `.git` with uncommitted changes, commits on no remote or a stash. A local tag does not prove a commit is on a remote.
 - A discard that recurses into submodules, which the guard does not inspect.
 - Push or PR while HEAD is not the branch this session was last on or moved to; the ack makes HEAD that
   branch.

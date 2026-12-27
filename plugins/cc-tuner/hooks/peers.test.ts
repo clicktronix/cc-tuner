@@ -1835,13 +1835,13 @@ test('guard: a recursive removal of a parent inspects every known checkout under
   expect((await decide(r, 'rm -rf /p/t/r')).decision, 'remove-the-root-itself-still-stops').toBe('stop')
   m.status.set('/p/t/r', [])
   expect((await decide(r, 'rm -rf /p/t')).decision, 'remove-parent-of-a-clean-tombstone-checkout').toBe('allow')
-  // This session's own checkout: its own edits cannot be saved either, unless it made the repository.
+  // This session's own checkout: its edits cannot be saved when the repository goes too.
   await known('/p/o/r', me)
   m.dirty('/p/o/r', '?? mine.txt')
   await me.edited('/p/o/r', '/p/o/r/mine.txt', 'Write')
   expect((await decide(r, 'rm -rf /p/o')).decision, 'remove-parent-of-own-edits').toBe('stop')
   m.births.set('/p/o/r/.git', m.clock)
-  expect((await decide(r, 'rm -rf /p/o')).decision, 'remove-parent-of-a-repository-this-session-made').toBe('allow')
+  expect((await decide(r, 'rm -rf /p/o')).decision, 'creation-time-does-not-prove-ownership').toBe('stop')
   m.births.clear()
   // The checkout holding the session's cwd.
   m.repo('/p/c/r')

@@ -334,6 +334,17 @@ function valued(a: readonly string[], long: string, short: string) {
   }
   return out
 }
+// Branch creation takes a name of its own. Only a separate start point selects a different tree.
+function discardTarget(sub: string, a: readonly string[]) {
+  const beforePaths = a.includes('--') ? a.slice(0, a.indexOf('--')) : a
+  if (sub === 'switch') {
+    const args = a.map(x => x === '--force-create' ? '--create' : x)
+    return operands(valued(args, '--create', '[cC]').rest)[0] ?? 'HEAD'
+  }
+  if (sub === 'checkout') return operands(valued(beforePaths, '--orphan', '[bB]').rest)[0] ?? 'HEAD'
+  if (sub === 'reset') return operands(beforePaths)[0] ?? 'HEAD'
+  return undefined
+}
 const source = (a: readonly string[]) => valued(a, '--source', 's')
 const excludes = (a: readonly string[]) => valued(a, '--exclude', 'e')
 const message = (a: readonly string[]) => valued(a, '--message', 'm')
@@ -358,7 +369,7 @@ export function discards(w: readonly string[]): boolean {
     case 'checkout': return a.some(x => x.startsWith('--pathspec-from-file')) || (a.includes('--') && a[a.length - 1] !== '--') || has(a, '--force', 'f') || (!has(a, '--orphan', 'bB') && (operands(a).length > 1 || a.includes(ADDED) || operands(a).some(x => /^\.|^:|[*?[]/.test(x))))
     case 'switch': return has(a, '--force', 'f') || a.includes('--discard-changes')
     case 'reset': return a.includes('--hard') || a.includes('--merge')
-    case 'clean': return !has(excludes(a).rest, '--dry-run', 'n')
+    case 'clean': return a.some(x => x.startsWith('--no-d')) || !has(excludes(a).rest, '--dry-run', 'n')
     case 'stash': return ['drop', 'clear', 'pop'].includes(stashOp(a)) || (['push', 'save'].includes(stashOp(a)) && has(a, '--all', 'a'))
     case 'rm': return has(a, '--force', 'f') && !a.includes('--cached')
     case 'worktree': return a[0] === 'remove'
@@ -453,7 +464,7 @@ export class Peers {
 
   private now() { return Math.floor(this.w.now() / 1000) }
 
-  // Whether a path came to be after this session's process started: the session made it. Unknown is older, and so is the first
+  // Whether a path came to be after this session's process started. Only used for the initial change list. Unknown is older, and so is the first
   // moment of the session: ps gives the start in whole seconds, on Linux off by one more.
   async born(path: string, start: string): Promise<boolean> {
     const r = await this.run(['/bin/sh', '-c', BORN, 'sh', path]).catch(() => undefined)
@@ -464,6 +475,7 @@ export class Peers {
   // limit every tracked change goes in, then the untracked files that fit. When git cannot save them, the ones nobody can read stay
   // out, and if that is not it, all untracked ones. `left` are the others.
   async snapshot(top: string, files: readonly Entry[], label: string, silent: boolean): Promise<{ ref?: string; left: string[]; why: string }> {
+    if (files.length === 0) return { left: [], why: '' }
     const save = async (kept: readonly Entry[], max: number) => {
       const list = (gone: boolean) => kept.filter(e => absent(e) === gone).map(([, , f]) => `${f}\0`).join('')
       const gone = list(true)
@@ -686,15 +698,23 @@ export class Peers {
 
   // What only this repository holds besides its files: commits on no remote, stash entries. undefined when git did not answer.
   async onlyHere(top: string): Promise<string[] | undefined> {
-    const [commits, stash] = [await this.git(top, 'rev-list', '-n1', '--exclude=refs/cc-tuner/*', '--exclude=refs/stash', '--exclude=refs/tags/*', '--all', '--not', '--remotes', '--tags'), await this.git(top, 'for-each-ref', 'refs/stash')]
+    const [commits, stash] = [await this.git(top, 'rev-list', '-n1', '--exclude=refs/cc-tuner/*', '--exclude=refs/stash', '--all', '--not', '--remotes'), await this.git(top, 'for-each-ref', 'refs/stash')]
     return commits === undefined || stash === undefined ? undefined : [...(commits === '' ? [] : ['commits on no remote']), ...(stash === '' ? [] : ['stash entries'])]
+  }
+
+  // Read paths without trimming whitespace from filenames. Incomplete output cannot rule out a collision.
+  async treePaths(top: string, target: string) {
+    const r = await this.read(top, 'ls-tree', '-rz', '--name-only', '--end-of-options', target).catch(() => undefined)
+    return r?.exitCode === 0 ? r.stdout.split('\0').filter(Boolean) : undefined
   }
 
   // What git itself says this `git clean` would remove, below the top; undefined when it cannot be asked.
   async cleans(top: string, d: string, a: readonly string[]): Promise<string[] | undefined> {
     if (a.some(x => /[$`{~]/.test(x))) return undefined
     const at = a.includes('--') ? a.indexOf('--') : a.length
-    const r = await this.run(['git', ...INERT.slice(0, -1), '-c', 'core.quotePath=false', '-C', d, 'clean', '--dry-run', ...a.slice(0, at), '--no-quiet', ...a.slice(at)], { env: { ...GIT_ENV, LC_ALL: 'C' } }).catch(() => undefined)
+    // Never forward a negated dry-run (including Git option abbreviations) to a probe.
+    if (a.slice(0, at).some(x => x.startsWith('--no-d'))) return undefined
+    const r = await this.run(['git', ...INERT.slice(0, -1), '-c', 'core.quotePath=false', '-C', d, 'clean', ...a.slice(0, at), '--no-quiet', '--dry-run', ...a.slice(at)], { env: { ...GIT_ENV, LC_ALL: 'C' } }).catch(() => undefined)
     if (r?.exitCode !== 0 || r.stdout.includes('Would remove "')) return undefined
     const base = await this.real(d)
     return r.stdout.split('\n').filter(l => l.startsWith('Would remove ')).map(l => relpath(join(base, l.slice(13)), top))
@@ -1227,7 +1247,7 @@ export class Peers {
     for (const a of ev.acks ?? []) this.passed.set(a, this.now())
     const blind = async (): Promise<Verdict & { line?: string }> => {
       const nobody: Rec = { v: 1, session_id: sid, pid: 0, start: '', seen: 0, claims: {}, acks: Object.fromEntries(this.passed), kept: [], checkouts: {} }
-      const steps = ev.phase === 'before' ? plan.filter(p => discards(p.st.words ?? []) || p.st.words?.[1] === 'stash' || !['git', 'gh'].includes(basename(p.st.words?.[0] ?? ''))) : []
+      const steps = ev.phase === 'before' ? plan.filter(p => discards(p.st.words ?? []) || p.st.words?.[1] === 'stash' || p.st.words?.[1] === 'checkout' || !['git', 'gh'].includes(basename(p.st.words?.[0] ?? ''))) : []
       const verdict: Verdict = steps.length === 0 ? { decision: 'allow' } : await new Guard(this, new Map(), [], '', nobody, 0, here, this.now()).judge(ev, steps, undefined)
       return { ...verdict, line: '', inactive: UNREAD_PS }
     }
@@ -1410,7 +1430,7 @@ export function ownedOpen(text: string): string[] {
 
 // What the steps of one call may lose in one checkout. `whole`: the checkout itself goes; `takes`: the files a clean or
 // a removal names, which it must not take unsaved.
-interface Loss { at: Where; labels: Set<string>; files: Map<string, Entry>; whole: boolean; takes: Set<string>; lost?: string }
+interface Loss { at: Where; labels: Set<string>; files: Map<string, Entry>; whole: boolean; takes: Set<string>; targets: Set<string>; lost?: string }
 interface Taken { files: Entry[]; precious: string[] }
 
 // One call's decisions: a stop throws Halt, a note is kept and the call goes on.
@@ -1581,7 +1601,10 @@ class Guard {
     if (['switch', 'checkout', 'restore', 'reset'].includes(sub) && loses) await this.recursing(at, label, a)
     if (loses && !['stash', 'clean', 'worktree'].includes(sub)) {
       const named = sub === 'restore' ? operands(source(a).rest) : sub === 'rm' || (sub === 'checkout' && !has(a, '--force', 'f')) ? operands(a.includes('--') ? a.slice(a.indexOf('--')) : a) : []
-      await this.save(at, label, { stake: listed ? undefined : await this.plain(top, d, named) })
+      await this.save(at, label, {
+        stake: listed ? undefined : await this.plain(top, d, named),
+        target: file ? undefined : discardTarget(sub, a)
+      })
     }
     if (sub === 'switch' || sub === 'checkout') {
       // A checkout that names paths, after `--` or past a tree, moves no branch. `git checkout main --` names none.
@@ -1622,7 +1645,14 @@ class Guard {
       }
     } else if (sub === 'worktree' && a[0] === 'remove' && d !== undefined) {
       // A worktree named by a link to it is the worktree. Without --force git itself refuses one with changes.
-      await this.remove(at, d, label, operands(a.slice(1)).map(x => `${x}/`), has(a, '--force', 'f'))
+      const trees = await this.worktrees(at)
+      const paths = operands(a.slice(1)).map(x => {
+        // Git also accepts a unique trailing path component, relative to no particular cwd.
+        const suffix = '/' + x.replace(/\/+$/, '')
+        const matches = trees.filter(t => t.endsWith(suffix))
+        return (matches.length === 1 ? matches[0] : x) + '/'
+      })
+      await this.remove(at, d, label, paths, has(a, '--force', 'f'))
     }
   }
 
@@ -1708,15 +1738,19 @@ class Guard {
   // A step that may lose uncommitted files. Which of them a git command reaches is not worked out: every changed and untracked file
   // of the checkout is saved, once no step of the call stopped (`keep`). A removal names its own.
   // Next to a live writer only the `stake`, where the command names plain paths, can stop it; `takes`: what must be saved to go.
-  private async save(at: Where, label: string, { given, whole = false, stake, takes }: { given?: readonly Entry[]; whole?: boolean; stake?: string[]; takes?: string[] } = {}) {
+  private async save(at: Where, label: string, { given, whole = false, stake, takes, target }: {
+    given?: readonly Entry[]; whole?: boolean; stake?: string[]; takes?: string[]; target?: string
+  } = {}) {
     const top = at[0]
-    const files = (given ?? await this.listed(at))?.filter(([x, , f]) => x !== '!' && !f.endsWith('/'))
+    // Git reports an untracked repository as one directory. Keep it for collision checks only.
+    const files = (given ?? await this.listed(at))?.filter(([x, , f]) => x !== '!' && (!f.endsWith('/') || (target !== undefined && x === '?')))
     if (files === undefined) return this.unread(top, label)
     // What an earlier pop brought back goes too.
     if (given === undefined || files.length > 0) for (const s of this.stashes.values()) s.loud = true
     if (files.length === 0) return
     if (!whole) await this.beside(at, label, files, stake)
-    const l = this.losses.get(top) ?? { at, labels: new Set<string>(), files: new Map<string, Entry>(), whole: false, takes: new Set<string>(), lost: this.lost }
+    const l = this.losses.get(top) ?? { at, labels: new Set<string>(), files: new Map<string, Entry>(), whole: false, takes: new Set<string>(), targets: new Set<string>(), lost: this.lost }
+    if (target !== undefined) l.targets.add(target)
     l.labels.add(label)
     l.whole ||= whole
     for (const f of takes ?? given?.map(([, , f]) => f) ?? []) l.takes.add(f)
@@ -1746,15 +1780,43 @@ class Guard {
   }
 
   // Saves what the call may lose, and says once an hour for each saved state what is in it that this session did not edit.
-  private async keep({ at: [top, common], labels, files, whole, takes }: Loss) {
+  private async keep({ at: [top, common], labels, files, whole, takes, targets }: Loss) {
     const [first] = labels
     const label = `\`${first}\`${labels.size > 1 ? ` and ${labels.size - 1} more` : ''}`
-    const all = [...files.values()]
+    const entries = [...files.values()]
+    const nested = entries.filter(([, , f]) => f.endsWith('/')).map(([, , f]) => f.slice(0, -1))
+    const all = entries.filter(([, , f]) => !f.endsWith('/'))
     const others = await this.others(top, all)
     const saved = await this.p.snapshot(top, all, first!, others.length === 0)
     const names = all.map(([, , f]) => f)
     const { ref, left, why } = saved
     if (ref === undefined && left.length < names.length) return this.stop('unsaved', key(top, names), `what ${label} may take in ${top} could not be saved first: ${why} (${listing(names)}).`, '', false, ASKED)
+    const unprotected = [...left, ...nested]
+    if (unprotected.length > 0 && targets.size > 0) {
+      const fold = await this.p.exists(top + '/.GIT')
+      const keyOf = (f: string) => fold ? f.normalize().toLowerCase() : f
+      for (const target of targets) {
+        // An unreadable or truncated tree cannot establish that the omitted files are safe.
+        const paths = await this.p.treePaths(top, target)
+        if (paths === undefined) {
+          for (const f of unprotected) takes.add(f)
+          break
+        }
+        // Include file/directory replacements in both directions without scanning the tree per file.
+        const incoming = new Set(paths.map(keyOf))
+        const folders = new Set<string>()
+        for (const path of incoming) {
+          for (let dir = dirname(path); dir !== '.' && !folders.has(dir); dir = dirname(dir)) folders.add(dir)
+        }
+        for (const f of unprotected) {
+          const name = keyOf(f)
+          if (folders.has(name)) takes.add(f)
+          for (let path = name; path !== '.'; path = dirname(path)) if (incoming.has(path)) takes.add(f)
+        }
+      }
+    }
+    const repos = nested.filter(f => takes.has(f))
+    if (repos.length > 0) this.stop('unsaved', key(top, repos), `${label} may overwrite files in a nested repository (${listing(repos)}) that ${top} cannot save.`, 'Move the nested checkout first.', false, ASKED)
     const lost = left.filter(f => takes.has(f))
     if (lost.length > 0) this.stop('unsaved', key(top, lost), `${label} may take ${listing(lost)} in ${top}, not saved: ${why}.`, 'Move them, or name fewer paths.', false, ASKED)
     const shown = others.filter(f => !left.includes(f))
@@ -1865,7 +1927,7 @@ class Guard {
     for (const [r, cos] of await this.peers(at, true)) {
       for (const [top, co] of cos) {
         const on = co.repo === at[1] ? await this.p.branch(top, co.expected) : ''
-        if (on !== '' && (names === undefined || names.includes(on))) {
+        if (on !== '' && (names === undefined || names.includes(on) || names.includes(`refs/heads/${on}`))) {
           this.stop(`${verb} branch`, `${at[1]}:${on}`, `\`${label}\` would ${verb} ${on}, the branch ${who(r, co)} works on in ${top}.`)
         }
       }
@@ -1878,7 +1940,20 @@ class Guard {
     const literal = await this.p.exists(join(d, p))
     if (!literal && expands(p)) return undefined
     // The last name is the one removed, a link too, unless a slash follows it.
-    const real = async (x: string) => (p.endsWith('/') ? this.p.real(x) : join(await this.p.real(dirname(x)), basename(x)))
+    const real = async (x: string) => {
+      if (p.endsWith('/')) return this.p.real(x)
+      const dir = await this.p.real(dirname(x))
+      const name = basename(x)
+      // Use the directory entry's spelling on case-insensitive volumes, without following a final link.
+      if (await this.p.exists(x)) {
+        const names = await this.p.names(dir)
+        if (!names.includes(name)) {
+          const alias = names.find(n => n.normalize().toLowerCase() === name.normalize().toLowerCase())
+          if (alias !== undefined) return join(dir, alias)
+        }
+      }
+      return join(dir, name)
+    }
     const found = await Promise.all((literal ? [p] : braced(p)).map(async x => {
       if (!GLOB.test(x) || await this.p.exists(join(d, x))) return [await real(join(d, x))]
       let tops = ['']
@@ -1917,11 +1992,11 @@ class Guard {
   }
 
   // What a removal of `paths` takes in a checkout, or of all of it. When its repository goes too, nothing there can be saved: what
-  // only it holds stops that, unless this session's process made the repository.
+  // only it holds stops that. A creation timestamp cannot establish who made the repository.
   private async takes([top, common]: Where, label: string, paths: readonly string[], loses = true) {
     const gone = under(paths)
     const [whole, goes] = [gone(top), gone(common)]
-    if ((!whole && !paths.some(p => p.startsWith(`${top}/`))) || (goes && await this.p.born(common, this.r.start))) return
+    if (!whole && !paths.some(p => p.startsWith(`${top}/`))) return
     const inside = (f: string) => (f.endsWith('/') ? paths.filter(p => p.startsWith(`${top}/${f}`)).map(p => relpath(p, top)) : [])
     if (!goes) return this.lift([top, common], label, await this.taken([top, common], label, whole ? undefined : f => gone(`${top}/${f}`), loses, inside), whole)
     // Without its .git the files of a checkout stay, and are no longer changes of anything.
