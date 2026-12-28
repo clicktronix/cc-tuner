@@ -111,7 +111,8 @@ cc-tuner-accepted: <head sha> <who>: <what>
 6. **Merge.** Right before it, re-read the head, the target branch and tip, and the decision record; when one changed, restart
    from the step that covers it. Then make the `rollout:` check of step 6 of
    [delivery's route](../../delivery/SKILL.md#the-route). When the merge is left to the user, for whatever
-   reason, hand over this whole step, never the merge line alone. Delivery stays pending until the merge is observed. `--check-only` stops before this step.
+   reason, hand over this whole step, never the merge line alone. Delivery stays pending
+   until the merge is observed. `--check-only` stops before this step.
 
 ## Host `local`
 

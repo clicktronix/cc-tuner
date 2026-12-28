@@ -196,15 +196,14 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
    says to save first is saved.
    Recheck the [target](#synchronize-the-target). Under `ci: none` publish [the local record](../run/references/local-ci.md)
    for this head. When the spec's `rollout:` names a condition, run its command right before every
-   merge attempt, retries included, and merge only when it confirms the condition. Use the spec's strategy, CI mode and
-   review thread:
+   merge attempt, retries included, and merge only when it confirms the condition. A merge left to the user,
+   for whatever reason, is handed over with that command. Use the spec's strategy, CI mode and review thread:
 
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" [--ci <mode>] [--review none:<reason>] <pr> <squash|merge> <candidate-sha> [<review-thread>]
    ```
 
-   When the merge is not authorized, add `--check-only`, hand over the `rollout:` command, if any, with the merge
-   command and keep deliver pending until the merge is observed. Fix what a refusal names; one only a person can lift
+   When the merge is not authorized, add `--check-only`, hand over the merge command and keep deliver pending until the merge is observed. Fix what a refusal names; one only a person can lift
    goes in `waiting for:`. Do not substitute raw CLI/web/API merge or direct push. Merging can ship: before ordering
    merges across repositories or saying how a change reaches production, read the target's last deployment and the platform's settings.
 7. **Reconcile after the merge.** Clean up through [sdlc.md](../run/references/sdlc.md#after-the-merge). In the
@@ -223,7 +222,8 @@ together. When a class is already on such a line, the earlier fix covered one in
 with `mattpocock-skills:diagnosing-bugs` if it remains unclear.
 
 **When rounds stop converging.** When two fixes fail the same check, look for an assumption they share. If there is one,
-make an observation that would differ if it were false before relying on it again. Two rounds in a row with defects in one mechanism mean the mechanism is wrong.
+make an observation that would differ if it were false before relying on it again. Two rounds in a row with
+defects in one mechanism mean the mechanism is wrong.
 Replace it with a simpler one or one the repository already has. Cutting it or moving it to its own PR changes the
 scope: ask the user once, with the rounds spent and what each option leaves uncovered.
 
