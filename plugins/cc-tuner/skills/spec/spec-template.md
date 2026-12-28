@@ -2,7 +2,7 @@
 
 **Goal:** <what becomes true>
 **Issue:** #N | <URL or issue file path> | none
-**Baseline:** <current failure or missing behavior with evidence>
+**Baseline:** <current failure, missing behavior or, for a pure refactor, the behavior to keep, with evidence>
 **Scope:** <owned modules and consumers>; out of scope: <boundaries>
 **Architecture:** <ownership, data/control flow, and rejected alternatives>
 
@@ -19,11 +19,11 @@ Modules: <modules added or whose interface moves, with their seam> | unchanged �
 - [ ] [eyes] <criterion> — checked by: <human step>; machine replacement: <exact check|none>; waiver: <user/date|none>
 
 ## Test plan
-- Regression test: <path and test/assertion to add or existing failing check>
+- Regression test: <path and test/assertion to add or existing check>
 - First failing check: <exact command>; expected failure: <specific assertion/error proving the gap> | pure refactor: <the base cases to compare>
 - Static/build checks: <typecheck/lint/build commands or `not applicable — reason`>
 - Runtime/acceptance environment: <services, browser/device, fixtures, test data, credentials boundary>
-- Negative/mutation proof (name what the killed test must SAY, not only that it goes red): <how the test is shown to fail without the fix>
+- Negative/mutation proof (name what the killed test must SAY, not only that it goes red): <how the test is shown to fail without the fix> | not applicable — <reason>
 
 ## Definition of Done
 Recorded before merge where the host keeps records (PR comment, MR note, git note), not ticked here (it would move the reviewed SHA).

@@ -77,7 +77,7 @@ need "spec-eyes-schema" 'checked by: <human step>; machine replacement: <exact c
 need "spec-first-failing-check" 'First failing check: <exact command>; expected failure:' "$SPEC_TEMPLATE"
 need "spec-dod" '## Definition of Done' "$SPEC_TEMPLATE"
 need "spec-template-rollout-field" 'rollout: <what must be live before the merge, and the command that shows it> | none' "$SPEC_TEMPLATE"
-need "delivery-checks-the-rollout" "When the spec's \`rollout:\` names a condition, run its command" "$DELIVERY"
+need "delivery-checks-the-rollout" "Last, when the spec's \`rollout:\` names a condition, run its command" "$DELIVERY"
 need "deep-review-passes-the-lens-text" 'the lens with its whole text below' "$DEEP_REVIEW"
 need "spec-github-tracker" 'tracker: gh' "$SPEC_TEMPLATE"
 if grep -Eq 'passed deep review|exact SHA/tree|<tree SHA>' "$SPEC_TEMPLATE"; then

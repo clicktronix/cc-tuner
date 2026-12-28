@@ -69,8 +69,8 @@ start the command. Exit 127: the command could not be executed.
 ## Brief and return
 
 Pass the worktree, starting SHA, spec path, slice text or fix brief, the rule files that cover it, the closest
-applicable example in the code (`path:line`) with any exception to it, shared prerequisites, concurrent writers,
-any partial result, the resolved `heavy.sh` command, and what the user said in this conversation about how
+applicable example in the code (`path:line`), if one exists, with any exception to it, shared prerequisites,
+concurrent writers, any partial result, the resolved `heavy.sh` command, and what the user said in this conversation about how
 the code should be written: a unit sees none of it otherwise. The unit definition owns its checks and
 return format. In local-only mode the orchestrator works directly in the approved checkout.
 

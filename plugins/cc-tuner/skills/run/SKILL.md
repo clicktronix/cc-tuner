@@ -104,9 +104,9 @@ Acceptance criteria, review findings and candidate evidence remain strict.
 - **Only publication reserved or unavailable:** follow the normal committed route, advisory review and verdict
   included, and keep their records as files. Stop before the push.
 
-Either way return the base SHA, task diff and new paths, checks and observed results, the consequential decisions you
-made yourself, and the first pending delivery action. Only a clean committed candidate can earn a verification record,
-a verdict or a merge. Resume the normal route after the user commits or publishes, and check the new inputs.
+Either way return the base SHA, task diff and new paths, checks and observed results, the decisions
+[the report](../delivery/SKILL.md#the-report) asks for, and the first pending delivery action. Only a clean committed candidate can earn a verification
+record, a verdict or a merge. Resume the normal route after the user commits or publishes, and check the new inputs.
 
 **Before waiting** on a unit, CI, a review or an answer, start everything that does not depend on its result: other
 slices, review of what has returned, research, drafts, code in other files. While a required Codex round runs, write

@@ -76,7 +76,8 @@ checks: <full suite | which tests>: <result> @<sha> · CI: <state> · verified: 
 waiting for: <what, and who can lift it> | nothing
 ```
 
-After work on the PR, add the consequential decisions you made yourself, their effect and how to revisit them.
+After work on the PR, add the consequential decisions you made yourself, their effect and how to revisit them. For an
+open choice, recommend one option and name its risk.
 
 ## Checks between rounds
 
@@ -191,10 +192,11 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
 6. **Mark the PR ready and merge through the checked script.** Settle every open comment, as for "handle the comments".
    Run `gh pr ready <pr> --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"` on a draft, wait for the checks it starts and
    request the human review the branch rules still require.
-   When the spec's `rollout:` names a condition, run its command: an unmet one holds the merge. When the spec says what
-   a revert will not undo, repeat it to the user before the merge.
+   When the spec's Architecture says what a revert will not undo, repeat that to the user, with what to save first and
+   how to recover.
    Recheck the [target](#synchronize-the-target). Under `ci: none` publish [the local record](../run/references/local-ci.md)
-   for this head. Then use the spec's strategy, CI mode and review thread:
+   for this head. Last, when the spec's `rollout:` names a condition, run its command: a condition it does not confirm
+   holds the merge. Then use the spec's strategy, CI mode and review thread:
 
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" [--ci <mode>] [--review none:<reason>] <pr> <squash|merge> <candidate-sha> [<review-thread>]
