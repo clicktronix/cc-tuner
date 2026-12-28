@@ -12,8 +12,8 @@ and under `other` unless `docs/agents/issue-tracker.md` describes comments.
 The route through `/spec`: read (section 1) → interview (section 3) → tag the acceptance criteria
 (section 4) → the blind-spots pass (section 5) over what was gathered → one record on the issue.
 Skip section 2, Prototype, Design and everything after the blind-spots pass.
-Write nothing but that record. Read outside sources yourself and cite them under its Sources, since
-`mattpocock-skills:research` writes a file. A term or ADR that `domain-modeling` settles goes into its Decisions, for
+Write nothing but that record. Reproduce a defect in a disposable workspace; an unproved cause goes into
+Open questions. Read outside sources yourself and cite them under its Sources, since `mattpocock-skills:research` writes a file. A term or ADR that `domain-modeling` settles goes into its Decisions, for
 the later `/spec` to write on its branch.
 
 The record's first line is `cc-tuner-groom: <date>`, then **Decisions** (each with its reason),

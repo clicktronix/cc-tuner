@@ -21,7 +21,7 @@ the local repository, never `../...` into another checkout. Put cross-repository
 the primary spec's test plan and the affected slice's deciding check.
 
 Distinguish merge order from rollout prerequisites: a merged migration is not an applied migration.
-Name the environment evidence required before dependent work can ship.
+Put what must be live before a merge in that repository's `rollout:`.
 
 ## One execution loop and task list
 

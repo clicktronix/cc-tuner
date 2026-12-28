@@ -64,22 +64,26 @@ Use one read-only `cc-tuner:deep-review-lens` per lens and packet, with no unres
 
 When work continues in the checkout while they read, give them a detached worktree at the candidate. Each brief names:
 
-- the literal base and candidate, the spec, the lens and the finding format;
+- the literal base and candidate, the spec, the lens with its whole text below, and the finding format;
 - what the user waived or ruled out (a CI that is off, backwards compatibility, an accepted risk);
 - the rule files found the way `${CLAUDE_PLUGIN_ROOT}/assets/agent-rules/instruction.md` says;
-- the diff, list and toolchain files.
+- the diff, list and toolchain files;
+- what was already checked and observed, counterexamples included, but not the verdict you expect.
 
 Run these lenses independently:
 
 1. **Correctness and edge cases** — logic, concurrency, errors, compatibility and user behavior.
+   For each call that can time out: what if it had already succeeded?
 2. **Specification and scope** — every acceptance criterion, exclusion and affected consumer.
 3. **Repository standards** — rules, idioms, public contracts, generated outputs and release duties.
 4. **Architecture and systemic effects** — ownership, coupling, dependencies and cross-boundary effects;
    and, for each mechanism the change adds, whether the repository or a dependency it has already does
    that job (search neighbouring modules, cite the existing one). A home-made duplicate the existing one
-   covers is P2.
+   covers is P2. Did a refactor only move decisions to callers? Can a fallback make an invalid state look valid?
 5. **Security and data safety** — trust boundaries, unsafe input, authorization, privacy and data loss.
+   For each deletion: what authorizes it for that target?
 6. **Tests and operability** — regression quality, negative/runtime evidence, diagnostics and recovery.
+   Would the test fail on broken behaviour and pass after an internal refactor?
 7. **Blind spots and product gaps** — what the user and the spec did not consider: user scenarios
    nobody walked through, business-logic holes, states and inputs the feature never meets in the
    spec, missing capabilities the outcome implies, and non-standard alternatives that would serve
@@ -117,7 +121,7 @@ exposes it or needs its fix for acceptance. Refute unsupported or independent im
 by root cause and remediation, retaining distinct impacts and evidence across shards.
 
 For each finding report priority, full candidate SHA, path:line and concrete behavior, violated
-contract, impact, smallest systemic fix and verifying check. P0 is immediate security/data-loss/outage;
+contract, impact and any affected caller, smallest systemic fix and verifying check. P0 is immediate security/data-loss/outage;
 P1 blocks required behavior or safe delivery; P2 is a material defect; P3 is non-blocking improvement
 with concrete future cost. Blind spots findings are P3 or questions, never blockers: a
 gap in what was asked for is a decision for the user, not a defect of the candidate; the caller carries them to the

@@ -76,6 +76,9 @@ checks: <full suite | which tests>: <result> @<sha> · CI: <state> · verified: 
 waiting for: <what, and who can lift it> | nothing
 ```
 
+After making changes, add the consequential decisions you made yourself, their effect and how to revisit them. For an
+open choice, recommend one option and name its risk.
+
 ## Checks between rounds
 
 The full suite runs:
@@ -136,14 +139,17 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
    repository's PR template, with `mattpocock-skills:pr` where those leave room. Link the issue if one exists and name
    any remaining work.
    Its repository, base and head SHA must match the clean candidate. Post the verifier's file:
-   `gh pr comment <pr> --body-file "$VERIFY_FILE" --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"`.
+   `gh pr comment <pr> --body-file "$VERIFY_FILE" --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"`. When the
+   command does not confirm the post, read your verification records on the PR first, since the last one counts. Post
+   again only when neither this record nor a newer one is there; report a newer one or a failed lookup.
    Move the card as [board.md](../run/references/board.md#card-lifecycle) says. Read the CI that has already run: a
    failure this PR caused is a fix batch now; compare any other with the target, rerun it once, then report it.
 2. **Choose one advisory workflow for the first clean candidate.** Take the first that matches;
    judge the surface before the size.
    - Your own check for a mechanical change: one that a tool or a single repeated edit produced and that
      touches no sensitive surface, whatever its size. Repeat it on the base, compare the results, search for
-     leftovers, and review whatever differs as an ordinary change.
+     leftovers, and review whatever differs as an ordinary change. A dependency upgrade is not mechanical: read the
+     release notes between the versions, and brief the reviewers below with what matters in them and the affected callers.
    - `deep-review` for a sensitive surface, at least 15 production files or 500 production lines, multiple
      repositories/services, or a major architectural boundary. Sensitive surfaces are
      authentication/authorization/secrets/cryptography; migrations or destructive data operations; public
@@ -186,17 +192,20 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
 6. **Mark the PR ready and merge through the checked script.** Settle every open comment, as for "handle the comments".
    Run `gh pr ready <pr> --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"` on a draft, wait for the checks it starts and
    request the human review the branch rules still require.
+   When the spec's Architecture says what a revert will not undo, repeat it to the user, and merge only once what it
+   says to save first is saved.
    Recheck the [target](#synchronize-the-target). Under `ci: none` publish [the local record](../run/references/local-ci.md)
-   for this head. Then use the spec's strategy, CI mode and review thread:
+   for this head. When the spec's `rollout:` names a condition, run its command right before every
+   merge attempt, retries included, and merge only when it confirms the condition. A merge left to the user,
+   for whatever reason, is handed over with that command. Use the spec's strategy, CI mode and review thread:
 
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" [--ci <mode>] [--review none:<reason>] <pr> <squash|merge> <candidate-sha> [<review-thread>]
    ```
 
-   When the merge is not authorized, add `--check-only`, hand over the merge command and keep deliver pending
-   until the merge is observed. Fix what a refusal names; one only a person can lift goes in `waiting for:`. Do not
-   substitute raw CLI/web/API merge or direct push. Merging can ship: before ordering merges across repositories
-   or saying how a change reaches production, read the target's last deployment and the platform's settings.
+   When the merge is not authorized, add `--check-only`, hand over the merge command and keep deliver pending until the merge is observed. Fix what a refusal names; one only a person can lift
+   goes in `waiting for:`. Do not substitute raw CLI/web/API merge or direct push. Merging can ship: before ordering
+   merges across repositories or saying how a change reaches production, read the target's last deployment and the platform's settings.
 7. **Reconcile after the merge.** Clean up through [sdlc.md](../run/references/sdlc.md#after-the-merge). In the
    tracker `docs/agents/issue-tracker.md` names, close only a fully delivered issue
    ([local files](../run/references/local-issues.md)), and move the card. Report reserved updates.
@@ -212,7 +221,9 @@ Trace the invalid state to its source, search the affected callers for the same 
 together. When a class is already on such a line, the earlier fix covered one instance: name the shared cause first,
 with `mattpocock-skills:diagnosing-bugs` if it remains unclear.
 
-**When rounds stop converging.** Two rounds in a row with defects in one mechanism mean the mechanism is wrong.
+**When rounds stop converging.** When two fixes fail the same check, look for an assumption they share. If there is one,
+make an observation that would differ if it were false before relying on it again. Two rounds in a row with
+defects in one mechanism mean the mechanism is wrong.
 Replace it with a simpler one or one the repository already has. Cutting it or moving it to its own PR changes the
 scope: ask the user once, with the rounds spent and what each option leaves uncovered.
 

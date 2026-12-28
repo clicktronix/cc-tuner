@@ -30,8 +30,8 @@ under `review: none` a new session judges again. Notes live in this clone only; 
 6. **Target.** Require `git merge-base --is-ancestor <target tip> <candidate>` for the tip
    `git rev-parse refs/heads/<target>` prints.
 7. **Merge, fast-forward only.** Never create a squash or merge commit on the target. With `merge: squash` stop: the
-   user changes the spec to `merge: ff`, or squashes the branch and reruns steps 2 to 6. After the re-read and under
-   delivery's **Allowed writes**, find the worktree that has the target checked out
+   user changes the spec to `merge: ff`, or squashes the branch and reruns steps 2 to 6. After the shared gate's
+   re-read and `rollout:` check, and under delivery's **Allowed writes**, find the worktree that has the target checked out
    (`git worktree list --porcelain`):
    - a clean worktree has it: run `git merge --ff-only --no-overwrite-ignore <candidate>` there;
    - no worktree has it: run `git update-ref refs/heads/<target> <candidate> <old target tip>` with the tip step 6

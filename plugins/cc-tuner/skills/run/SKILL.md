@@ -104,9 +104,9 @@ Acceptance criteria, review findings and candidate evidence remain strict.
 - **Only publication reserved or unavailable:** follow the normal committed route, advisory review and verdict
   included, and keep their records as files. Stop before the push.
 
-Either way return the base SHA, task diff and new paths, checks and observed results, and the first pending
-delivery action. Only a clean committed candidate can earn a verification record, a verdict or a merge. Resume
-the normal route after the user commits or publishes, and check the new inputs.
+Either way return the base SHA, task diff and new paths, checks and observed results, the decisions
+[the report](../delivery/SKILL.md#the-report) asks for, and the first pending delivery action. Only a clean committed candidate can earn a verification
+record, a verdict or a merge. Resume the normal route after the user commits or publishes, and check the new inputs.
 
 **Before waiting** on a unit, CI, a review or an answer, start everything that does not depend on its result: other
 slices, review of what has returned, research, drafts, code in other files. While a required Codex round runs, write
@@ -128,8 +128,10 @@ Read [placement.md](references/placement.md) before dispatching a unit or invoki
 
 ## Proving a slice
 
-- **RED before GREEN:** run the failing check first and record the expected failure. Use the non-code baseline/diff
-  check where the spec permits it.
+- **RED before GREEN:** run the failing check first and record the expected failure. Where the spec names a baseline
+  or diff check instead, record the baseline on the unchanged code and compare after.
+- **Tests:** [slice-unit](../../agents/slice-unit.md)'s rules on expected values, failing existing tests and edits to
+  remove bind you too when you write the code.
 - **Negative proof:** execute the spec's; `not applicable — <reason>` with its alternative is valid. Only when the spec
   assigns a mutation, follow [mutation-proof.md](references/mutation-proof.md).
 - **Evidence:** one line under the slice that the next reader can re-run, written after integrating a delegated slice:

@@ -68,9 +68,10 @@ start the command. Exit 127: the command could not be executed.
 
 ## Brief and return
 
-Pass the worktree, starting SHA, spec path, slice text or fix brief, the rule files that cover it, shared prerequisites, concurrent writers,
-any partial result, the resolved `heavy.sh` command, and what the user said in this conversation about how
-the code should be written: a unit sees none of it otherwise. The unit definition owns its checks and
+Pass the worktree, starting SHA, spec path, slice text or fix brief, the rule files that cover it, the closest
+example in the code to follow (`path:line`), if any, and where this work must differ from it, shared prerequisites,
+concurrent writers, any partial result, the resolved `heavy.sh` command, and what the user said in this conversation
+about how the code should be written: a unit sees none of it otherwise. The unit definition owns its checks and
 return format. In local-only mode the orchestrator works directly in the approved checkout.
 
 The orchestrator reads the diff, verifies paths and actual check inputs/output, and integrates commits into
@@ -97,7 +98,8 @@ parameters, else the agent definition's, else the session's. The ladder:
   - concurrency, ordering or data-integrity logic;
   - an invariant that spans several modules or services;
   - a slice the plan marks `Model: opus — <reason>`;
-  - a retry after the same deciding check failed twice on Sonnet, with that failure output in the brief.
+  - a retry after the same deciding check failed twice on Sonnet, with that failure output and any
+    [assumption both fixes share](../../delivery/SKILL.md#fix-batches) in the brief.
 
   Size alone is not a case: a long mechanical slice stays on Sonnet. Unless the plan already gives the reason, write
   it as one line in the brief and, for a slice, beneath it in the plan, where `Evidence:` lines go:
@@ -124,6 +126,10 @@ host isolation defaults that may start from another branch without the spec or l
 ```bash
 git worktree add -b <slice-branch> ../wt-<slice> HEAD
 ```
+
+Set the new worktree up as the repository documents, and check by name the fixtures and environment variables the tests
+need: a missing one can skip a test instead of failing it. Supply what you can; name the rest, and the checks it skips,
+in the brief.
 
 Give the unit that directory. On return, inspect its commits and integrate them:
 
