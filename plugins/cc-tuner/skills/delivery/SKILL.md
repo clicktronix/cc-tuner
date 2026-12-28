@@ -177,6 +177,8 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
    - Paths deep-review reports as `not covered`: name them in the Codex round's brief. Under `none`, read them
      yourself or ask the user to accept the gap.
 
+   Follow the companion's instructions for `ROUND_COMPLETED` and `NO_FINDINGS`. Publish neither.
+
    Publish the verdict yourself ([how](../run/references/hosts.md#publish-a-verdict-on-github)), never from the Codex
    prompt, then push the fixes. If every finding was refuted or deferred, push nothing: run the next round, or judge
    again, on the same SHA. After an `APPROVE`, fix a note only when it is a real defect; leave any other in the review.
@@ -229,8 +231,9 @@ scope: ask the user once, with the rounds spent and what each option leaves unco
 
 ### At the cap
 
-1. Commit the last fixes, run the full suite and claim the closing round, `begin … --closing`. No question needed.
-2. If it blocks, or every finding was refuted and there is no fix to commit, ask the user once, unless they already
+1. If fixes remain since the last reviewed commit and the closing round is unused, commit them, run the full suite
+   and claim `begin … --closing` on the same thread.
+2. If closing is unavailable or spent without approval, ask the user once, unless they already
    decided: the simpler mechanism or the cut, more rounds, or a merge on their decision ([the route](#the-route),
    step 4). Meanwhile keep fixing what is safe.
 3. More rounds: **At the cap** in `skills/codex-triage/references/required-review.md` of the companion
