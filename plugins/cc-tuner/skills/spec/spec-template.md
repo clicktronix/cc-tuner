@@ -2,7 +2,7 @@
 
 **Goal:** <what becomes true>
 **Issue:** #N | <URL or issue file path> | none
-**Baseline:** <current failure and its cause, missing behavior or, for a pure refactor, the behavior to keep, with evidence>
+**Baseline:** <current failure and its cause or the spike that finds it, missing behavior or, for a pure refactor, the behavior to keep, with evidence>
 **Scope:** <owned modules and consumers>; out of scope: <boundaries>
 **Architecture:** <ownership, data/control flow, and rejected alternatives>
 

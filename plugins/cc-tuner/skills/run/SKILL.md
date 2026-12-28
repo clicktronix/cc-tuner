@@ -129,7 +129,7 @@ Read [placement.md](references/placement.md) before dispatching a unit or invoki
 ## Proving a slice
 
 - **RED before GREEN:** run the failing check first and record the expected failure. Where the spec names a baseline
-  or diff check instead, record the baseline before the change and compare after.
+  or diff check instead, record the baseline on the unchanged code and compare after.
 - **Tests:** [slice-unit](../../agents/slice-unit.md)'s rules on expected values, failing existing tests and edits to
   remove bind you too when you write the code.
 - **Negative proof:** execute the spec's; `not applicable — <reason>` with its alternative is valid. Only when the spec

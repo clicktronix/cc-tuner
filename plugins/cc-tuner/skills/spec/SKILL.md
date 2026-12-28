@@ -91,7 +91,7 @@ when a term or a rule changes. The approval in section 6 is the confirmation `gr
 - Write each term to `GLOSSARY.md` the moment the interview settles it, and an ADR when a decision meets
   `domain-modeling`'s three conditions. A unit never decides the model.
 - Ask each round through `AskUserQuestion`, dependent questions after their prerequisites: up to four questions per
-  call, the recommended option first and labelled "(Recommended)", each option described by its consequence. A
+  call, the recommended option first and labelled "(Recommended)", each option described by its consequence and risk. A
   question with no discrete options stays text.
 
 **Prototype.** The user sees the feature before approving it. Take the first case that matches:
@@ -134,8 +134,8 @@ failing check and the Run config. Its other sections may read `not applicable â€
 **Proof.** Documentation-only work, a mechanical edit or a pure refactor may replace the failing check with a baseline
 or diff check and a concrete reason. For a refactor, name the cases to compare, with the affected error paths and the
 order of observable effects. Keep a scripted edit's command in its slice. Assign a mutation only where a false green
-looks the same as a pass **and nothing cheaper shows the difference**: fail-closed guards, validators and parsers, recovery paths. A regression test for a shipped defect needs
-none: it is watched failing on the pre-fix code. Name what the killed test must say;
+looks the same as a pass **and nothing cheaper shows the difference**: fail-closed guards, validators and parsers, recovery paths. A regression test for a
+shipped defect needs none: it is watched failing on the pre-fix code. Name what the killed test must say;
 [mutation-proof.md](../run/references/mutation-proof.md) has the cost. When a criterion says an effect is absent, plan
 for the same check to see that effect once it is enabled in a safe fixture.
 

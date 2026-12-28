@@ -148,8 +148,8 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
    judge the surface before the size.
    - Your own check for a mechanical change: one that a tool or a single repeated edit produced and that
      touches no sensitive surface, whatever its size. Repeat it on the base, compare the results, search for
-     leftovers, and review whatever differs as an ordinary change. A dependency upgrade is not mechanical: its
-     reviewer also checks the release notes between the versions and the affected callers.
+     leftovers, and review whatever differs as an ordinary change. A dependency upgrade is not mechanical: read the
+     release notes between the versions, and brief the reviewers below with what matters in them and the affected callers.
    - `deep-review` for a sensitive surface, at least 15 production files or 500 production lines, multiple
      repositories/services, or a major architectural boundary. Sensitive surfaces are
      authentication/authorization/secrets/cryptography; migrations or destructive data operations; public
@@ -222,8 +222,8 @@ Trace the invalid state to its source, search the affected callers for the same 
 together. When a class is already on such a line, the earlier fix covered one instance: name the shared cause first,
 with `mattpocock-skills:diagnosing-bugs` if it remains unclear.
 
-**When rounds stop converging.** When two fixes fail the same check, look for an assumption they share. Before a third,
-make an observation that would differ if that assumption were false. Two rounds in a row with defects in one mechanism mean the mechanism is wrong.
+**When rounds stop converging.** When two fixes fail the same check, look for an assumption they share. If there is one,
+make an observation that would differ if it were false before relying on it again. Two rounds in a row with defects in one mechanism mean the mechanism is wrong.
 Replace it with a simpler one or one the repository already has. Cutting it or moving it to its own PR changes the
 scope: ask the user once, with the rounds spent and what each option leaves uncovered.
 
