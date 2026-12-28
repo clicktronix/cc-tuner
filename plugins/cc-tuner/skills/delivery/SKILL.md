@@ -192,8 +192,8 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
 6. **Mark the PR ready and merge through the checked script.** Settle every open comment, as for "handle the comments".
    Run `gh pr ready <pr> --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"` on a draft, wait for the checks it starts and
    request the human review the branch rules still require.
-   When the spec's Architecture says what a revert will not undo, repeat it to the user, and merge only once what it
-   says to save first is saved.
+   When the spec's Architecture says what a revert will not undo, repeat it to the user. Hold the merge only for
+   what has to be saved before it.
    Recheck the [target](#synchronize-the-target). Under `ci: none` publish [the local record](../run/references/local-ci.md)
    for this head. When the spec's `rollout:` names a condition, run its command right before every
    merge attempt, retries included, and merge only when it confirms the condition. A merge left to the user,
