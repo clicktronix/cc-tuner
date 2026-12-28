@@ -111,8 +111,8 @@ for resume; record later DoD evidence on the PR. For shared tasks, update compan
       notes are generated), `!`/`BREAKING CHANGE:` where applicable
 - [ ] Issue is linked (`Closes #N` / `Refs #N`), or the PR explains why none is needed; when a board
       is configured, the card has Status and Priority
-- [ ] A new regression check was observed failing as specified, or the approved non-code baseline
-      was recorded; formatter/autofix diffs were read. [verify](../../verify/SKILL.md#3-choose-the-proof-per-behaviour)
+- [ ] A new regression check was observed failing as specified, or the approved baseline
+      was compared; formatter/autofix diffs were read. [verify](../../verify/SKILL.md#3-choose-the-proof-per-behaviour)
       says which earlier results still count
 - [ ] Findings follow the scope contract in `.claude/rules/sdlc.md`, including regressions
       and older dependencies needed for acceptance; independent improvements remain optional

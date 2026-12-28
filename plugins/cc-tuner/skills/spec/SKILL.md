@@ -101,9 +101,14 @@ when a term or a rule changes. The approval in section 6 is the confirmation `gr
    and a request's sequence. Render it and look at it yourself.
 5. Anything else: `not needed — <reason>`.
 
+**A defect.** Before prescribing a fix, reproduce the failure and tell its cause from the alternatives, with
+`mattpocock-skills:diagnosing-bugs` when the cause is unclear. If that is blocked, plan a diagnostic step and state
+which observation would distinguish the possible causes.
+
 **Design.** Invoke `mattpocock-skills:codebase-design`. State the seams the acceptance tests drive (the highest
-existing seam first, as few as possible) and the modules added or whose interface moves. Take current dependency
-documentation from Context7.
+existing seam first, as few as possible) and the modules added or whose interface moves. Take dependency documentation
+from Context7 for the version the workspace resolves. When official sources disagree on something that matters, test
+that version. Before removing a non-obvious workaround, find out why it was added and whether that reason still holds.
 
 The task is ready when only a spike's facts are open and the template's sections can be filled without a `TBD`, an "as
 appropriate", an unknown test command or an unstated expected failure. When only building something can supply a
@@ -132,6 +137,12 @@ none: it is watched failing on the pre-fix code. Name what the killed test must 
 [mutation-proof.md](../run/references/mutation-proof.md) has the cost. When a criterion says an effect is absent, plan
 for the same check to see that effect once it is enabled in a safe fixture.
 
+**A pure refactor** has no failing check: record the base behaviour and compare the same cases after the change, with
+the affected error paths and the order of observable effects. For a scripted edit, keep the command with the task.
+
+**Undoing it.** When a revert will not undo the change, name under Architecture what stays, what to save first and how
+to recover. Show that a revert is enough before you rely on it.
+
 **Run config.**
 
 - `ci:` — choose the mode by [the CI policy](../run/references/local-ci.md).
@@ -142,6 +153,7 @@ for the same check to see that effect once it is enabled in a safe fixture.
   - `setup:<state>`: the user runs `/cc-tuner:setup install companions` and you rerun it, or opts out with a reason.
   - `setup:unknown`: use `codex` if `cc-codex-triage:review` is in your skill list, and tell the user that a GitHub
     merge then needs `claude` on PATH.
+- `rollout:` — what must be live before the merge, such as an applied migration, with the command that shows it, or `none`.
 - `tracker:` — set `tracker:` from `docs/agents/issue-tracker.md`, or `none` when the user chose to continue without
   it. Create or update no issue before the approval.
 
@@ -162,14 +174,18 @@ under `Delivers:` when [placement.md](../run/references/placement.md#agent-selec
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-lint.sh" --help` gives the Owned paths syntax.
 
 A wide mechanical change that cannot stay green slice by slice goes **expand → migrate → contract**: add the new form
-beside the old, migrate consumers in checked batches, remove the old form last.
+beside the old, migrate consumers in checked batches, remove the old form last. If deployed versions overlap, test both
+against the intermediate schema, and retire the old form in a later delivery, once no deployed reader or writer
+depends on it.
 
 Before asking for approval, call `mcp__cc-tuner__peers_report`, if listed, with the target repository's path and name each
 peer whose claims or edits touch the slices' Owned paths.
 
 Present one concise review: the spec decisions and new seams, then each slice's title, delivery, owned paths and
-blockers. Add the card's Priority when a board is named and neither the issue nor `sdlc.local.md` sets one. Ask the
-user to open the visual spec first. Revise until approved: this is the only approval before implementation.
+blockers. Name the consequential decisions you made yourself, their effect and how to revisit them. For an open choice,
+recommend one option and name its risk. Add the card's Priority when a board is named and neither the issue nor
+`sdlc.local.md` sets one. Ask the user to open the visual spec first. Revise until approved: this is the only approval
+before implementation.
 
 After approval, record the issue, with a link to the spec, where `tracker:` says; `none` needs nothing. If that write is reserved or the tracker
 is offline, note the pending action in the spec and continue.

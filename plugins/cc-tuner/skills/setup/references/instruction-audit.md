@@ -185,6 +185,9 @@ and settings enforcement. This is judgement, not a mechanical grep:
 - not enforced or only partially enforced -> keep the concise instruction;
 - must block regardless of model judgement -> use a hook or setting.
 
+Before proposing a new check, trace the local and CI commands. Report an existing check that never runs where it is
+required; connecting it is the user's decision.
+
 ## 7. Rebuild
 
 Rebuild around repository-specific, always-relevant facts rather than editing

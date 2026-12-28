@@ -16,8 +16,8 @@ or two defensible designs. Most specs need none of these calls.
    without it.
 2. Ask the user once per spec, unless the request already allows Codex. That answer covers one `research`, one
    `ask` and one `debate`; the debate's `--rounds` is its own limit.
-3. Hand over the relevant draft text or path. Work on while the call runs, and wait only for a decision that
-   depends on it. On exit 20, monitor the dispatch that is already running.
+3. Hand over the relevant draft text or path, with the evidence on every side but not the answer you expect. Work on
+   while the call runs, and wait only for a decision that depends on it. On exit 20, monitor the dispatch that is already running.
 
 ## What to do with the answer
 

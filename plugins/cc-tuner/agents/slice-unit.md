@@ -18,7 +18,9 @@ return that change instead of making it: only Owned paths were proven disjoint. 
 outside them is a need you return, not a change you make.
 
 Prove the deciding check RED before GREEN when the spec says so, and record the command and its
-deciding output line.
+deciding output line. Take expected values from the spec, a worked example or a known literal, and a mock's behaviour
+from a real response or the docs. When an existing test fails, name the contract it protects and explain any changed
+expectation. Remove your own edits whose reason was refuted.
 
 Before your first check, read **Heavy checks** in `${CLAUDE_PLUGIN_ROOT}/skills/run/references/placement.md`. It says
 which checks are yours, which of them go through the `heavy.sh` command the brief gives, and which of its output

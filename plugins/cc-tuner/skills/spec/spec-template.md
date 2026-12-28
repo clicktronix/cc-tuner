@@ -20,7 +20,7 @@ Modules: <modules added or whose interface moves, with their seam> | unchanged �
 
 ## Test plan
 - Regression test: <path and test/assertion to add or existing failing check>
-- First failing check: <exact command>; expected failure: <specific assertion/error proving the gap>
+- First failing check: <exact command>; expected failure: <specific assertion/error proving the gap> | pure refactor: <the base cases to compare>
 - Static/build checks: <typecheck/lint/build commands or `not applicable — reason`>
 - Runtime/acceptance environment: <services, browser/device, fixtures, test data, credentials boundary>
 - Negative/mutation proof (name what the killed test must SAY, not only that it goes red): <how the test is shown to fail without the fix>
@@ -28,7 +28,7 @@ Modules: <modules added or whose interface moves, with their seam> | unchanged �
 ## Definition of Done
 Recorded before merge where the host keeps records (PR comment, MR note, git note), not ticked here (it would move the reviewed SHA).
 The verdict, the head, CI and the verification are checked at the merge.
-- Regression check was observed failing for the expected reason before the fix
+- Regression check was observed failing for the expected reason before the fix, or the baseline above was compared
 - Complete diff and formatter/autofix output were read; no unexplained files remain
 - Every review finding was fixed or concretely refuted
 - <what else this task needs, or remove the line>
@@ -49,6 +49,7 @@ shared-task: <primary repository, branch and spec path>. Only in the companion s
 ci: required|any|none:<reason> — <the checks, and how to observe them>
 review: codex|none:<reason> — codex when cc-codex-triage reviews this repository (merge.sh or the route
     then requires its exact-candidate approval); none records why no second-provider review is required
+rollout: <what must be live before the merge, and the command that shows it> | none
 target_test: <exact command>
 full_test: <exact command>
 full_test_cadence: per-candidate|per-batch — per-candidate by default; per-batch for a full suite
