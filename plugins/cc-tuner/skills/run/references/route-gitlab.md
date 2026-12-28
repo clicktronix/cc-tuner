@@ -85,7 +85,8 @@ glab api "projects/$GITLAB_PROJECT_ID/merge_requests/<iid>/notes?sort=asc&order_
    A retargeted MR needs a new review against its new base. `--sha` pins only the head.
    `--check-only` ends here.
 
-8. **Merge, pinned.** Under delivery's **Allowed writes**, run this, with `--squash` for `merge: squash`:
+8. **Merge, pinned.** After the shared gate's `rollout:` check and under delivery's **Allowed writes**, run
+   this, with `--squash` for `merge: squash`:
 
    ```bash
    glab mr merge <iid> --sha <head> --auto-merge=false --yes --repo "$GITLAB_REPO"

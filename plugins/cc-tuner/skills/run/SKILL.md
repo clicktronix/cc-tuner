@@ -129,9 +129,9 @@ Read [placement.md](references/placement.md) before dispatching a unit or invoki
 ## Proving a slice
 
 - **RED before GREEN:** run the failing check first and record the expected failure. Where the spec names a baseline
-  instead (non-code work, a pure refactor), record it before the change and compare after.
-- **Tests:** [slice-unit](../../agents/slice-unit.md) says where expected values come from, what to do when an existing
-  test fails and which edits to remove. It binds you too when you write the slice.
+  or diff check instead, record the baseline before the change and compare after.
+- **Tests:** [slice-unit](../../agents/slice-unit.md)'s rules on expected values, failing existing tests and edits to
+  remove bind you too when you write the code.
 - **Negative proof:** execute the spec's; `not applicable — <reason>` with its alternative is valid. Only when the spec
   assigns a mutation, follow [mutation-proof.md](references/mutation-proof.md).
 - **Evidence:** one line under the slice that the next reader can re-run, written after integrating a delegated slice:

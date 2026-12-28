@@ -2,7 +2,7 @@
 
 **Goal:** <what becomes true>
 **Issue:** #N | <URL or issue file path> | none
-**Baseline:** <current failure, missing behavior or, for a pure refactor, the behavior to keep, with evidence>
+**Baseline:** <current failure and its cause, missing behavior or, for a pure refactor, the behavior to keep, with evidence>
 **Scope:** <owned modules and consumers>; out of scope: <boundaries>
 **Architecture:** <ownership, data/control flow, and rejected alternatives>
 
@@ -20,7 +20,7 @@ Modules: <modules added or whose interface moves, with their seam> | unchanged â
 
 ## Test plan
 - Regression test: <path and test/assertion to add or existing check>
-- First failing check: <exact command>; expected failure: <specific assertion/error proving the gap> | pure refactor: <the base cases to compare>
+- First failing check: <exact command>; expected failure: <specific assertion/error proving the gap> | baseline or diff check: <exact command and the cases to compare>, because <reason>
 - Static/build checks: <typecheck/lint/build commands or `not applicable â€” reason`>
 - Runtime/acceptance environment: <services, browser/device, fixtures, test data, credentials boundary>
 - Negative/mutation proof (name what the killed test must SAY, not only that it goes red): <how the test is shown to fail without the fix> | not applicable â€” <reason>
@@ -28,7 +28,7 @@ Modules: <modules added or whose interface moves, with their seam> | unchanged â
 ## Definition of Done
 Recorded before merge where the host keeps records (PR comment, MR note, git note), not ticked here (it would move the reviewed SHA).
 The verdict, the head, CI and the verification are checked at the merge.
-- Regression check was observed failing for the expected reason before the fix, or the baseline above was compared
+- Regression check was observed failing for the expected reason before the fix, or the Test plan's baseline or diff check passed
 - Complete diff and formatter/autofix output were read; no unexplained files remain
 - Every review finding was fixed or concretely refuted
 - <what else this task needs, or remove the line>

@@ -73,16 +73,15 @@ When work continues in the checkout while they read, give them a detached worktr
 Run these lenses independently:
 
 1. **Correctness and edge cases** — logic, concurrency, errors, compatibility and user behavior.
-   What if the operation succeeded before the timeout?
+   For each call that can time out: what if it had already succeeded?
 2. **Specification and scope** — every acceptance criterion, exclusion and affected consumer.
 3. **Repository standards** — rules, idioms, public contracts, generated outputs and release duties.
 4. **Architecture and systemic effects** — ownership, coupling, dependencies and cross-boundary effects;
    and, for each mechanism the change adds, whether the repository or a dependency it has already does
    that job (search neighbouring modules, cite the existing one). A home-made duplicate the existing one
-   covers is P2. Which decisions did a refactor remove, and which did it move to callers? Can a fallback make an
-   invalid state look valid? Show the affected caller and the consequence.
+   covers is P2. Did a refactor only move decisions to callers? Can a fallback make an invalid state look valid?
 5. **Security and data safety** — trust boundaries, unsafe input, authorization, privacy and data loss.
-   Who supplied this value? What authorizes deletion of this target?
+   For each deletion: what authorizes it for that target?
 6. **Tests and operability** — regression quality, negative/runtime evidence, diagnostics and recovery.
    Would the test fail on broken behaviour and pass after an internal refactor?
 7. **Blind spots and product gaps** — what the user and the spec did not consider: user scenarios

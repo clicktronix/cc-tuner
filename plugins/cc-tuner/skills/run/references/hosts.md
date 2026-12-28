@@ -109,7 +109,8 @@ cc-tuner-accepted: <head sha> <who>: <what>
 5. **Target.** The candidate contains the target tip. When it does not, follow
    [Synchronize the target](../../delivery/SKILL.md#synchronize-the-target) and restart from Verify.
 6. **Merge.** Right before it, re-read the head, the target branch and tip, and the decision record; when one changed, restart
-   from the step that covers it. Then run the spec's `rollout:` command, if any: an unconfirmed condition holds the merge. When [Allowed writes](../../delivery/SKILL.md#allowed-writes)
+   from the step that covers it. Then make the `rollout:` check of step 6 of
+   [delivery's route](../../delivery/SKILL.md#the-route). When [Allowed writes](../../delivery/SKILL.md#allowed-writes)
    does not cover the merge, hand over this whole step, the re-read included, never the merge line alone. Delivery
    stays pending until the merge is observed. `--check-only` stops before this step.
 

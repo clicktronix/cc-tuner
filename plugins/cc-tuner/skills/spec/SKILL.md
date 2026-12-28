@@ -80,6 +80,11 @@ interview. When a skill named here is not installed, do its step yourself by the
 settles its lines of the draft's `## Domain model and design` section: a path this branch changed, or the keyword and
 a reason.
 
+**A defect.** Reproduce the failure and tell its cause from the alternatives before prescribing a fix. When the cause is
+unclear, use `mattpocock-skills:diagnosing-bugs` up to its fix phase, in the workspace
+[placement.md](../run/references/placement.md#method-placement) gives it. If the cause stays unproved, make the first
+slice a spike (below) and name the observation that would tell the possible causes apart.
+
 **Grill with docs.** Invoke `mattpocock-skills:grilling` for open decisions, and `mattpocock-skills:domain-modeling`
 when a term or a rule changes. The approval in section 6 is the confirmation `grilling` asks for.
 
@@ -101,17 +106,13 @@ when a term or a rule changes. The approval in section 6 is the confirmation `gr
    and a request's sequence. Render it and look at it yourself.
 5. Anything else: `not needed — <reason>`.
 
-**A defect.** Before prescribing a fix, reproduce the failure and tell its cause from the alternatives. When the cause
-is unclear, use `mattpocock-skills:diagnosing-bugs` up to its fix phase, in the workspace
-[placement.md](../run/references/placement.md#method-placement) gives it. If that is blocked, plan a diagnostic step and state which observation would distinguish the possible causes.
-
 **Design.** Invoke `mattpocock-skills:codebase-design`. State the seams the acceptance tests drive (the highest
 existing seam first, as few as possible) and the modules added or whose interface moves. Take dependency documentation
 from Context7 for the version the workspace resolves. When official sources disagree on something that matters, test
 that version. Before removing a non-obvious workaround, find out why it was added and whether that reason still holds.
 
 The task is ready when only a spike's facts are open and the template's sections can be filled without a `TBD`, an "as
-appropriate", an unknown test command or an unstated expected failure. When only building something can supply a
+appropriate", an unknown test command or an unstated expected failure. When only building or diagnosing can supply a
 missing fact, make the first slice a **spike** that delivers it, and let the other slices depend on it. The spec records
 what the spike must establish.
 
@@ -130,18 +131,16 @@ Fill `${CLAUDE_SKILL_DIR}/spec-template.md` in the conversation; write the file 
 A small change needs Goal, Baseline, Scope, the design section, the acceptance criteria with their checks, the first
 failing check and the Run config. Its other sections may read `not applicable — <reason>`.
 
-**Proof.** Documentation-only or mechanical work may replace the failing check with a baseline or diff check and a
-concrete reason. Assign a mutation only where a false green looks the same as a pass **and nothing cheaper shows the
-difference**: fail-closed guards, validators and parsers, recovery paths. A regression test for a shipped defect needs
+**Proof.** Documentation-only work, a mechanical edit or a pure refactor may replace the failing check with a baseline
+or diff check and a concrete reason. For a refactor, name the cases to compare, with the affected error paths and the
+order of observable effects. Keep a scripted edit's command in its slice. Assign a mutation only where a false green
+looks the same as a pass **and nothing cheaper shows the difference**: fail-closed guards, validators and parsers, recovery paths. A regression test for a shipped defect needs
 none: it is watched failing on the pre-fix code. Name what the killed test must say;
 [mutation-proof.md](../run/references/mutation-proof.md) has the cost. When a criterion says an effect is absent, plan
 for the same check to see that effect once it is enabled in a safe fixture.
 
-**A pure refactor** has no failing check: record the base behaviour and compare the same cases after the change, with
-the affected error paths and the order of observable effects. For a scripted edit, keep the command with the task.
-
 **Undoing it.** When a revert will not undo the change, name under Architecture what stays, what to save first and how
-to recover. Show that a revert is enough before you rely on it.
+to recover. A spec that counts on a revert shows that it is enough.
 
 **Run config.**
 
@@ -153,7 +152,6 @@ to recover. Show that a revert is enough before you rely on it.
   - `setup:<state>`: the user runs `/cc-tuner:setup install companions` and you rerun it, or opts out with a reason.
   - `setup:unknown`: use `codex` if `cc-codex-triage:review` is in your skill list, and tell the user that a GitHub
     merge then needs `claude` on PATH.
-- `rollout:` — what must be live before the merge, such as an applied migration, with the command that shows it, or `none`.
 - `tracker:` — set `tracker:` from `docs/agents/issue-tracker.md`, or `none` when the user chose to continue without
   it. Create or update no issue before the approval.
 
@@ -181,10 +179,9 @@ depends on it.
 Before asking for approval, call `mcp__cc-tuner__peers_report`, if listed, with the target repository's path and name each
 peer whose claims or edits touch the slices' Owned paths.
 
-Present one concise review: the spec decisions and new seams, then each slice's title, delivery, owned paths and
-blockers. Name the consequential decisions you made yourself, their effect and how to revisit them. For an open choice,
-recommend one option and name its risk. Add the card's Priority when a board is named and neither the issue nor
-`sdlc.local.md` sets one. Ask the user to open the visual spec first. Revise until approved: this is the only approval
+Present one concise review: the spec decisions and new seams, with the effect of each consequential decision you made
+yourself and how to revisit it, then each slice's title, delivery, owned paths and blockers. Add the card's Priority
+when a board is named and neither the issue nor `sdlc.local.md` sets one. Ask the user to open the visual spec first. Revise until approved: this is the only approval
 before implementation.
 
 After approval, record the issue, with a link to the spec, where `tracker:` says; `none` needs nothing. If that write is reserved or the tracker
