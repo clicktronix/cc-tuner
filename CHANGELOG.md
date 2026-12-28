@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.34.0](https://github.com/clicktronix/cc-tuner/compare/v0.33.0...v0.34.0) (2026-12-28)
+
+
+### Features
+
+* **spec:** plan defects, refactors and rollout from evidence ([#115](https://github.com/clicktronix/cc-tuner/issues/115)) ([74b4112](https://github.com/clicktronix/cc-tuner/commit/74b41129ab362560013fc93acb98151520d4b850))
+
+
+### Bug Fixes
+
+* **delivery:** hold the merge only for what must be saved before it ([#117](https://github.com/clicktronix/cc-tuner/issues/117)) ([511f1ba](https://github.com/clicktronix/cc-tuner/commit/511f1ba4d8a686c946b74428b46fb23ab9f8228f))
+
 ## [0.33.0](https://github.com/clicktronix/cc-tuner/compare/v0.32.0...v0.33.0) (2026-12-28)
 
 
