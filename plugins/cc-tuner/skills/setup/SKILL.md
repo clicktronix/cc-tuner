@@ -31,7 +31,7 @@ PLUGIN="${CLAUDE_PLUGIN_ROOT}"
 ## The nodes
 
 Every node **detects** the current state, **proposes** the change as a diff, **applies** it and **verifies** by
-re-detecting. A failed node blocks only the nodes that depend on it.
+re-detecting. Report a write as done only when its output shows it. A failed node blocks only the nodes that depend on it.
 
 | # | node | argument | depends on | writes in `install` |
 |---|---|---|---|---|
@@ -114,7 +114,7 @@ outside them. The last line of the output is the result.
 
 - Exit 1 in `doctor`: the file needs an edit. `MISSING` is no block, `PRESENT BUT NOT FIRST` a block Codex may
   truncate, `OUTDATED` a block that differs from the bundled text.
-- Exit 2: several blocks, a symlink or an operational error. Inspect it; do not overwrite or claim success.
+- Exit 2: several blocks, a symlink or an operational error. Inspect it and leave the file as it is.
 - No Python 3: report the node as unavailable.
 
 Say once that a changed block reaches Codex only in a fresh session, and that Claude Code reads it only where its

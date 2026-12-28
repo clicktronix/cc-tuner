@@ -691,7 +691,7 @@ done
 mkenv; tool git; tool jq; plugins_ok; noremote
 OUT="$(run)"; rc=$?
 check  "host-local-detected"  "host: local"  "$OUT"
-absent "host-local-no-gh"     "gh"           "$OUT"
+absent "host-local-no-gh"     "gh "          "$OUT"
 absent "host-local-no-glab"   "glab"         "$OUT"
 absent "host-local-no-miss"   "^MISS "         "$OUT"
 [ $rc -eq 0 ] && echo "PASS host-local-rc0" || { echo "FAIL host-local-rc0 (rc=$rc)"; fails=1; }

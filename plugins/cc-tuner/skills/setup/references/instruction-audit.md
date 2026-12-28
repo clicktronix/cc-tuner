@@ -197,10 +197,6 @@ A useful small file usually contains:
 - repository-specific branch or delivery rules;
 - pointers to scoped rules, skills, and runbooks.
 
-Generic preferences such as a personal refactoring philosophy belong once at
-user scope. Put them in a repository file only when that repository has a
-specific deviation or a concrete failure that requires the rule there.
-
 ## 8. Verify the result and its references
 
 Before editing, record headings and paths that will be removed or renamed.

@@ -47,10 +47,6 @@ command that may add a git remote) and you re-read the file, or continue with `t
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/host.sh"`, and record it as `host:`. For `other` or `ambiguous`, follow
 [hosts.md](../run/references/hosts.md).
 
-**Research.** Facts the repository cannot answer go to `mattpocock-skills:research`, which leaves cited notes in the
-repository for the `Research:` line. [optional-opinions.md](references/optional-opinions.md) says when Codex answers
-instead or weighs two defensible designs.
-
 **Fan out the reading, keep the conclusions.** When the task spans several areas, dispatch one read-only subagent per
 area, all in one message, on the reader model of [placement.md](../run/references/placement.md#agent-selection). Give
 each a literal question and the paths to look in. Decisions and the grilling stay with you.
@@ -72,6 +68,11 @@ each a literal question and the paths to look in. Decisions and the grilling sta
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/plan-path.sh" create     # the plan path
    ```
 
+**Research.** Once the task checkout is confirmed, facts the repository cannot answer go to
+`mattpocock-skills:research`, on the model and effort [placement.md](../run/references/placement.md#agent-selection)
+gives a reader who must judge. It leaves cited notes in the repository for the `Research:` line.
+[optional-opinions.md](references/optional-opinions.md) says when Codex answers instead or weighs two defensible designs.
+
 ## 3. Grill the problem
 
 Resolve only decisions the request, the repository or an approved spec has not settled. A complete contract needs no
@@ -79,8 +80,8 @@ interview. When a skill named here is not installed, do its step yourself by the
 settles its lines of the draft's `## Domain model and design` section: a path this branch changed, or the keyword and
 a reason.
 
-**Grill with docs.** Invoke `mattpocock-skills:grilling` and `mattpocock-skills:domain-modeling` together before the
-first question.
+**Grill with docs.** Invoke `mattpocock-skills:grilling` for open decisions, and `mattpocock-skills:domain-modeling`
+when a term or a rule changes. The approval in section 6 is the confirmation `grilling` asks for.
 
 - Write each term to `GLOSSARY.md` the moment the interview settles it, and an ADR when a decision meets
   `domain-modeling`'s three conditions. A unit never decides the model.
@@ -93,7 +94,8 @@ first question.
 1. One file changes: `not needed — <reason>`.
 2. The answer needs the real subsystem built: `not needed — spike slice <n>` (below).
 3. Only running code settles a question, or the change is a screen on existing modules, data and requests:
-   `mattpocock-skills:prototype` on a branch, recorded as `prototype/<name>`.
+   `mattpocock-skills:prototype` on a branch, recorded as `prototype/<name>`. Write the question and the answer under
+   `**Architecture:**`. The real code waits for `/run`, and the issue for section 6.
 4. A module boundary, a schema or a request flow is added or changed: a **visual spec**, recorded as `visual: <path>`.
    It is one self-contained HTML page at `<spec dir>/visual/<slug>.html` with the flow, module boundaries, data model
    and a request's sequence. Render it and look at it yourself.
@@ -127,7 +129,8 @@ failing check and the Run config. Its other sections may read `not applicable �
 concrete reason. Assign a mutation only where a false green looks the same as a pass **and nothing cheaper shows the
 difference**: fail-closed guards, validators and parsers, recovery paths. A regression test for a shipped defect needs
 none: it is watched failing on the pre-fix code. Name what the killed test must say;
-[mutation-proof.md](../run/references/mutation-proof.md) has the cost.
+[mutation-proof.md](../run/references/mutation-proof.md) has the cost. When a criterion says an effect is absent, plan
+for the same check to see that effect once it is enabled in a safe fixture.
 
 **Run config.**
 

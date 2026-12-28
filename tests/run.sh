@@ -14,6 +14,15 @@ say() { printf '%s\n' "$1"; }
 ok() { say "ok   $1"; }
 bad() { say "FAIL $1"; fails=1; }
 
+has_heading() { # has_heading <markdown file> <anchor>
+  python3 -c '
+import re, sys
+heads = re.findall(r"^#{1,6} +(.*)$", open(sys.argv[1], encoding="utf-8").read(), re.M)
+slugs = {re.sub(r"[^\w -]", "", h.strip().lower()).replace(" ", "-") for h in heads}
+sys.exit(sys.argv[2] not in slugs)
+' "$1" "$2"
+}
+
 command -v jq >/dev/null 2>&1 || { say "FATAL: jq is required"; exit 1; }
 
 # --- 1. bash suites -----------------------------------------------------------------------------
@@ -295,9 +304,7 @@ for f in "$ROOT"/tests/scenarios/*/*.json; do
     *"#"*)
       [ -e "$ROOT/$path" ] || continue
       anchor="${ref#*#}"
-      grep '^#\{1,6\} ' "$ROOT/$path" \
-        | sed -e 's/^#* //' -e 's/[^A-Za-z0-9 -]//g' -e 's/ /-/g' \
-        | tr 'A-Z' 'a-z' | grep -qx "$anchor" \
+      has_heading "$ROOT/$path" "$anchor" \
         || { bad "${f#$ROOT/} references missing anchor #$anchor in $path"; dangling=$((dangling + 1)); }
       ;;
   esac
@@ -307,10 +314,20 @@ done
 # --- 7. relative markdown links resolve --------------------------------------------------------
 broken=0
 for f in $(find "$PLUGIN" "$ROOT/docs" -maxdepth 99 -name '*.md' 2>/dev/null; find "$ROOT" -maxdepth 1 -name '*.md'); do
-  targets="$(grep -oE '\]\([^)#[:space:]]+\.md' "$f" 2>/dev/null | sed 's/^](//')"
+  targets="$(grep -oE '\]\(([^)#[:space:]]+\.md)?(#[^)[:space:]]+)?\)' "$f" 2>/dev/null | sed -e 's/^](//' -e 's/)$//')"
   for target in $targets; do
     case "$target" in http*|\$*) continue ;; esac
-    [ -e "$(dirname "$f")/$target" ] || { bad "${f#$ROOT/} links missing $target"; broken=$((broken + 1)); }
+    path="${target%%#*}"
+    linked="$f"
+    [ -z "$path" ] || linked="$(dirname "$f")/$path"
+    if [ ! -e "$linked" ]; then
+      bad "${f#$ROOT/} links missing $path"; broken=$((broken + 1))
+      continue
+    fi
+    case "$target" in
+      *"#"*) has_heading "$linked" "${target#*#}" \
+        || { bad "${f#$ROOT/} links missing heading $target"; broken=$((broken + 1)); } ;;
+    esac
   done
 done
 [ "$broken" -eq 0 ] && ok "markdown links resolve"

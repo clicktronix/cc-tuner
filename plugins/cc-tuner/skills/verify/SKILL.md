@@ -22,8 +22,7 @@ criterion when they exercise it.
   checks; this also applies when invoked without `/run`;
 - `[eyes]` criteria specifically: they were written as human-only, and part of this skill's job is to
   find a machine check that could retire one. Propose it, and leave the criterion `NOT PROVED` unless the spec names that
-  replacement. A criterion that says "the inversion reads as an inversion"
-  may be provable by asserting the series order in the built chart option.
+  replacement.
 
 Use the spec's checks and add only what closes an identified acceptance gap. Do not create a new
 requirement merely because another tool or test is available.
@@ -58,7 +57,8 @@ DoD evidence, or in the report without a spec.
 
 ### The instrument
 
-Choose the instrument for the claim:
+Choose the instrument for the claim. Use a disposable environment for repeated writes, process termination and injected
+failures.
 
 | what changed | what would show it working |
 |---|---|
@@ -70,23 +70,40 @@ Choose the instrument for the claim:
 | a migration, backfill or one-off script over existing data | also its duration and locks at production size: row count, triggers per row, `lock_timeout`; timing on a small copy is `NOT PROVED` |
 | a background job or queue consumer | enqueue a real item and observe the effect, not the log line |
 | a pure function or a calculation | the exact inputs that used to be wrong, and the output now |
-| a build or bundling guard | build, then read the artefact the guard measures |
+| a check that blocks CI or a build | its CI command on isolated fixtures: clean input passes; a violation and a checker error each block; both sides of any threshold are tested; for a build guard, read the artefact too |
+| crash recovery | terminate a worker at the failure point and read the stored state from a fresh process; a caught exception is a different path |
+| an intermittent failure | failures out of the same number of tries, before and after |
 | a CLI | run it with the arguments a user would, and read stdout and the exit code |
 | documentation, formatting or a mechanical edit | the agreed baseline/diff, links, lint or generated artifact check that directly decides the criterion |
 
-Where a criterion cannot be proved with what exists, say so and name what would be needed. That is a
-result, not a failure to produce one.
+Three changes whose usual check passes on broken code:
+
+- **A screen.** Check console errors and failed requests, and that a save survives a reload. Reach, operate and leave
+  changed controls by keyboard, with the focus visible. If duplicates matter, submit again while the first save is
+  pending and count the records.
+- **A retryable write.** Send concurrent duplicates. Separately, drop the response after success and let the real
+  client retry. Require one effect per operation. With idempotency keys, a retry reuses its key, and a distinct
+  operation with identical inputs gets its own key and effect.
+- **A speed-up.** Alternate base and candidate with the same inputs, cache state and measurement budget. Check the
+  results and the completed work. Report errors, runs, median and spread. If noise could explain the gain, write
+  `NOT PROVED`.
 
 ## 4. Run it and record what was observed
+
+**Before you trust a result,** confirm that:
+
+- the serving instance, its build and its data belong to the candidate. If unsure, start an isolated instance or
+  report the gap;
+- the intended cases ran: an empty selection or a skipped entry point proves nothing.
+
+When a documented recipe fails, check the build and the prerequisites, then tell a stale step, a driver failure and a
+product regression apart by the agreed criterion. Never adjust the criterion to pass.
 
 Record, per criterion: the command or the interaction, and **what came back** — the status code, the
 row count, the screenshot, the printed value. Not "works as expected". The record is published: name a secret or a
 personal value, never print it.
 
-Match evidence to the claim: typecheck/lint can prove a typing/formatting criterion, and an approved
-non-code baseline/diff check can prove a documentation edit. They do not prove runtime behaviour.
-For behavioural changes use observations through the affected path, including an existing test
-that directly exercises it. A plausible diff or an unrelated green suite is not that observation.
+Name the prerequisites you supplied by hand, such as a variable or a permission, and those still missing on the target.
 
 ## 5. Hand back
 

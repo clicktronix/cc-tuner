@@ -132,7 +132,9 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
 
 1. **Push and open or locate the PR.** Look for it by branch and head first, also after a create that got no answer;
    when that lookup fails too, do not create again.
-   Create it as a draft with explicit `--head <branch>` and `--repo`, described with `mattpocock-skills:pr`.
+   Create it as a draft with explicit `--head <branch>` and `--repo`. Describe it in the requested format and the
+   repository's PR template, with `mattpocock-skills:pr` where those leave room. Link the issue if one exists and name
+   any remaining work.
    Its repository, base and head SHA must match the clean candidate. Post the verifier's file:
    `gh pr comment <pr> --body-file "$VERIFY_FILE" --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"`.
    Move the card as [board.md](../run/references/board.md#card-lifecycle) says. Read the CI that has already run: a
@@ -150,7 +152,9 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
      and configuration count when they decide behaviour there.
    - Otherwise `mattpocock-skills:code-review`: the review base SHA is its fixed point, the spec path its spec,
      the rule files `${CLAUDE_PLUGIN_ROOT}/assets/agent-rules/instruction.md` leads to its standards. Dispatch its
-     Standards and Spec subagents with placement's model and effort for ordinary review.
+     Standards and Spec subagents with placement's model and effort for ordinary review. Give both
+     `git diff <base>...<candidate>` with literal SHAs and
+     [deep-review's priorities](../deep-review/SKILL.md#result). Ask for concise findings, however many there are.
 
    When you suspect a risk no reviewer would look for, test it yourself or add a reviewer briefed on that risk
    alone. If fixes newly meet a deep-review trigger, escalate once. Validate each finding by the scope contract in
@@ -204,8 +208,9 @@ Before the final answer, follow [runtime-cleanup.md](../run/references/runtime-c
 A fix batch is the findings of one round grouped by cause. `/run`'s
 [Delegating a slice](../run/SKILL.md#delegating-a-slice) says who fixes it. Commit its record under the plan's
 slices before the next round: `Fixes: <advisory | round n> → <commits> — <finding classes>[; outside slices: <paths>]`.
-When a class is already on such a line, the earlier fix covered one instance: sweep every site of the cause with
-`mattpocock-skills:diagnosing-bugs` first.
+Trace the invalid state to its source, search the affected callers for the same cause and fix the in-scope instances
+together. When a class is already on such a line, the earlier fix covered one instance: name the shared cause first,
+with `mattpocock-skills:diagnosing-bugs` if it remains unclear.
 
 **When rounds stop converging.** Two rounds in a row with defects in one mechanism mean the mechanism is wrong.
 Replace it with a simpler one or one the repository already has. Cutting it or moving it to its own PR changes the

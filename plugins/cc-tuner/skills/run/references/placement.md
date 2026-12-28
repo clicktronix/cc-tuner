@@ -19,7 +19,7 @@ A unit receives one bounded implementation job and returns evidence; it does not
 need disjoint Owned paths and separate worktrees; `plan-lint.sh ready-batches --active` decides which slices those
 are. One unit alone may work in the task checkout.
 
-Dispatch everything that is independent. Machine load limits heavy checks, not the number of agents:
+Machine load limits heavy checks, not the number of agents:
 [heavy checks](#heavy-checks) queue through machine-wide slots whoever starts them. A unit whose check needs
 something another unit holds, such as the one local database, writes its code now and checks when that is free.
 Candidate acceptance and delivery remain sequential.
