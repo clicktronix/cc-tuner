@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.33.0](https://github.com/clicktronix/cc-tuner/compare/v0.32.0...v0.33.0) (2026-12-28)
+
+
+### Features
+
+* **verify:** name the checks that pass on broken code ([#114](https://github.com/clicktronix/cc-tuner/issues/114)) ([c977a2e](https://github.com/clicktronix/cc-tuner/commit/c977a2ec3da64b05be4b26181795260738f0553a))
+
+
+### Bug Fixes
+
+* **delivery:** limit comment fixes and recheck GitLab targets ([#112](https://github.com/clicktronix/cc-tuner/issues/112)) ([5b45a33](https://github.com/clicktronix/cc-tuner/commit/5b45a337dd4dfc0387933f4936d41147452ddf81))
+* **guard:** protect unsaved files and verify the live PR target ([#111](https://github.com/clicktronix/cc-tuner/issues/111)) ([b7364c3](https://github.com/clicktronix/cc-tuner/commit/b7364c38d327f7376a39f7a889ca9ea69c961b61))
+
 ## [0.32.0](https://github.com/clicktronix/cc-tuner/compare/v0.31.2...v0.32.0) (2026-12-24)
 
 
