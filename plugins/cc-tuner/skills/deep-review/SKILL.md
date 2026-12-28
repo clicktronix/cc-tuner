@@ -121,7 +121,7 @@ exposes it or needs its fix for acceptance. Refute unsupported or independent im
 by root cause and remediation, retaining distinct impacts and evidence across shards.
 
 For each finding report priority, full candidate SHA, path:line and concrete behavior, violated
-contract, impact and affected caller, smallest systemic fix and verifying check. P0 is immediate security/data-loss/outage;
+contract, impact and any affected caller, smallest systemic fix and verifying check. P0 is immediate security/data-loss/outage;
 P1 blocks required behavior or safe delivery; P2 is a material defect; P3 is non-blocking improvement
 with concrete future cost. Blind spots findings are P3 or questions, never blockers: a
 gap in what was asked for is a decision for the user, not a defect of the candidate; the caller carries them to the
