@@ -195,15 +195,16 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
    When the spec's Architecture says what a revert will not undo, repeat that to the user, with what to save first and
    how to recover.
    Recheck the [target](#synchronize-the-target). Under `ci: none` publish [the local record](../run/references/local-ci.md)
-   for this head. Last, when the spec's `rollout:` names a condition, run its command: a condition it does not confirm
-   holds the merge. Then use the spec's strategy, CI mode and review thread:
+   for this head. When the spec's `rollout:` names a condition, its command belongs to every merge attempt, a retry
+   included: run it right before, and merge only when it confirms the condition. Use the spec's strategy, CI mode and
+   review thread:
 
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" [--ci <mode>] [--review none:<reason>] <pr> <squash|merge> <candidate-sha> [<review-thread>]
    ```
 
-   When the merge is not authorized, add `--check-only`, hand over the merge command and keep deliver pending
-   until the merge is observed. Fix what a refusal names; one only a person can lift goes in `waiting for:`. Do not
+   When the merge is not authorized, add `--check-only`, hand over the merge command, the `rollout:` one
+   included, and keep deliver pending until the merge is observed. Fix what a refusal names; one only a person can lift goes in `waiting for:`. Do not
    substitute raw CLI/web/API merge or direct push. Merging can ship: before ordering merges across repositories
    or saying how a change reaches production, read the target's last deployment and the platform's settings.
 7. **Reconcile after the merge.** Clean up through [sdlc.md](../run/references/sdlc.md#after-the-merge). In the

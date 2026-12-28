@@ -102,8 +102,8 @@ when a term or a rule changes. The approval in section 6 is the confirmation `gr
 5. Anything else: `not needed — <reason>`.
 
 **A defect.** Before prescribing a fix, reproduce the failure and tell its cause from the alternatives. When the cause
-is unclear, use `mattpocock-skills:diagnosing-bugs` up to its fix phase, with probe edits in a disposable workspace. If
-that is blocked, plan a diagnostic step and state which observation would distinguish the possible causes.
+is unclear, use `mattpocock-skills:diagnosing-bugs` up to its fix phase, in the workspace
+[placement.md](../run/references/placement.md#method-placement) gives it. If that is blocked, plan a diagnostic step and state which observation would distinguish the possible causes.
 
 **Design.** Invoke `mattpocock-skills:codebase-design`. State the seams the acceptance tests drive (the highest
 existing seam first, as few as possible) and the modules added or whose interface moves. Take dependency documentation
