@@ -121,8 +121,8 @@ $vlines}" '. + [{author:{login:"agent-bot"}, createdAt:"2026-01-01T00:00:00Z", b
   [ -z "${EXTRA_COMMENTS:-}" ] || comments="$(printf '%s' "$comments" | jq -c --argjson x "$EXTRA_COMMENTS" '. + $x')"
   # baseRefOid is the base GitHub recorded, kept stale on purpose: merge.sh must not read it.
   jq -nc --arg head "${4:-$SHA}" --arg base "$BASE_SHA" --arg state "${MERGE_STATE:-CLEAN}" --arg decision "${REVIEW_DECISION:-}" \
-    --arg ref "${BASE_NAME:-main}" --argjson reviews "$2" --argjson comments "$comments" --argjson draft "${DRAFT:-false}" \
-    '{state: "OPEN", headRefOid: $head, baseRefName: $ref, baseRefOid: $base, isDraft: $draft, mergeStateStatus: $state, reviewDecision: $decision, reviews: $reviews, comments: $comments}' > "$d/pr.json"
+    --arg ref "${BASE_NAME:-main}" --arg branch "${HEAD_NAME:-task}" --argjson reviews "$2" --argjson comments "$comments" --argjson draft "${DRAFT:-false}" \
+    '{state: "OPEN", headRefOid: $head, headRefName: $branch, baseRefName: $ref, baseRefOid: $base, isDraft: $draft, mergeStateStatus: $state, reviewDecision: $decision, reviews: $reviews, comments: $comments}' > "$d/pr.json"
   printf '%s' "$1" | jq -r '.[]? | (.path // .filename // empty)' > "$d/api-files"
   printf '%s\n' "$3" > "$d/checks.json"
   printf 'agent-bot\n' > "$d/user"
@@ -647,6 +647,40 @@ OUT="$(run_without_thread "$D" --review 'none:owner reviewed by hand' 42 squash 
 check  "review-none-still-needs-verdict"  "no cc-tuner verdict"                       "$OUT"
 check "review-none-needs-a-reason"  "needs a reason"     "$(run_without_thread "$D" --review none 42 squash "$SHA")"
 check "review-unknown-mode-refused" "unknown --review mode" "$(run_without_thread "$D" --review maybe 42 squash "$SHA")"
+
+# --- a spec that asks for Codex is not waived by the caller's own approval -----------------------
+# The spec is found by its branch in the candidate, so moving the plan or naming no plan hides nothing.
+# grep and colour settings belong to the user and must not hide it either.
+spec_commit() { # spec_commit <review value>: a candidate that tracks this branch's spec
+  (
+    cd "$FIX_REPO"
+    git checkout -q --detach "$SHA"
+    mkdir -p docs/ARCHIVE/PLANS
+    printf '# Retry\n\n## Run config\nbranch: task\ntarget: main\nreview: %s\n' "$1" > docs/ARCHIVE/PLANS/retry.md
+    git add docs/ARCHIVE/PLANS/retry.md; git commit -qm "spec: review $1"
+    git rev-parse HEAD
+    git checkout -q main
+  )
+}
+git -C "$FIX_REPO" config grep.patternType fixed
+git -C "$FIX_REPO" config color.ui always
+CODEX_SHA="$(spec_commit 'codex — reviews this repository')"
+OWN="$(review agent-bot "$CODEX_SHA" 2026-01-02T00:00:00Z "cc-tuner-verdict: APPROVE $CODEX_SHA")"
+D="$(world "$NO_PLAN_FILES" "$OWN" "$GREEN_CI" "$CODEX_SHA")"
+OUT="$(run_without_thread "$D" --review 'none:x' 42 squash "$CODEX_SHA")"
+check  "codex-spec-refuses-own-approval"  "docs/ARCHIVE/PLANS/retry.md says review: codex" "$OUT"
+check  "codex-spec-names-the-record"      "cc-tuner-accepted: $CODEX_SHA"      "$OUT"
+absent "codex-spec-no-merge"              "MERGED"                             "$OUT"
+check  "codex-spec-with-codex-merges"     "MERGED" "$(run "$D" 42 squash "$CODEX_SHA")"
+SPEC_ACCEPT="$(jq -nc --arg b "cc-tuner-accepted: $CODEX_SHA owner: merge without Codex" '[{author:{login:"agent-bot"}, createdAt:"2026-01-05T00:00:00Z", body:$b}]')"
+D="$(EXTRA_COMMENTS="$SPEC_ACCEPT" world "$NO_PLAN_FILES" "$OWN" "$GREEN_CI" "$CODEX_SHA")"
+check  "codex-spec-user-decision-merges"  "MERGED" "$(run_without_thread "$D" --review 'none:x' 42 squash "$CODEX_SHA")"
+D="$(HEAD_NAME=other world "$NO_PLAN_FILES" "$OWN" "$GREEN_CI" "$CODEX_SHA")"
+check  "another-branch-spec-ignored"      "MERGED" "$(run_without_thread "$D" --review 'none:x' 42 squash "$CODEX_SHA")"
+NONE_SHA="$(spec_commit 'none:codex-not-installed')"
+OWN="$(review agent-bot "$NONE_SHA" 2026-01-02T00:00:00Z "cc-tuner-verdict: APPROVE $NONE_SHA")"
+D="$(world "$NO_PLAN_FILES" "$OWN" "$GREEN_CI" "$NONE_SHA")"
+check  "none-spec-own-approval-merges"    "MERGED" "$(run_without_thread "$D" --review 'none:x' 42 squash "$NONE_SHA")"
 
 # --- the verdict may be a PR comment ------------------------------------------------------------
 # In the field the verdict was posted with `gh pr comment` and the gate could not see it.

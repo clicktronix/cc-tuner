@@ -185,7 +185,8 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
 4. **Record a user decision to merge without approval** only after the user gave it in this session: a comment
    `cc-tuner-accepted: <head-sha> <who>: <what was accepted>`, published from a file as
    [local-ci.md](../run/references/local-ci.md) shows. It stands in for the approval on every host, only for that
-   head; `merge.sh` reads it under `--review 'none:<reason>'`.
+   head; `merge.sh` reads it under `--review 'none:<reason>'`. When the spec says `review: codex`, that flag takes
+   only this record, not your own verdict.
 5. **Record the DoD before the merge:** each item with its evidence, in a PR comment and not in a commit, which
    would move the reviewed SHA. An acceptance criterion left `NOT PROVED` holds the merge,
    also under `--auto`, until it is proved or the user waives it. An `[eyes]` one is proved by a

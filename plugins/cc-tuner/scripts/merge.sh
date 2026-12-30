@@ -90,7 +90,7 @@ trap 'rm -f "$GH_ERR"' EXIT
 gh_said() { printf '(gh said: %s)' "$(grep -m1 . "$GH_ERR" | cut -c1-200)"; }
 
 # A pull request opened from a fork lives in the base repository, not in the one this remote pushes to.
-PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json state,headRefOid,baseRefName,isDraft,reviews,comments 2>"$GH_ERR")" \
+PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json state,headRefOid,headRefName,baseRefName,isDraft,reviews,comments 2>"$GH_ERR")" \
   || die "cannot resolve pull request '$PR' in $REPOSITORY, the repository remote '$REMOTE' pushes to $(gh_said). A pull request opened from a fork lives in the base repository, which this script does not deliver to"
 
 case "$(printf '%s' "$PRJSON" | jq -r '.state // ""')" in
@@ -157,7 +157,27 @@ git -C "$MERGE_ROOT" merge-base --is-ancestor "$TARGET_TIP" "$SHA" 2>/dev/null \
   || die "the target advanced to $TARGET_TIP and candidate $SHA does not include it — integrate the target, re-verify affected evidence, obtain approval for the new candidate, then merge"
 
 # Required review. codex: cc-codex-triage's own exact-candidate state, checked in this worktree.
-# none: a recorded decision, printed so the log says who waived what.
+# none: a recorded decision, printed so the log says who waived what. When this branch's spec at the candidate says
+# codex, the caller's own approval is not that decision: only the user's cc-tuner-accepted record is.
+CODEX_SPEC_PATH=""
+find_codex_spec() { # sets CODEX_SPEC_PATH to the branch's spec that asks for Codex, if any
+  local branch list path spec
+  branch="$(printf '%s' "$PRJSON" | jq -r '.headRefName // empty')"
+  [ -n "$branch" ] || die "pull request $PR reports no source branch"
+  list="$(git -C "$MERGE_ROOT" -c core.quotePath=false grep --no-color -a -l -E '^review:[[:space:]]*codex' "$SHA" -- '*.md')"
+  [ "$?" -le 1 ] || die "cannot search candidate $SHA for the spec of $branch"
+  [ -n "$list" ] || return 0
+  while IFS= read -r path; do
+    spec="$(git -C "$MERGE_ROOT" cat-file blob "$path")" || die "cannot read $path"
+    if printf '%s\n' "$spec" | tr -d '\r' | BRANCH="$branch" awk '
+      /^## / { on = ($0 ~ /^## Run config[ \t]*$/) }
+      on && /^branch:/ { sub(/^branch:[ \t]*/, ""); sub(/ — .*/, ""); sub(/[ \t]+$/, ""); branch = $0 }
+      on && /^review:[ \t]*codex([ \t]|$)/ { codex = 1 }
+      END { exit !(codex && branch == ENVIRON["BRANCH"]) }'; then
+      CODEX_SPEC_PATH="${path#*:}"; return 0
+    fi
+  done <<< "$list"
+}
 if [ "$REVIEW_MODE" = codex ]; then
   CODEX_ROOT="$(bash "$SCRIPT_DIR/setup/companion.sh" root 'cc-codex-triage@cc-codex-triage' "$MERGE_ROOT" 2>/dev/null)" \
     || die "cannot resolve the enabled cc-codex-triage installation for this worktree (a spec without Codex review declares review: none:<reason>)"
@@ -184,6 +204,7 @@ if [ "$REVIEW_MODE" = codex ]; then
     && case "$5:$6" in tree=?*:base_sha=?*) true ;; *) false ;; esac \
     || die "cc-codex-triage returned a marker that does not cover thread $REVIEW_THREAD at $HEAD_SHA"
 else
+  find_codex_spec
   printf 'cc-tuner merge: no Codex review for this candidate: %s\n' "$REVIEW_REASON" >&2
 fi
 
@@ -231,7 +252,9 @@ check_reviews() {
     | sort_by(.at) | last | (.line // "")
     | if verdict or accepted or . == "" then . else "review: " + . end')"
   case "$DECISION" in
-    "cc-tuner-verdict: APPROVE $HEAD_SHA") ;;
+    "cc-tuner-verdict: APPROVE $HEAD_SHA")
+      [ -z "$CODEX_SPEC_PATH" ] \
+        || die "$CODEX_SPEC_PATH says review: codex, so your own approval does not cover $PR. Pass the review thread instead of --review none. If the user decided to merge without Codex, record it as a later PR comment: cc-tuner-accepted: $HEAD_SHA <who, and what they accepted>" ;;
     "cc-tuner-accepted: $HEAD_SHA "*)
       printf 'cc-tuner merge: no approval at %s; merging on a decision recorded by %s: %s\n' "$HEAD_SHA" "$ME" "${DECISION#cc-tuner-accepted: $HEAD_SHA }" >&2 ;;
     "") die "no cc-tuner verdict from $ME on $HEAD_SHA — the candidate has not been reviewed at this commit. Finish the review round, then publish its verdict with finish-review.py (delivery skill); an incomplete round has no verdict to publish" ;;
