@@ -41,7 +41,8 @@ Who runs what:
   deciding check, and is stopped before the unit returns.
 - **The orchestrator** runs the full suite, at the cadence `/run`'s Test cadence names.
 - **`verify`** runs the e2e suite.
-- Browser MCP sessions and dev servers belong to the orchestrator and `verify`.
+- Browser MCP sessions and dev servers belong to the orchestrator and `verify`. Start a server outside `heavy.sh`,
+  as [runtime-cleanup.md](runtime-cleanup.md) says: inside, it holds a slot until it stops.
 
 Every heavy check, from whoever runs it, goes through the machine's slots:
 
