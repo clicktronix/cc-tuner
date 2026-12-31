@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # plan-lint.sh: the plan format's validator and the parser the restore hook reads it back with.
 #
-# One parser, four modes. If a caller grew its own reader, a plan the linter accepted could still
+# One parser, five modes. If a caller grew its own reader, a plan the linter accepted could still
 # restore or execute wrongly and nothing would say so.
 set -u
 . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
@@ -182,6 +182,10 @@ OUT="$(lint slices "$P")"
 check  "slices-refuses-invalid"      "refusing to parse an invalid plan" "$OUT"
 check  "slices-refuses-invalid-rc1"  "rc=1"                              "$OUT"
 absent "slices-emits-nothing-on-bad" "SLICE	1"                          "$OUT"
+
+# --- headers: the branch and spec merge.sh reads ---------------------------------------------------
+equals "headers-skip-a-fenced-example" "feat/x	docs/PLANS/x.md" \
+  "$(printf '```\n**Branch:** example\n**Spec:** docs/example.md\n```\n**Spec:** ./docs/PLANS/x.md\r\n**Branch:** feat/x\r\n' | bash "$LINT" headers -)"
 
 # --- owned: the Owned-paths grammar leaves this file exactly once ---------------------------------
 # shard-diff.sh groups a candidate diff by these paths. If it parsed the plan itself, a plan this

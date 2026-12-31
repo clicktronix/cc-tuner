@@ -90,7 +90,7 @@ trap 'rm -f "$GH_ERR"' EXIT
 gh_said() { printf '(gh said: %s)' "$(grep -m1 . "$GH_ERR" | cut -c1-200)"; }
 
 # A pull request opened from a fork lives in the base repository, not in the one this remote pushes to.
-PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json state,headRefOid,baseRefName,isDraft,reviews,comments 2>"$GH_ERR")" \
+PRJSON="$("$GH" pr view "$PR" --repo "$REPOSITORY" --json state,headRefOid,headRefName,baseRefName,isDraft,reviews,comments 2>"$GH_ERR")" \
   || die "cannot resolve pull request '$PR' in $REPOSITORY, the repository remote '$REMOTE' pushes to $(gh_said). A pull request opened from a fork lives in the base repository, which this script does not deliver to"
 
 case "$(printf '%s' "$PRJSON" | jq -r '.state // ""')" in
@@ -158,6 +158,23 @@ git -C "$MERGE_ROOT" merge-base --is-ancestor "$TARGET_TIP" "$SHA" 2>/dev/null \
 
 # Required review. codex: cc-codex-triage's own exact-candidate state, checked in this worktree.
 # none: a recorded decision, printed so the log says who waived what.
+codex_spec() { # prints the spec this branch's plan names when that spec says review: codex
+  local branch plans plan text named spec
+  branch="$(printf '%s' "$PRJSON" | jq -r '.headRefName // empty')"
+  plans="$(bash "$SCRIPT_DIR/review-diff.sh" "$TARGET_TIP" "$SHA" --name-only --diff-filter=d -- docs/task-plans wiki/task-plans)" \
+    || die "cannot list the plans in candidate $SHA"
+  while IFS= read -r plan; do
+    [[ $plan =~ $PLAN_PATTERN ]] || continue
+    text="$(git -C "$MERGE_ROOT" cat-file blob "$SHA:$plan")" || die "cannot read $plan in candidate $SHA"
+    IFS=$'\t' read -r named spec <<< "$(printf '%s\n' "$text" | bash "$SCRIPT_DIR/plan-lint.sh" headers -)"
+    [ "$named" = "$branch" ] || continue
+    text="$(git -C "$MERGE_ROOT" cat-file blob "$SHA:$spec" 2>/dev/null)" \
+      || die "$plan names the spec '$spec', which is not in candidate $SHA — correct its Spec header"
+    if [ "$(printf '%s\n' "$text" | tr -d '\r' | awk '
+      /^## / { on = /^## Run config[ \t]*$/ && !seen++ }
+      on && sub(/^review:[ \t]*/, "") { print $1; exit }')" = codex ]; then printf '%s\n' "$spec"; return; fi
+  done <<< "$plans"
+}
 if [ "$REVIEW_MODE" = codex ]; then
   CODEX_ROOT="$(bash "$SCRIPT_DIR/setup/companion.sh" root 'cc-codex-triage@cc-codex-triage' "$MERGE_ROOT" 2>/dev/null)" \
     || die "cannot resolve the enabled cc-codex-triage installation for this worktree (a spec without Codex review declares review: none:<reason>)"
@@ -202,7 +219,7 @@ refuse_objections() { # refuse_objections <pr-json>
     || die "$who requested changes on $PR. Answer the review and ask for another one, or have the user dismiss it on GitHub"
 }
 check_reviews() {
-  local DECISION
+  local DECISION spec=""
   # Every cc-tuner record on the pull request counts only when the authenticated account wrote it: on
   # a public repository anyone can comment, and a marker from someone else is not this run's evidence.
   TRUSTED="$(printf '%s' "$1" | jq -ce --arg me "$ME" '
@@ -231,7 +248,10 @@ check_reviews() {
     | sort_by(.at) | last | (.line // "")
     | if verdict or accepted or . == "" then . else "review: " + . end')"
   case "$DECISION" in
-    "cc-tuner-verdict: APPROVE $HEAD_SHA") ;;
+    "cc-tuner-verdict: APPROVE $HEAD_SHA")
+      [ "$REVIEW_MODE" = codex ] || spec="$(codex_spec)" || exit 1
+      [ -z "$spec" ] \
+        || die "$spec says review: codex, so your own approval does not cover $PR. Pass the review thread instead of --review none. If the user decided to merge without Codex, record it as a later PR comment: cc-tuner-accepted: $HEAD_SHA <who, and what they accepted>" ;;
     "cc-tuner-accepted: $HEAD_SHA "*)
       printf 'cc-tuner merge: no approval at %s; merging on a decision recorded by %s: %s\n' "$HEAD_SHA" "$ME" "${DECISION#cc-tuner-accepted: $HEAD_SHA }" >&2 ;;
     "") die "no cc-tuner verdict from $ME on $HEAD_SHA — the candidate has not been reviewed at this commit. Finish the review round, then publish its verdict with finish-review.py (delivery skill); an incomplete round has no verdict to publish" ;;

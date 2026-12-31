@@ -121,8 +121,8 @@ $vlines}" '. + [{author:{login:"agent-bot"}, createdAt:"2026-01-01T00:00:00Z", b
   [ -z "${EXTRA_COMMENTS:-}" ] || comments="$(printf '%s' "$comments" | jq -c --argjson x "$EXTRA_COMMENTS" '. + $x')"
   # baseRefOid is the base GitHub recorded, kept stale on purpose: merge.sh must not read it.
   jq -nc --arg head "${4:-$SHA}" --arg base "$BASE_SHA" --arg state "${MERGE_STATE:-CLEAN}" --arg decision "${REVIEW_DECISION:-}" \
-    --arg ref "${BASE_NAME:-main}" --argjson reviews "$2" --argjson comments "$comments" --argjson draft "${DRAFT:-false}" \
-    '{state: "OPEN", headRefOid: $head, baseRefName: $ref, baseRefOid: $base, isDraft: $draft, mergeStateStatus: $state, reviewDecision: $decision, reviews: $reviews, comments: $comments}' > "$d/pr.json"
+    --arg ref "${BASE_NAME:-main}" --arg branch "${HEAD_NAME:-task}" --argjson reviews "$2" --argjson comments "$comments" --argjson draft "${DRAFT:-false}" \
+    '{state: "OPEN", headRefOid: $head, headRefName: $branch, baseRefName: $ref, baseRefOid: $base, isDraft: $draft, mergeStateStatus: $state, reviewDecision: $decision, reviews: $reviews, comments: $comments}' > "$d/pr.json"
   printf '%s' "$1" | jq -r '.[]? | (.path // .filename // empty)' > "$d/api-files"
   printf '%s\n' "$3" > "$d/checks.json"
   printf 'agent-bot\n' > "$d/user"
@@ -647,6 +647,47 @@ OUT="$(run_without_thread "$D" --review 'none:owner reviewed by hand' 42 squash 
 check  "review-none-still-needs-verdict"  "no cc-tuner verdict"                       "$OUT"
 check "review-none-needs-a-reason"  "needs a reason"     "$(run_without_thread "$D" --review none 42 squash "$SHA")"
 check "review-unknown-mode-refused" "unknown --review mode" "$(run_without_thread "$D" --review maybe 42 squash "$SHA")"
+
+# --- a spec that asks for Codex is not waived by the caller's own approval -----------------------
+# The spec is the one this branch's plan in the PR names, read from the candidate.
+spec_world() { # spec_world <branch in the plan, or empty for no plan> <spec text>: sets CAND and D, with the caller's own APPROVE
+  CAND="$(
+    cd "$FIX_REPO"
+    git checkout -q --detach "$SHA"
+    mkdir -p docs/ARCHIVE/PLANS docs/task-plans
+    [ -z "$1" ] || printf '# Retry — plan\n\n**Spec:** ./docs/ARCHIVE/PLANS/retry.md\n**Branch:** %s\n' "$1" > docs/task-plans/2026-01-01-retry.md
+    [ -z "$2" ] || printf "$2" > docs/ARCHIVE/PLANS/retry.md
+    git add docs; git commit -qm "spec"
+    git rev-parse HEAD
+    git checkout -q main
+  )"
+  D="$(EXTRA_COMMENTS="${ACCEPT:+$(jq -nc --arg b "cc-tuner-accepted: $CAND $ACCEPT" '[{author:{login:"agent-bot"}, createdAt:"2026-01-05T00:00:00Z", body:$b}]')}" \
+    world "${FILES_IN_PR:-$PLAN_FILES}" "$(review agent-bot "$CAND" 2026-01-02T00:00:00Z "cc-tuner-verdict: APPROVE $CAND")" "$GREEN_CI" "$CAND")"
+}
+own() { run_without_thread "$D" --review 'none:x' 42 squash "$CAND"; }
+CODEX_SPEC='# Retry\n\nreview: none:prose\n\n## Run config\nbranch: task\nreview: codex — reviews this repository\n\n## Later\nreview: none:x\n'
+spec_world task "$CODEX_SPEC"
+OUT="$(own)"
+check  "codex-spec-refuses-own-approval"  "docs/ARCHIVE/PLANS/retry.md says review: codex" "$OUT"
+check  "codex-spec-names-the-record"      "cc-tuner-accepted: $CAND"  "$OUT"
+absent "codex-spec-no-merge"              "MERGED"                    "$OUT"
+check  "codex-spec-with-codex-merges"     "MERGED" "$(run "$D" 42 squash "$CAND")"
+spec_world task "$(printf '%s' "$CODEX_SPEC" | sed 's/\\n/\\r\\n/g')"
+absent "codex-spec-crlf-no-merge"         "MERGED" "$(own)"
+ACCEPT='owner: merge without Codex' spec_world task "$CODEX_SPEC"
+check  "codex-spec-user-decision-merges"  "MERGED" "$(own)"
+spec_world other "$CODEX_SPEC"
+check  "another-branch-plan-ignored"      "MERGED" "$(own)"
+spec_world '' "$CODEX_SPEC"
+check  "spec-without-a-plan-in-the-pr"    "MERGED" "$(own)"
+FILES_IN_PR="$NO_PLAN_FILES" spec_world task '## Run config\nreview:codex\n'
+check  "plan-beyond-the-api-file-list"    "says review: codex" "$(own)"
+spec_world task '# Retry\n\n## Run config\nreview: none:codex-not-installed\n\n## Run config\nreview: codex\n'
+check  "none-spec-own-approval-merges"    "MERGED" "$(own)"
+spec_world task ''
+OUT="$(own)"
+check  "missing-spec-is-named"            "which is not in candidate"  "$OUT"
+absent "missing-spec-no-merge"            "MERGED"                     "$OUT"
 
 # --- the verdict may be a PR comment ------------------------------------------------------------
 # In the field the verdict was posted with `gh pr comment` and the gate could not see it.
