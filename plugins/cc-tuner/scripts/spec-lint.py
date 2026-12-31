@@ -36,7 +36,7 @@ FIELDS = [  # field, the keyword it accepts in place of an artifact, what an art
     ("Modules", "unchanged", "text"),
 ]
 PLACEHOLDERS = {"", "tbd", "todo", "?", "...", "…", "n/a", "na", "-", "—"}
-NOTE = re.compile(r"\s+—(?:\s.*|$)")
+NOTE = re.compile(r"\s+—\s.*")
 errors = []
 
 

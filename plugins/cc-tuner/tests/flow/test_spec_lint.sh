@@ -94,6 +94,10 @@ check "hyphenated-name-is-a-path" "rc=0" \
 # Text after a spaced em dash is a note for the reader, not another path.
 check "note-after-the-paths-passes" "rc=0" \
   "$(lint "$(spec note "$(with Glossary "$FULL" 'GLOSSARY.md — Refund, Order; Change receipt')")")"
+check "note-after-each-listed-path-passes" "rc=0" \
+  "$(lint "$(spec notes "$(with ADR "$FULL" 'docs/adr/0002-refund-events.md — events, docs/decisions/0004-x.md — units')")")"
+refused "dash-without-a-note-is-part-of-the-path" "the file does not exist: GLOSSARY.md —" \
+  "$(lint "$(spec bared "$(with Glossary "$FULL" 'GLOSSARY.md —')")")"
 refused "note-does-not-hide-a-later-path" "the file does not exist: docs/adr/0009-ghost.md" \
   "$(lint "$(spec notebad "$(with ADR "$FULL" 'docs/adr/0002-refund-events.md — events, docs/adr/0009-ghost.md — units')")")"
 refused "glossary-under-adr-is-no-adr" "GLOSSARY.md is the glossary, not an ADR" \
