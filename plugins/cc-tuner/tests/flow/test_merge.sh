@@ -649,38 +649,43 @@ check "review-none-needs-a-reason"  "needs a reason"     "$(run_without_thread "
 check "review-unknown-mode-refused" "unknown --review mode" "$(run_without_thread "$D" --review maybe 42 squash "$SHA")"
 
 # --- a spec that asks for Codex is not waived by the caller's own approval -----------------------
-# The spec is found by its branch in the candidate, so moving the plan or naming no plan hides nothing.
-# grep and colour settings belong to the user and must not hide it either.
-spec_commit() { # spec_commit <review value>: a candidate that tracks this branch's spec
-  (
+# The spec is the one this branch's plan in the PR names, read from the candidate.
+spec_world() { # spec_world <branch in the plan> <spec text>: sets CAND and D, with the caller's own APPROVE
+  CAND="$(
     cd "$FIX_REPO"
     git checkout -q --detach "$SHA"
-    mkdir -p docs/ARCHIVE/PLANS
-    printf '# Retry\n\n## Run config\nbranch: task\ntarget: main\nreview: %s\n' "$1" > docs/ARCHIVE/PLANS/retry.md
-    git add docs/ARCHIVE/PLANS/retry.md; git commit -qm "spec: review $1"
+    mkdir -p docs/ARCHIVE/PLANS docs/task-plans
+    printf '# Retry — plan\n\n**Spec:** ./docs/ARCHIVE/PLANS/retry.md\n**Branch:** %s\n' "$1" > docs/task-plans/2026-01-01-retry.md
+    [ -z "$2" ] || printf "$2" > docs/ARCHIVE/PLANS/retry.md
+    git add docs; git commit -qm "spec"
     git rev-parse HEAD
     git checkout -q main
-  )
+  )"
+  D="$(EXTRA_COMMENTS="${ACCEPT:+$(jq -nc --arg b "cc-tuner-accepted: $CAND $ACCEPT" '[{author:{login:"agent-bot"}, createdAt:"2026-01-05T00:00:00Z", body:$b}]')}" \
+    world "${FILES_IN_PR:-$PLAN_FILES}" "$(review agent-bot "$CAND" 2026-01-02T00:00:00Z "cc-tuner-verdict: APPROVE $CAND")" "$GREEN_CI" "$CAND")"
 }
-git -C "$FIX_REPO" config grep.patternType fixed
-git -C "$FIX_REPO" config color.ui always
-CODEX_SHA="$(spec_commit 'codex — reviews this repository')"
-OWN="$(review agent-bot "$CODEX_SHA" 2026-01-02T00:00:00Z "cc-tuner-verdict: APPROVE $CODEX_SHA")"
-D="$(world "$NO_PLAN_FILES" "$OWN" "$GREEN_CI" "$CODEX_SHA")"
-OUT="$(run_without_thread "$D" --review 'none:x' 42 squash "$CODEX_SHA")"
+own() { run_without_thread "$D" --review 'none:x' 42 squash "$CAND"; }
+CODEX_SPEC='# Retry\n\nreview: none:prose\n\n## Run config\nbranch: task\nreview: codex — reviews this repository\n\n## Later\nreview: none:x\n'
+spec_world task "$CODEX_SPEC"
+OUT="$(own)"
 check  "codex-spec-refuses-own-approval"  "docs/ARCHIVE/PLANS/retry.md says review: codex" "$OUT"
-check  "codex-spec-names-the-record"      "cc-tuner-accepted: $CODEX_SHA"      "$OUT"
-absent "codex-spec-no-merge"              "MERGED"                             "$OUT"
-check  "codex-spec-with-codex-merges"     "MERGED" "$(run "$D" 42 squash "$CODEX_SHA")"
-SPEC_ACCEPT="$(jq -nc --arg b "cc-tuner-accepted: $CODEX_SHA owner: merge without Codex" '[{author:{login:"agent-bot"}, createdAt:"2026-01-05T00:00:00Z", body:$b}]')"
-D="$(EXTRA_COMMENTS="$SPEC_ACCEPT" world "$NO_PLAN_FILES" "$OWN" "$GREEN_CI" "$CODEX_SHA")"
-check  "codex-spec-user-decision-merges"  "MERGED" "$(run_without_thread "$D" --review 'none:x' 42 squash "$CODEX_SHA")"
-D="$(HEAD_NAME=other world "$NO_PLAN_FILES" "$OWN" "$GREEN_CI" "$CODEX_SHA")"
-check  "another-branch-spec-ignored"      "MERGED" "$(run_without_thread "$D" --review 'none:x' 42 squash "$CODEX_SHA")"
-NONE_SHA="$(spec_commit 'none:codex-not-installed')"
-OWN="$(review agent-bot "$NONE_SHA" 2026-01-02T00:00:00Z "cc-tuner-verdict: APPROVE $NONE_SHA")"
-D="$(world "$NO_PLAN_FILES" "$OWN" "$GREEN_CI" "$NONE_SHA")"
-check  "none-spec-own-approval-merges"    "MERGED" "$(run_without_thread "$D" --review 'none:x' 42 squash "$NONE_SHA")"
+check  "codex-spec-names-the-record"      "cc-tuner-accepted: $CAND"  "$OUT"
+absent "codex-spec-no-merge"              "MERGED"                    "$OUT"
+check  "codex-spec-with-codex-merges"     "MERGED" "$(run "$D" 42 squash "$CAND")"
+spec_world task "$(printf '%s' "$CODEX_SPEC" | sed 's/\\n/\\r\\n/g')"
+absent "codex-spec-crlf-no-merge"         "MERGED" "$(own)"
+ACCEPT='owner: merge without Codex' spec_world task "$CODEX_SPEC"
+check  "codex-spec-user-decision-merges"  "MERGED" "$(own)"
+spec_world other "$CODEX_SPEC"
+check  "another-branch-plan-ignored"      "MERGED" "$(own)"
+FILES_IN_PR="$NO_PLAN_FILES" spec_world task "$CODEX_SPEC"
+check  "spec-without-a-plan-in-the-pr"    "MERGED" "$(own)"
+spec_world task '# Retry\n\n## Run config\nreview: none:codex-not-installed\n\n## Run config\nreview: codex\n'
+check  "none-spec-own-approval-merges"    "MERGED" "$(own)"
+spec_world task ''
+OUT="$(own)"
+check  "missing-spec-is-named"            "which is not in candidate"  "$OUT"
+absent "missing-spec-no-merge"            "MERGED"                     "$OUT"
 
 # --- the verdict may be a PR comment ------------------------------------------------------------
 # In the field the verdict was posted with `gh pr comment` and the gate could not see it.

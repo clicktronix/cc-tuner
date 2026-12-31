@@ -157,26 +157,25 @@ git -C "$MERGE_ROOT" merge-base --is-ancestor "$TARGET_TIP" "$SHA" 2>/dev/null \
   || die "the target advanced to $TARGET_TIP and candidate $SHA does not include it — integrate the target, re-verify affected evidence, obtain approval for the new candidate, then merge"
 
 # Required review. codex: cc-codex-triage's own exact-candidate state, checked in this worktree.
-# none: a recorded decision, printed so the log says who waived what. When this branch's spec at the candidate says
-# codex, the caller's own approval is not that decision: only the user's cc-tuner-accepted record is.
-CODEX_SPEC_PATH=""
-find_codex_spec() { # sets CODEX_SPEC_PATH to the branch's spec that asks for Codex, if any
-  local branch list path spec
+# none: a recorded decision, printed so the log says who waived what.
+plan_header() { # plan_header <name>: that header of the plan in $text
+  printf '%s\n' "$text" | sed -n "s/^\*\*$1:\*\*[[:space:]]*//p" | sed -e 's/[[:space:]]*$//' -e q
+}
+codex_spec() { # prints the spec this branch's plan names when that spec says review: codex
+  local branch plan text spec
   branch="$(printf '%s' "$PRJSON" | jq -r '.headRefName // empty')"
-  [ -n "$branch" ] || die "pull request $PR reports no source branch"
-  list="$(git -C "$MERGE_ROOT" -c core.quotePath=false grep --no-color -a -l -E '^review:[[:space:]]*codex' "$SHA" -- '*.md')"
-  [ "$?" -le 1 ] || die "cannot search candidate $SHA for the spec of $branch"
-  [ -n "$list" ] || return 0
-  while IFS= read -r path; do
-    spec="$(git -C "$MERGE_ROOT" cat-file blob "$path")" || die "cannot read $path"
-    if printf '%s\n' "$spec" | tr -d '\r' | BRANCH="$branch" awk '
-      /^## / { on = ($0 ~ /^## Run config[ \t]*$/) }
-      on && /^branch:/ { sub(/^branch:[ \t]*/, ""); sub(/ — .*/, ""); sub(/[ \t]+$/, ""); branch = $0 }
-      on && /^review:[ \t]*codex([ \t]|$)/ { codex = 1 }
-      END { exit !(codex && branch == ENVIRON["BRANCH"]) }'; then
-      CODEX_SPEC_PATH="${path#*:}"; return 0
-    fi
-  done <<< "$list"
+  while IFS= read -r plan; do
+    # A plan the PR deletes is still in its file list.
+    text="$(git -C "$MERGE_ROOT" cat-file blob "$SHA:$plan" 2>/dev/null | tr -d '\r')"
+    [ "$(plan_header Branch)" = "$branch" ] || continue
+    spec="$(plan_header Spec)"
+    while [ "${spec#./}" != "$spec" ]; do spec="${spec#./}"; done
+    text="$(git -C "$MERGE_ROOT" cat-file blob "$SHA:$spec" 2>/dev/null)" \
+      || die "$plan names the spec '$spec', which is not in candidate $SHA — correct its Spec header"
+    case "$(printf '%s\n' "$text" | tr -d '\r' | awk '
+      /^## / { on = /^## Run config[ \t]*$/ && !seen++ }
+      on && /^review:/ && !found++ { print $2 }')" in codex) printf '%s\n' "$spec"; return ;; esac
+  done <<< "$(printf '%s\n' "$FILES" | grep -E "$PLAN_PATTERN")"
 }
 if [ "$REVIEW_MODE" = codex ]; then
   CODEX_ROOT="$(bash "$SCRIPT_DIR/setup/companion.sh" root 'cc-codex-triage@cc-codex-triage' "$MERGE_ROOT" 2>/dev/null)" \
@@ -204,7 +203,6 @@ if [ "$REVIEW_MODE" = codex ]; then
     && case "$5:$6" in tree=?*:base_sha=?*) true ;; *) false ;; esac \
     || die "cc-codex-triage returned a marker that does not cover thread $REVIEW_THREAD at $HEAD_SHA"
 else
-  find_codex_spec
   printf 'cc-tuner merge: no Codex review for this candidate: %s\n' "$REVIEW_REASON" >&2
 fi
 
@@ -223,7 +221,7 @@ refuse_objections() { # refuse_objections <pr-json>
     || die "$who requested changes on $PR. Answer the review and ask for another one, or have the user dismiss it on GitHub"
 }
 check_reviews() {
-  local DECISION
+  local DECISION spec=""
   # Every cc-tuner record on the pull request counts only when the authenticated account wrote it: on
   # a public repository anyone can comment, and a marker from someone else is not this run's evidence.
   TRUSTED="$(printf '%s' "$1" | jq -ce --arg me "$ME" '
@@ -253,8 +251,9 @@ check_reviews() {
     | if verdict or accepted or . == "" then . else "review: " + . end')"
   case "$DECISION" in
     "cc-tuner-verdict: APPROVE $HEAD_SHA")
-      [ -z "$CODEX_SPEC_PATH" ] \
-        || die "$CODEX_SPEC_PATH says review: codex, so your own approval does not cover $PR. Pass the review thread instead of --review none. If the user decided to merge without Codex, record it as a later PR comment: cc-tuner-accepted: $HEAD_SHA <who, and what they accepted>" ;;
+      [ "$REVIEW_MODE" = codex ] || spec="$(codex_spec)" || exit 1
+      [ -z "$spec" ] \
+        || die "$spec says review: codex, so your own approval does not cover $PR. Pass the review thread instead of --review none. If the user decided to merge without Codex, record it as a later PR comment: cc-tuner-accepted: $HEAD_SHA <who, and what they accepted>" ;;
     "cc-tuner-accepted: $HEAD_SHA "*)
       printf 'cc-tuner merge: no approval at %s; merging on a decision recorded by %s: %s\n' "$HEAD_SHA" "$ME" "${DECISION#cc-tuner-accepted: $HEAD_SHA }" >&2 ;;
     "") die "no cc-tuner verdict from $ME on $HEAD_SHA — the candidate has not been reviewed at this commit. Finish the review round, then publish its verdict with finish-review.py (delivery skill); an incomplete round has no verdict to publish" ;;
