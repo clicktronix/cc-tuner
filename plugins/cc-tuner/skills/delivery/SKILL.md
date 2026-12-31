@@ -1,6 +1,6 @@
 ---
 name: delivery
-description: Takes a pull request, or the current branch, from where it stands through checks, review, CI and the authorized merge. Use when the user asks what state a PR is in or whether it was reviewed, to handle its comments, to get it ready, or to merge it, with or without a spec; and when /cc-tuner:run reaches delivery.
+description: Takes a pull request, or the current branch, from where it stands through checks, review, CI and the authorized merge. Use before you offer a merge or call a PR ready, even if nobody asked; when the user asks what state a PR is in or whether it was reviewed, to handle its comments, to get it ready, or to merge it, with or without a spec; and when /cc-tuner:run reaches delivery.
 argument-hint: '[<pr number or URL> | <path-to-spec>]'
 allowed-tools: Agent, Bash, Read, Write, Edit, Glob, Grep, Skill, TaskCreate, TaskUpdate, TaskList, TaskGet, AskUserQuestion, WebFetch, mcp__context7, mcp__chrome-devtools, mcp__cc-tuner__peers_report, mcp__cc-tuner__peers_release
 ---
@@ -25,6 +25,7 @@ When `/run` hands over a verified candidate, start at [The route](#the-route).
 | handle the comments | follow **Comments only** below | unrelated CI failures, the merge |
 | get it ready | the whole [route](#the-route) up to the merge | the merge |
 | merge it | what is missing of "get it ready", then merge this PR | other PRs, deployment, migrations |
+| nothing yet: you are about to offer the merge | read and [report](#the-report); offer the review and checks still missing before the merge | everything, as for its state |
 
 **Read first.** Resolve the PR from the argument or the current branch. Read its state, discussion, reviews, CI,
 `cc-tuner-*` records and its spec: the argument, else the `**Spec:**` header of the plan in the PR. A record covers the
@@ -45,21 +46,8 @@ even if the plan has open slices. A changed head needs fresh approval before a l
 - Return an open slice to `/cc-tuner:run` only when it blocks this PR and implementation is authorized.
   Otherwise report the gap. Preserve the requested stopping point on return.
 
-**Without a spec,** when neither the argument nor a plan names one, the same checks run with these sources:
-- host: pass the first field of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/host.sh" --delivery` to
-  [preflight](../run/references/hosts.md) with `--no-spec` on every check. Leave repository setup untouched;
-- target: the PR's base, or the default branch on `local`;
-- strategy: by [Merge strategies](../run/references/sdlc.md#merge-strategies). Ask only when nothing shows one. A
-  repository that allows only rebase: hand the merge to the user;
-- acceptance: derive the list from the PR's title, description, issue and diff. Write it to a file, pass it wherever
-  a step names the spec, and show it before you verify, without waiting for an answer. Ask only when the intent
-  cannot be told;
-- review: `none:no spec`, so you judge the candidate after step 2. Required Codex review needs a spec
-  tracked in the candidate; an advisory `/cc-codex-triage:review` does not;
-- CI: the mode [local-ci.md](../run/references/local-ci.md) gives; `none` is the user's decision;
-- tracker: the PR's linked issue;
-- records: the commits stand in for the `Fixes:` line and the verification record for the DoD;
-- GitHub merge: `merge.sh --review 'none:no spec' …`. `--unmanaged` skips every check: only when the user asked for that.
+**Without a spec,** when neither the argument nor a plan names one, read [no-spec.md](references/no-spec.md) now: it
+names what stands in for the spec in every step below.
 
 ## The report
 
@@ -81,15 +69,15 @@ open choice, recommend one option and name its risk.
 
 ## Checks between rounds
 
-The full suite runs:
+**Between the full runs below, a fix batch or a merge of the target leaves the full suite alone,** however widely the
+changed code is used. Run the tests of the changed code and of what imports or calls it, with the quick whole-tree
+checks (types, lint, generated files). The full suite runs only:
 - on the assembled candidate, before the first review round;
 - before the closing round, when only that one is left: a failure found after it has no round of its own;
 - on the commit the last approval covers. A CI job that runs it, or an earlier run on that commit, counts.
 
-In between, after a fix batch or a merge of the target, run the tests of the changed code **and of what
-imports or calls it**, with the quick whole-tree checks (types, lint, generated files). However widely the
-changed code is used, the full suite waits. Stop a check whose commit is no longer the candidate. A failure in
-the last full run is an ordinary fix batch, with its tests and a round that covers it.
+Stop a check whose commit is no longer the candidate. A failure in the last full run is an ordinary fix batch and takes
+a round.
 
 ## Allowed writes
 
@@ -135,21 +123,21 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
 
 1. **Push and open or locate the PR.** Look for it by branch and head first, also after a create that got no answer;
    when that lookup fails too, do not create again.
-   Create it as a draft with explicit `--head <branch>` and `--repo`. Describe it in the requested format and the
-   repository's PR template, with `mattpocock-skills:pr` where those leave room. Link the issue if one exists and name
-   any remaining work.
+   Create a draft with explicit `--head <branch>` and `--repo`, described in the requested format and the repository's
+   PR template, with `mattpocock-skills:pr` where those leave room. Link the issue if one exists and name any
+   remaining work.
    Its repository, base and head SHA must match the clean candidate. Post the verifier's file:
    `gh pr comment <pr> --body-file "$VERIFY_FILE" --repo "$DELIVERY_HOST/$DELIVERY_PROJECT"`. When the
-   command does not confirm the post, read your verification records on the PR first, since the last one counts. Post
-   again only when neither this record nor a newer one is there; report a newer one or a failed lookup.
+   command does not confirm the post, read your verification records on the PR first, since the last one counts: post
+   again only when neither this one nor a newer one is there, and report a newer one or a failed lookup.
    Move the card as [board.md](../run/references/board.md#card-lifecycle) says. Read the CI that has already run: a
    failure this PR caused is a fix batch now; compare any other with the target, rerun it once, then report it.
 2. **Choose one advisory workflow for the first clean candidate.** Take the first that matches;
    judge the surface before the size.
-   - Your own check for a mechanical change: one that a tool or a single repeated edit produced and that
-     touches no sensitive surface, whatever its size. Repeat it on the base, compare the results, search for
-     leftovers, and review whatever differs as an ordinary change. A dependency upgrade is not mechanical: read the
-     release notes between the versions, and brief the reviewers below with what matters in them and the affected callers.
+   - Your own check for a mechanical change, whatever its size: a tool or a single repeated edit produced it, and it
+     touches no sensitive surface. Repeat it on the base, compare the results, search for
+     leftovers, and review whatever differs as an ordinary change. A dependency upgrade is not mechanical: brief
+     the reviewers below with what matters in the release notes between the versions, and the affected callers.
    - `deep-review` for a sensitive surface, at least 15 production files or 500 production lines, multiple
      repositories/services, or a major architectural boundary. Sensitive surfaces are
      authentication/authorization/secrets/cryptography; migrations or destructive data operations; public
@@ -170,8 +158,8 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
    - `review: codex`: a cc-codex-triage `--required` round at the exact SHA, in the candidate worktree, with one
      task-specific `--thread` for all rounds and `merge.sh`. Before the first round, run
      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/setup/companion.sh" review`: any answer but `codex` or `setup:unknown`
-     goes to the user now, not at the cap. While a round runs, write code only in another worktree: an edit in this one voids the round. A fix
-     commit takes a new round; [At the cap](#at-the-cap) says what follows the last one.
+     goes to the user now, not at the cap. While a round runs, write code only in another worktree: an edit in this one
+     voids the round. A fix commit takes a new round; after the last one, see [At the cap](#at-the-cap).
    - `review: none:<reason>`: once step 2's findings are fixed or refuted with `file:line` evidence, you judge
      the candidate. After a fix commit, re-check the affected findings and judge again.
    - Paths deep-review reports as `not covered`: name them in the Codex round's brief. Under `none`, read them
@@ -206,9 +194,10 @@ A shared task delivers the whole set [shared-task.md](../run/references/shared-t
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" [--ci <mode>] [--review none:<reason>] <pr> <squash|merge> <candidate-sha> [<review-thread>]
    ```
 
-   When the merge is not authorized, add `--check-only`, hand over the merge command and keep deliver pending until the merge is observed. Fix what a refusal names; one only a person can lift
-   goes in `waiting for:`. Do not substitute raw CLI/web/API merge or direct push. Merging can ship: before ordering
-   merges across repositories or saying how a change reaches production, read the target's last deployment and the platform's settings.
+   When the merge is not authorized, add `--check-only`, hand over the merge command and keep deliver pending until
+   the merge is observed. Fix what a refusal names; one only a person can lift goes in `waiting for:`. Never merge
+   around the script, by CLI, web, API or a direct push. Merging can ship: before ordering merges across repositories or
+   saying how a change reaches production, read the target's last deployment and the platform's settings.
 7. **Reconcile after the merge.** Clean up through [sdlc.md](../run/references/sdlc.md#after-the-merge). In the
    tracker `docs/agents/issue-tracker.md` names, close only a fully delivered issue
    ([local files](../run/references/local-issues.md)), and move the card. Report reserved updates.
@@ -227,8 +216,11 @@ with `mattpocock-skills:diagnosing-bugs` if it remains unclear.
 **When rounds stop converging.** When two fixes fail the same check, look for an assumption they share. If there is one,
 make an observation that would differ if it were false before relying on it again. Two rounds in a row with
 defects in one mechanism mean the mechanism is wrong.
-Replace it with a simpler one or one the repository already has. Cutting it or moving it to its own PR changes the
-scope: ask the user once, with the rounds spent and what each option leaves uncovered.
+Replace it with a simpler one or one the repository already has. Before the next round, have a fresh
+`general-purpose` subagent, on [placement](../run/references/placement.md#agent-selection)'s model and effort for
+ordinary review, read the replacement and its callers for what it breaks. Fix what holds in the same batch.
+Cutting the mechanism or moving it to its own PR changes the scope: ask the user once, with the rounds spent and what
+each option leaves uncovered.
 
 ### At the cap
 

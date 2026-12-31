@@ -18,6 +18,8 @@ committed. /run does not call this, so a spec written before the section existed
     Prototype: prototype/<name> | visual: <path>.html | not needed — <reason>
     Seams: <where the acceptance tests drive the change>
     Modules: <modules added or whose interface moves> | unchanged — <reason>
+
+After a path or a branch, " — " starts a note for the reader. Research and ADR take one per path, without commas.
 """
 import os
 import re
@@ -34,6 +36,7 @@ FIELDS = [  # field, the keyword it accepts in place of an artifact, what an art
     ("Modules", "unchanged", "text"),
 ]
 PLACEHOLDERS = {"", "tbd", "todo", "?", "...", "…", "n/a", "na", "-", "—"}
+NOTE = re.compile(r"\s+—(?:\s.*|$)")
 errors = []
 
 
@@ -90,7 +93,7 @@ def changed_paths(base):
 
 
 def check_paths(field, value, changed):
-    entries = [entry.strip() for entry in value.split(",")]
+    entries = [NOTE.sub("", entry).strip() for entry in value.split(",")]
     if any(not entry for entry in entries):
         errors.append(f"{field}: an entry of the list is empty: {value}")
     for path in filter(None, entries):
@@ -159,6 +162,8 @@ def main(argv):
             elif not (skip.group(2) or skip.group(3)) or is_placeholder(skip.group(2) or skip.group(3)):
                 errors.append(f'{field}: give the reason after "—": {keyword} — <reason>')
             continue
+        if field in ("Glossary", "Prototype"):  # one artifact, so the rest of the line is its note
+            value = NOTE.sub("", value)
         if kind == "paths":
             check_paths(field, value, changed)
         elif kind == "branch" and value.startswith("visual:"):

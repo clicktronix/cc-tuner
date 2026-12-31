@@ -91,6 +91,11 @@ check "adr-outside-an-adr-directory-passes" "rc=0" \
   "$(mkdir -p "$R/docs/decisions" "$R/docs/architecture"; printf '# 0004\n' > "$R/docs/decisions/0004-x.md"; printf '# 0005\n' > "$R/docs/architecture/0005-y.md"; lint "$(spec decisions "$(with ADR "$FULL" 'docs/decisions/0004-x.md, docs/architecture/0005-y.md')")")"
 check "hyphenated-name-is-a-path" "rc=0" \
   "$(printf 'n\n' > "$R/none-notes.md"; lint "$(spec hyph "$(with Research "$FULL" 'none-notes.md')")")"
+# Text after a spaced em dash is a note for the reader, not another path.
+check "note-after-the-paths-passes" "rc=0" \
+  "$(lint "$(spec note "$(with Glossary "$FULL" 'GLOSSARY.md — Refund, Order; Change receipt')")")"
+refused "note-does-not-hide-a-later-path" "the file does not exist: docs/adr/0009-ghost.md" \
+  "$(lint "$(spec notebad "$(with ADR "$FULL" 'docs/adr/0002-refund-events.md — events, docs/adr/0009-ghost.md — units')")")"
 refused "glossary-under-adr-is-no-adr" "GLOSSARY.md is the glossary, not an ADR" \
   "$(printf '# g\n' > "$R/docs/adr/GLOSSARY.md"; lint "$(spec gadr "$(with ADR "$FULL" 'docs/adr/GLOSSARY.md')")")"
 refused "deleted-from-git-left-on-disk-refused" "is not changed on this branch: docs/research/old.md" \
@@ -98,6 +103,8 @@ refused "deleted-from-git-left-on-disk-refused" "is not changed on this branch: 
 git -C "$R" remote add team/upstream https://example.invalid/x.git
 git -C "$R" update-ref refs/remotes/team/upstream/prototype/remote-states "$(git -C "$R" rev-parse HEAD)"
 check "remote-with-a-slash-holds-a-prototype" "rc=0" "$(lint "$(spec rproto "$(with Prototype "$FULL" 'prototype/remote-states')")")"
+check "note-after-a-prototype-passes" "rc=0" \
+  "$(lint "$(spec pnote "$(with Prototype "$FULL" 'prototype/remote-states — the empty state')")")"
 
 refused "a-line-starting-with-hash-ends-the-section" 'needs one "Modules:" line (found 0)' \
   "$(lint "$(spec hashend "$(printf '%s' "$NONE" | grep -v '^Modules:'; printf '\n##\xc2\xa0not a heading\nModules: unchanged — after the end')")")"

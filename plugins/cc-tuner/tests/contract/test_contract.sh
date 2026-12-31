@@ -531,7 +531,12 @@ need "delivery-owns-allowed-writes" '## Allowed writes' "$DELIVERY"
 need "delivery-owns-checks-between-rounds" '## Checks between rounds' "$DELIVERY"
 need "run-hands-the-cadence-to-delivery" '(../delivery/SKILL.md#checks-between-rounds)' "$RUN"
 need "delivery-claims-the-closing-round" 'begin … --closing' "$DELIVERY"
-need "delivery-forbids-unmanaged-without-a-request" "merge.sh --review 'none:no spec'" "$DELIVERY"
+need "delivery-forbids-unmanaged-without-a-request" "merge.sh --review 'none:no spec'" "$(dirname "$DELIVERY")/references/no-spec.md"
+need "delivery-reaches-the-no-spec-sources" '(references/no-spec.md)' "$DELIVERY"
+# Agents offered merges without saying what review there was: the user had asked for no PR work, so
+# nothing loaded this stage.
+need "delivery-starts-before-an-offered-merge" 'Use before you offer a merge or call a PR ready' "$DELIVERY"
+need "delivery-reads-a-replaced-mechanism" 'read the replacement and its callers' "$DELIVERY"
 
 need "run-invokes-the-delivery-stage" '`cc-tuner:delivery`' "$RUN"
 need "delivery-states-its-plugin-root" '**Plugin root: `${CLAUDE_PLUGIN_ROOT}`.**' "$DELIVERY"

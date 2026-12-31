@@ -110,7 +110,8 @@ records **what was observed**, each line tagged with its instrument (`[browser]`
 ### `delivery`
 
 The last stage of `/cc-tuner:run`, and a skill to start on any pull request, with or without a spec. The
-request sets where it stops: the PR's state (read-only), its comments, ready, or merged. It takes the
+request sets where it stops: the PR's state (read-only), its comments, ready, or merged. An agent about to offer a
+merge starts it too, read-only, so the offer says which reviews ran. It takes the
 candidate through the advisory and required reviews, their fixes, CI and the merge, then reconciles the
 issue, branches and worktrees. Between review rounds it runs focused checks; it also decides when the full
 suite runs. Its report names each review that ran, on which commit, and each
