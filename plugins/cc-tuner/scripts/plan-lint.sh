@@ -5,8 +5,9 @@
 #   plan-lint.sh slices        <file>   emit the parsed slices for the SessionStart hook
 #   plan-lint.sh ready-batches <file>   emit the first proven-safe ready batch
 #   plan-lint.sh owned         <file>   emit each slice's Owned paths for shard-diff.sh
+#   plan-lint.sh headers       <file>   emit the plan's branch and spec for merge.sh
 #
-# Four modes, one parser, on purpose. If a caller grew its own reader, a plan the linter accepted
+# Five modes, one parser, on purpose. If a caller grew its own reader, a plan the linter accepted
 # could still restore or run wrongly, and nothing would say so. `ready-batches` exists because the
 # rule "open slices whose blockers are all done" was prose in two skills and arithmetic the model did
 # by hand, which is how a blocked slice gets started; it emits only slices whose literal Owned path
@@ -52,10 +53,10 @@ ACTIVE=""
 LOCAL_ONLY=0
 
 die() { printf 'plan-lint: %s\n' "$1" >&2; exit 1; }
-usage() { die "usage: plan-lint.sh check|slices|ready-batches|owned <file> [--spec <path> --branch <name> [--local-only]] [--active <n,n,...>]"; }
+usage() { die "usage: plan-lint.sh check|slices|ready-batches|owned|headers <file> [--spec <path> --branch <name> [--local-only]] [--active <n,n,...>]"; }
 help() {
   printf '%s\n' \
-    'usage: plan-lint.sh check|slices|ready-batches|owned <file> [--spec <path> --branch <name> [--local-only]] [--active <n,n,...>]' \
+    'usage: plan-lint.sh check|slices|ready-batches|owned|headers <file> [--spec <path> --branch <name> [--local-only]] [--active <n,n,...>]' \
     '' \
     'check: exit 0 when the plan parses, otherwise one line per error and exit 1.' \
     'slices: SLICE and CRIT records for every slice, then one OPEN record per unticked checkbox' \
@@ -80,6 +81,8 @@ help() {
     'owned: one OWNED<TAB><slice><TAB><path,...> line per slice in plan order, paths as the plan' \
     'wrote them, so a consumer (shard-diff.sh) never re-parses the grammar. Refuses an invalid plan.' \
     '' \
+    'headers: <branch><TAB><spec>, whatever the state of the slices.' \
+    '' \
     '--spec: the plan must name this spec; a full_test_cadence line in it must read per-candidate' \
     'or per-batch. The plan and spec must match their files in HEAD. --local-only checks only' \
     'the working files for pre-commit authoring or work with manual commit approval.' \
@@ -90,7 +93,7 @@ help() {
     'or path-blocked, and the caller must read the plan, not the batch, to tell.'
 }
 
-case "$MODE" in --help|-h) help; exit 0 ;; check|slices|ready-batches|owned) ;; *) usage ;; esac
+case "$MODE" in --help|-h) help; exit 0 ;; check|slices|ready-batches|owned|headers) ;; *) usage ;; esac
 [ -n "$FILE" ] || usage
 shift 2 2>/dev/null || true
 while [ $# -gt 0 ]; do
@@ -110,7 +113,7 @@ done
 # caller believe `check` or `slices` had honoured it.
 [ "$MODE" = ready-batches ] || [ -z "$ACTIVE" ] || die "--active applies to ready-batches only"
 [ "$LOCAL_ONLY" -eq 0 ] || [ -n "$EXPECTED_SPEC" ] || die "--local-only requires --spec"
-if [ "$MODE:$FILE" != "slices:-" ]; then
+if [ "$MODE:$FILE" != "slices:-" ] && [ "$MODE:$FILE" != "headers:-" ]; then
   [ -f "$FILE" ] || die "no such plan file: $FILE"
   case "$FILE" in /*|./*|../*) ;; *) FILE="./$FILE" ;; esac
 fi
@@ -380,6 +383,7 @@ cur != "" && $0 !~ /^[ \t]*(Owned paths|Deciding check|Delivers|Blocked[ \t]+by)
 }
 
 END {
+  if (mode == "headers") { print plan_branch "\t" plan_spec; exit }
   if (fence_width) err[++e] = "code fence opened at line " fence_line " is never closed; everything after it was skipped"
   if (count == 0) err[++e] = "no slices found (expected headings like \"## Slice 1 — Title\")"
   # Header ownership is a delivery check. Read-only recovery must still understand plans written by

@@ -158,24 +158,22 @@ git -C "$MERGE_ROOT" merge-base --is-ancestor "$TARGET_TIP" "$SHA" 2>/dev/null \
 
 # Required review. codex: cc-codex-triage's own exact-candidate state, checked in this worktree.
 # none: a recorded decision, printed so the log says who waived what.
-plan_header() { # plan_header <name>: that header of the plan in $text
-  printf '%s\n' "$text" | sed -n "s/^\*\*$1:\*\*[[:space:]]*//p" | sed -e 's/[[:space:]]*$//' -e q
-}
 codex_spec() { # prints the spec this branch's plan names when that spec says review: codex
-  local branch plan text spec
+  local branch plans plan text named spec
   branch="$(printf '%s' "$PRJSON" | jq -r '.headRefName // empty')"
+  plans="$(bash "$SCRIPT_DIR/review-diff.sh" "$TARGET_TIP" "$SHA" --name-only --diff-filter=d -- docs/task-plans wiki/task-plans)" \
+    || die "cannot list the plans in candidate $SHA"
   while IFS= read -r plan; do
-    # A plan the PR deletes is still in its file list.
-    text="$(git -C "$MERGE_ROOT" cat-file blob "$SHA:$plan" 2>/dev/null | tr -d '\r')"
-    [ "$(plan_header Branch)" = "$branch" ] || continue
-    spec="$(plan_header Spec)"
-    while [ "${spec#./}" != "$spec" ]; do spec="${spec#./}"; done
+    [ -n "$plan" ] || continue
+    text="$(git -C "$MERGE_ROOT" cat-file blob "$SHA:$plan")" || die "cannot read $plan in candidate $SHA"
+    IFS=$'\t' read -r named spec <<< "$(printf '%s\n' "$text" | bash "$SCRIPT_DIR/plan-lint.sh" headers -)"
+    [ "$named" = "$branch" ] || continue
     text="$(git -C "$MERGE_ROOT" cat-file blob "$SHA:$spec" 2>/dev/null)" \
       || die "$plan names the spec '$spec', which is not in candidate $SHA — correct its Spec header"
-    case "$(printf '%s\n' "$text" | tr -d '\r' | awk '
+    if [ "$(printf '%s\n' "$text" | tr -d '\r' | awk '
       /^## / { on = /^## Run config[ \t]*$/ && !seen++ }
-      on && /^review:/ && !found++ { print $2 }')" in codex) printf '%s\n' "$spec"; return ;; esac
-  done <<< "$(printf '%s\n' "$FILES" | grep -E "$PLAN_PATTERN")"
+      on && sub(/^review:[ \t]*/, "") { print $1; exit }')" = codex ]; then printf '%s\n' "$spec"; return; fi
+  done <<< "$plans"
 }
 if [ "$REVIEW_MODE" = codex ]; then
   CODEX_ROOT="$(bash "$SCRIPT_DIR/setup/companion.sh" root 'cc-codex-triage@cc-codex-triage' "$MERGE_ROOT" 2>/dev/null)" \

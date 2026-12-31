@@ -650,12 +650,12 @@ check "review-unknown-mode-refused" "unknown --review mode" "$(run_without_threa
 
 # --- a spec that asks for Codex is not waived by the caller's own approval -----------------------
 # The spec is the one this branch's plan in the PR names, read from the candidate.
-spec_world() { # spec_world <branch in the plan> <spec text>: sets CAND and D, with the caller's own APPROVE
+spec_world() { # spec_world <branch in the plan, or empty for no plan> <spec text>: sets CAND and D, with the caller's own APPROVE
   CAND="$(
     cd "$FIX_REPO"
     git checkout -q --detach "$SHA"
     mkdir -p docs/ARCHIVE/PLANS docs/task-plans
-    printf '# Retry — plan\n\n**Spec:** ./docs/ARCHIVE/PLANS/retry.md\n**Branch:** %s\n' "$1" > docs/task-plans/2026-01-01-retry.md
+    [ -z "$1" ] || printf '# Retry — plan\n\n**Spec:** ./docs/ARCHIVE/PLANS/retry.md\n**Branch:** %s\n' "$1" > docs/task-plans/2026-01-01-retry.md
     [ -z "$2" ] || printf "$2" > docs/ARCHIVE/PLANS/retry.md
     git add docs; git commit -qm "spec"
     git rev-parse HEAD
@@ -678,8 +678,10 @@ ACCEPT='owner: merge without Codex' spec_world task "$CODEX_SPEC"
 check  "codex-spec-user-decision-merges"  "MERGED" "$(own)"
 spec_world other "$CODEX_SPEC"
 check  "another-branch-plan-ignored"      "MERGED" "$(own)"
-FILES_IN_PR="$NO_PLAN_FILES" spec_world task "$CODEX_SPEC"
+spec_world '' "$CODEX_SPEC"
 check  "spec-without-a-plan-in-the-pr"    "MERGED" "$(own)"
+FILES_IN_PR="$NO_PLAN_FILES" spec_world task '## Run config\nreview:codex\n'
+check  "plan-beyond-the-api-file-list"    "says review: codex" "$(own)"
 spec_world task '# Retry\n\n## Run config\nreview: none:codex-not-installed\n\n## Run config\nreview: codex\n'
 check  "none-spec-own-approval-merges"    "MERGED" "$(own)"
 spec_world task ''
