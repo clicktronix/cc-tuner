@@ -164,7 +164,7 @@ codex_spec() { # prints the spec this branch's plan names when that spec says re
   plans="$(bash "$SCRIPT_DIR/review-diff.sh" "$TARGET_TIP" "$SHA" --name-only --diff-filter=d -- docs/task-plans wiki/task-plans)" \
     || die "cannot list the plans in candidate $SHA"
   while IFS= read -r plan; do
-    [ -n "$plan" ] || continue
+    [[ $plan =~ $PLAN_PATTERN ]] || continue
     text="$(git -C "$MERGE_ROOT" cat-file blob "$SHA:$plan")" || die "cannot read $plan in candidate $SHA"
     IFS=$'\t' read -r named spec <<< "$(printf '%s\n' "$text" | bash "$SCRIPT_DIR/plan-lint.sh" headers -)"
     [ "$named" = "$branch" ] || continue
