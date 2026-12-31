@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.34.2](https://github.com/clicktronix/cc-tuner/compare/v0.34.1...v0.34.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **delivery:** keep the spec's Codex review under --review none ([#120](https://github.com/clicktronix/cc-tuner/issues/120)) ([46b1650](https://github.com/clicktronix/cc-tuner/commit/46b16501149b092702373e294cfe86882c31d7a3)), closes [#79](https://github.com/clicktronix/cc-tuner/issues/79)
+
 ## [0.34.1](https://github.com/clicktronix/cc-tuner/compare/v0.34.0...v0.34.1) (2026-12-28)
 
 
