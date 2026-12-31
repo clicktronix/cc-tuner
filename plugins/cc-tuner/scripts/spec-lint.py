@@ -93,7 +93,7 @@ def changed_paths(base):
 
 
 def check_paths(field, value, changed):
-    entries = [NOTE.sub("", entry).strip() for entry in value.split(",")]
+    entries = [NOTE.sub("", entry.strip()) for entry in value.split(",")]
     if any(not entry for entry in entries):
         errors.append(f"{field}: an entry of the list is empty: {value}")
     for path in filter(None, entries):
